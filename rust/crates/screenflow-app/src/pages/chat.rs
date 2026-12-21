@@ -2,7 +2,7 @@
 //! canal e a busca, as mensagens agrupadas por autor com a linha do dia, a caixa de escrever e, à direita, a atividade e
 //! as pessoas agrupadas pelo cargo.
 
-use crate::model::{ChatView, Delivery, DirectPerson, MemberRow, Message};
+use crate::model::{Activity, ChatView, Delivery, DirectPerson, MemberRow, Message};
 use crate::shell::PEOPLE_WIDTH;
 use crate::theme::{Theme, tokens};
 use crate::ui::avatar::{self, Avatar};
@@ -433,24 +433,7 @@ fn people(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect, cha
             ui.add_space(4.0);
             if let Some(activity) = &chat.activity {
                 group_title(ui, theme, left, "ATIVIDADE", 6.0);
-                let (slot, _) = ui.allocate_exact_size(vec2(inner.width(), 2.0 + 10.0 + 34.0 + 10.0), Sense::hover());
-                let card = Rect::from_min_size(pos2(left, slot.min.y), vec2(width, slot.height()));
-                let response = widgets::hit(ui, card).on_hover_text("Assistir ou ouvir");
-                ui.painter().rect(card, 10.0, solid(theme, "Surface"), Stroke::new(1.0, solid(theme, "Divider")), egui::StrokeKind::Inside);
-                let row = card.shrink(10.0);
-                let face = Rect::from_min_size(pos2(row.min.x, row.center().y - 12.0), vec2(24.0, 24.0));
-                avatar::paint(ui.painter(), gradients, face, &Avatar { name: &activity.name, palette: activity.palette, photo: None, font_size: 9.5 });
-                avatar::status_dot(ui.painter(), theme, face, avatar::Status::Online, "Surface", 8.0, 2.0);
-                let w = widgets::button_width(ui, &activity.button, 12.0, 10.0);
-                let watch = Rect::from_min_size(pos2(row.max.x - w, row.center().y - 13.0), vec2(w, 26.0));
-                let watch_clicked = widgets::primary_button(ui, theme, gradients, watch, &activity.button, 12.0).clicked();
-                let x = face.max.x + 9.0;
-                let max_w = watch.min.x - 6.0 - x;
-                widgets::text_trimmed(ui, pos2(x, row.center().y - 17.0), &activity.name, font(14.0, Weight::SemiBold), solid(theme, "Text"), max_w);
-                widgets::text_trimmed(ui, pos2(x, row.center().y + 1.0), &activity.text, font(11.5, Weight::Regular), solid(theme, "TextSubtle"), max_w);
-                if watch_clicked || response.clicked() {
-                    actions.push(ChatAction::WatchActivity);
-                }
+                activity_card(ui, theme, gradients, (left, width), activity, actions);
             }
             for group in &chat.groups {
                 group_title(ui, theme, left, &group.title, 4.0);
@@ -461,6 +444,41 @@ fn people(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect, cha
             ui.add_space(10.0);
         });
     });
+}
+
+/// Quem está ao vivo: o nome, o que transmite e o Assistir; numa festa de música, a onda do som no lugar do botão.
+fn activity_card(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, (left, width): (f32, f32), activity: &Activity, actions: &mut Vec<ChatAction>) {
+    const LINES: f32 = 34.0;
+    const WAVE: f32 = 30.0;
+    let wave = if activity.party { 8.0 + WAVE } else { 0.0 };
+    let (slot, _) = ui.allocate_exact_size(vec2(width + 16.0, 2.0 + 10.0 + LINES + wave + 10.0), Sense::hover());
+    let card = Rect::from_min_size(pos2(left, slot.min.y), vec2(width, slot.height()));
+    let response = widgets::hit(ui, card).on_hover_text("Assistir ou ouvir");
+    ui.painter().rect(card, 10.0, solid(theme, "Surface"), Stroke::new(1.0, solid(theme, "Divider")), egui::StrokeKind::Inside);
+    let row = Rect::from_min_size(card.min + vec2(11.0, 11.0), vec2(width - 22.0, LINES));
+    let face = Rect::from_min_size(pos2(row.min.x, row.center().y - 12.0), vec2(24.0, 24.0));
+    avatar::paint(ui.painter(), gradients, face, &Avatar { name: &activity.name, palette: activity.palette, photo: None, font_size: 9.5 });
+    avatar::status_dot(ui.painter(), theme, face, activity.status, "Surface", 8.0, 2.0);
+    let mut right = row.max.x;
+    let mut watch = false;
+    if activity.party {
+        for i in 0..22 {
+            let height = 6.0 + (i as f32 * 1.7 + 4.5).sin().abs() * 22.0;
+            let bar = Rect::from_center_size(pos2(row.min.x + i as f32 * 5.0 + 1.5, row.max.y + 8.0 + WAVE / 2.0), vec2(3.0, height));
+            ui.painter().rect_filled(bar, 1.5, solid(theme, "Accent").gamma_multiply(0.85));
+        }
+    } else {
+        let w = widgets::button_width(ui, &activity.button, 12.0, 10.0);
+        let button = Rect::from_min_size(pos2(row.max.x - w, row.center().y - 13.0), vec2(w, 26.0));
+        watch = widgets::primary_button(ui, theme, gradients, button, &activity.button, 12.0).clicked();
+        right = button.min.x - 6.0;
+    }
+    let x = face.max.x + 9.0;
+    widgets::text_trimmed(ui, pos2(x, row.center().y - 17.0), &activity.name, font(14.0, Weight::SemiBold), solid(theme, "Text"), right - x);
+    widgets::text_trimmed(ui, pos2(x, row.center().y + 1.0), &activity.text, font(11.5, Weight::Regular), solid(theme, "TextSubtle"), right - x);
+    if watch || response.clicked() {
+        actions.push(ChatAction::WatchActivity);
+    }
 }
 
 fn group_title(ui: &mut Ui, theme: &Theme, left: f32, title: &str, bottom: f32) {

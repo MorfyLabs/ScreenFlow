@@ -17,6 +17,7 @@ pub enum ChannelAction {
     TextMenu(String),
     JoinVoice(String),
     VoiceMenu(String),
+    /// O menu de alguém na voz (o id da pessoa).
     MemberMenu(String),
     CreateText,
     CreateVoice,
@@ -163,7 +164,7 @@ pub fn show(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect, s
                 }
                 for member in &channel.members {
                     if voice_member(ui, theme, gradients, left + 22.0, width - 22.0, member).secondary_clicked() {
-                        actions.push(ChannelAction::MemberMenu(member.name.clone()));
+                        actions.push(ChannelAction::MemberMenu(member.id.clone()));
                     }
                 }
                 ui.add_space(3.0);
@@ -259,7 +260,7 @@ fn voice_member(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, left: f32
     if member.party {
         widgets::text(ui, pos2(x + 6.0, row.center().y), Align2::LEFT_CENTER, glyph::MUSIC, icon(12.0), solid(theme, "TextMuted"));
     }
-    response
+    if member.hint.is_empty() { response } else { response.on_hover_text(&member.hint) }
 }
 
 /// O painel "Voz conectada": o sinal, o canal, sair, e os botões de tela, câmera, festa e controle remoto.

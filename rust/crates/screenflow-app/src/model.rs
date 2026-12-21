@@ -211,11 +211,16 @@ pub struct Message {
 /// O cartão de atividade no topo da coluna dos membros (quem está transmitindo).
 #[derive(Clone, Debug, Default)]
 pub struct Activity {
+    pub id: String,
     pub name: String,
     pub palette: usize,
+    pub status: Status,
+    /// "Transmitindo tela e áudio · 2 assistindo" ou "Festa de música · 1 ouvindo".
     pub text: String,
     /// "Assistir" ou "Ouvir".
     pub button: String,
+    /// É uma festa de música: a onda do som no lugar do botão.
+    pub party: bool,
 }
 
 /// Um grupo da coluna dos membros ("DONO — 1", "ONLINE — 5", "OFFLINE — 2").
@@ -302,9 +307,11 @@ impl VoiceChannel {
 /// Alguém num canal de voz (`VoiceMemberRow`).
 #[derive(Clone, Debug, Default)]
 pub struct VoiceMember {
+    pub id: String,
     pub name: String,
     pub palette: usize,
     pub speaking: bool,
+    /// Mostra o microfone cortado (com o fone cortado, só o fone aparece).
     pub muted: bool,
     pub deafened: bool,
     /// Você tirou o som desta pessoa só para você.
@@ -314,6 +321,8 @@ pub struct VoiceMember {
     pub live: bool,
     pub party: bool,
     pub time_text: String,
+    /// A dica ao passar o mouse.
+    pub hint: String,
 }
 
 /// O painel da voz conectada.

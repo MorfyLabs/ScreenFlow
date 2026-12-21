@@ -13,6 +13,7 @@ pub mod pages;
 pub mod platform;
 #[cfg(windows)]
 pub mod platform_win;
+pub mod room;
 pub mod shell;
 pub mod snapshot;
 #[cfg(windows)]

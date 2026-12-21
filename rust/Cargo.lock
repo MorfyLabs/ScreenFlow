@@ -2747,6 +2747,7 @@ dependencies = [
  "rand_core",
  "screenflow-media",
  "screenflow-net",
+ "screenflow-protocol",
  "screenflow-room",
  "screenflow-settings",
  "screenflow-update",

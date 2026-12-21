@@ -97,7 +97,7 @@ pub fn chat() -> ChatView {
             message("m8", "Carla-PC", 5, "20:07", "Já estou assistindo, ficou ótimo", true),
         ],
         show_people: true,
-        activity: Some(Activity { name: "Ana Lu".into(), palette: 0, text: "Transmitindo agora".into(), button: "Assistir".into() }),
+        activity: Some(Activity { id: "ana".into(), name: "Ana Lu".into(), text: "Transmitindo agora".into(), button: "Assistir".into(), ..Default::default() }),
         groups: vec![MemberGroup {
             title: "ONLINE — 5".into(),
             members: vec![
@@ -160,7 +160,7 @@ pub fn server_view() -> ServerView {
         selected,
         ..Default::default()
     };
-    let member = |name: &str, palette: usize| VoiceMember { name: name.into(), palette, ..Default::default() };
+    let member = |name: &str, palette: usize| VoiceMember { id: name.into(), name: name.into(), palette, ..Default::default() };
     let mut bruno = member("Bruno", 2);
     bruno.speaking = true;
     let mut carla = member("Carla-PC", 5);
