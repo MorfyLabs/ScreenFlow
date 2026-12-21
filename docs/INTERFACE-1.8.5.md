@@ -779,32 +779,32 @@ transferência, vídeo do chat (`MediaElement`) e DPI por monitor.
 
 ## `Pages/UpdatesPage.xaml`
 
-- [ ] Atualizações
-- [ ] O ScreenFlow se atualiza sozinho: baixa o instalador oficial do GitHub, confere o arquivo e reabre na versão nova.
-- [ ] Procurar agora
-- [ ] Atualizar agora
-- [ ] ScreenFlow
-- [ ] Você está na versão mais recente.
-- [ ] Baixando o instalador…
-- [ ] Cancelar
-- [ ] Para o download. Nada é instalado.
-- [ ] Nova
-- [ ] Novidades desta versão
-- [ ] Pular esta versão
-- [ ] Avisos
-- [ ] Procurar sozinho (ao abrir e a cada 6 horas) e avisar no sininho
-- [ ] Nunca
-- [ ] Última verificação
-- [ ] Versão instalada
-- [ ] Como funciona
-- [ ] Ao atualizar, uma transmissão ou player aberto é encerrado, o instalador roda sem perguntar nada e o ScreenFlow abre de novo na versão nova. As suas configurações ficam como estão.
-- [ ] Ver todas as versões no GitHub
+- [x] Atualizações
+- [x] O ScreenFlow se atualiza sozinho: baixa o instalador oficial do GitHub, confere o arquivo e reabre na versão nova.
+- [x] Procurar agora
+- [x] Atualizar agora
+- [x] ScreenFlow
+- [x] Você está na versão mais recente.
+- [x] Baixando o instalador…
+- [x] Cancelar
+- [x] Para o download. Nada é instalado.
+- [x] Nova
+- [x] Novidades desta versão
+- [x] Pular esta versão
+- [x] Avisos
+- [x] Procurar sozinho (ao abrir e a cada 6 horas) e avisar no sininho
+- [x] Nunca
+- [x] Última verificação
+- [x] Versão instalada
+- [x] Como funciona
+- [x] Ao atualizar, uma transmissão ou player aberto é encerrado, o instalador roda sem perguntar nada e o ScreenFlow abre de novo na versão nova. As suas configurações ficam como estão.
+- [x] Ver todas as versões no GitHub
 
 ## `Pages/UpdatesPage.xaml.cs`
 
-- [ ] ScreenFlow {current}
-- [ ] Novidades da versão {release.Version.ToString(3)}
-- [ ] Novidades da versão {current}
+- [x] ScreenFlow {current}
+- [x] Novidades da versão {release.Version.ToString(3)}
+- [x] Novidades da versão {current}
 
 ## `Pages/WatchPage.xaml`
 

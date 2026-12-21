@@ -261,3 +261,30 @@ pub fn notices(now: i64) -> Vec<screenflow_room::notifications::NotificationReco
         record("amigo:diego", NotificationKind::FRIEND_ACCEPTED, "Diego aceitou seu pedido de amizade", "", 180, true),
     ]
 }
+
+/// A tela "Atualizações" com uma versão nova de exemplo (como o `ShowDemo` da 1.8.5). `installing`: no meio do download.
+pub fn updates(installing: bool) -> crate::pages::updates::UpdatesView {
+    use screenflow_update::release::{ReleaseInfo, Version};
+    crate::pages::updates::UpdatesView {
+        state: crate::updates::UpdateState {
+            available: Some(ReleaseInfo {
+                version: Version::new(2, 1, 0),
+                tag: "v2.1.0".into(),
+                name: "ScreenFlow 2.1.0".into(),
+                notes: "## Novidades\n- Melhorias de desempenho no player\n- Ajustes no visual\n\n## Correções\n- Correções de estabilidade".into(),
+                installer_url: None,
+                installer_name: None,
+                installer_size: 48_000_000,
+                sha256_url: None,
+            }),
+            installing,
+            can_cancel: installing,
+            progress: if installing { 0.37 } else { 0.0 },
+            ..Default::default()
+        },
+        version: "2.0.0".into(),
+        auto: true,
+        skipped: None,
+        last_check: "hoje às 12:26".into(),
+    }
+}

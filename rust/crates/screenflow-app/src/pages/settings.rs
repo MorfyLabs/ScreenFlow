@@ -2,9 +2,11 @@
 //! da esquerda escolhe o assunto e a direita mostra os cartões dele. As escolhas ficam num rascunho até "Salvar
 //! alterações"; o tema e a cor valem na hora, como na 1.8.5.
 
+use super::updates::{self, UpdatesAction, UpdatesView};
 use crate::theme::{Theme, tokens};
 use crate::ui::avatar::{self, Avatar};
 use crate::ui::fonts::{Weight, font, icon};
+use crate::ui::logo::Logos;
 use crate::ui::form::{self, Pair, Tile};
 use crate::ui::paint::{Gradients, color};
 use crate::ui::widgets::{self, solid};
@@ -118,6 +120,8 @@ pub enum SettingsAction {
     RefreshServer,
     RefreshDiagnostics,
     OpenLogs,
+    /// O que foi pedido na tela "Atualizações".
+    Updates(UpdatesAction),
 }
 
 /// Um microfone ou saída de som da lista (o id do Windows e o nome).
@@ -180,6 +184,8 @@ pub struct SettingsView {
     /// O firewall: `None` enquanto não foi conferido.
     pub firewall_ok: Option<bool>,
     pub diagnostics: String,
+    /// A tela "Atualizações" (o app preenche a cada quadro com ela aberta).
+    pub updates: UpdatesView,
 }
 
 impl SettingsView {
@@ -406,10 +412,11 @@ pub const CAMERA_QUALITIES: [(&str, i32, &str); 5] =
 const FEC_GROUPS: [i32; 6] = [0, 4, 6, 8, 10, 16];
 const AUDIO_BITRATES: [i32; 5] = [96, 128, 160, 192, 256];
 
-/// As imagens da página (a aurora do cartão da configuração automática).
+/// As imagens da página (a aurora dos cartões do topo e a logo).
 #[derive(Default)]
 pub struct Images {
     aurora: Option<TextureHandle>,
+    logos: Logos,
 }
 
 impl Images {
@@ -422,6 +429,30 @@ impl Images {
             };
             ctx.load_texture("aurora", image, egui::TextureOptions::LINEAR)
         })
+    }
+
+    /// O fundo de um cartão de destaque: a aurora (`UniformToFill`, presa à direita e em cima ou no meio), o degradê da
+    /// festa por cima com a opacidade `tint`, o véu escuro e a borda clara.
+    pub fn hero(&mut self, ui: &Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect, tint: f32, top: bool) {
+        let texture = self.aurora(ui.ctx());
+        let [iw, ih] = texture.resolution();
+        let scale = (rect.width() / iw as f32).max(rect.height() / ih as f32);
+        let (vw, vh) = (rect.width() / scale / iw as f32, rect.height() / scale / ih as f32);
+        let v = if top { 0.0 } else { 0.5 - vh / 2.0 };
+        let uv = Rect::from_min_max(pos2(1.0 - vw, v), pos2(1.0, v + vh));
+        ui.painter().add(Shape::Rect(RectShape::filled(rect, tokens::RADIUS_XL, Color32::WHITE).with_texture(texture.id(), uv)));
+        if tint > 0.0 {
+            let mut painter = ui.painter().clone();
+            painter.multiply_opacity(tint);
+            gradients.fill(&painter, theme, "PartyGradient", rect, tokens::RADIUS_XL);
+        }
+        gradients.fill(ui.painter(), theme, "HeroScrim", rect, tokens::RADIUS_XL);
+        ui.painter().rect_stroke(rect, tokens::RADIUS_XL, Stroke::new(1.0, Color32::from_white_alpha(0x26)), egui::StrokeKind::Inside);
+    }
+
+    /// A logo do ScreenFlow (`BrandLogo`) na caixa.
+    pub fn logo(&mut self, painter: &egui::Painter, rect: Rect, body: Color32, play: Color32) {
+        self.logos.paint(painter, rect, body, play);
     }
 }
 
@@ -451,15 +482,20 @@ pub fn show(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, images: &mut 
         actions.push(SettingsAction::Close);
     }
 
-    let nav = Rect::from_min_size(card.min, vec2(210.0, card.height()));
-    ui.painter().rect_filled(nav, egui::CornerRadius { nw: 12, sw: 12, ne: 0, se: 0 }, solid(theme, "PanelGlass"));
+    // O que vai dentro começa depois da borda de 1.
+    let inside = card.shrink(1.0);
+    let nav = Rect::from_min_size(inside.min, vec2(210.0, inside.height()));
+    ui.painter().rect_filled(nav, egui::CornerRadius { nw: 11, sw: 11, ne: 0, se: 0 }, solid(theme, "PanelGlass"));
     ui.painter().rect_filled(Rect::from_min_max(pos2(nav.max.x - 1.0, nav.min.y), nav.max), 0.0, solid(theme, "Divider"));
-    nav_list(ui, theme, nav, view, &mut actions);
+    ui.scope_builder(UiBuilder::new().max_rect(nav), |ui| {
+        ui.set_clip_rect(nav);
+        widgets::scroll(ui, "itens").show(ui, |ui| nav_list(ui, theme, nav, view, &mut actions));
+    });
 
-    let content = Rect::from_min_max(pos2(nav.max.x, card.min.y), card.max).shrink2(vec2(0.0, 1.0));
+    let content = Rect::from_min_max(pos2(nav.max.x, inside.min.y), inside.max);
     ui.scope_builder(UiBuilder::new().max_rect(content), |ui| {
         ui.set_clip_rect(content);
-        egui::ScrollArea::vertical().id_salt(("pagina", view.nav as u8)).auto_shrink([false, false]).show(ui, |ui| {
+        widgets::scroll(ui, ("pagina", view.nav as u8)).show(ui, |ui| {
             ui.spacing_mut().item_spacing = egui::Vec2::ZERO;
             let width = (content.width() - 80.0).min(tokens::CONTENT_MAX_WIDTH);
             let left = content.min.x + (content.width() - width) / 2.0;
@@ -470,6 +506,7 @@ pub fn show(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, images: &mut 
             page.set_width(width);
             match view.nav.tab() {
                 Some(tab) => settings_page(&mut page, theme, gradients, images, view, tab, &mut actions),
+                None if view.nav == Nav::Updates => actions.extend(updates::page(&mut page, theme, gradients, images, &view.updates).into_iter().map(SettingsAction::Updates)),
                 None => not_ported(&mut page, theme, view.nav, &mut actions),
             }
             page.add_space(40.0);
@@ -482,10 +519,14 @@ pub fn show(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, images: &mut 
     actions
 }
 
+/// A lista da esquerda: os itens, "MAIS" e o botão de fechar (rola quando a janela é baixa).
 fn nav_list(ui: &mut Ui, theme: &Theme, rect: Rect, view: &mut SettingsView, actions: &mut Vec<SettingsAction>) {
+    let count = (NAV_MAIN.len() + NAV_MORE.len()) as f32;
+    let height = 14.0 + count * 32.0 + 14.0 + 14.0 + 4.0 + 16.0 + 34.0 + 14.0;
+    let (area, _) = ui.allocate_exact_size(vec2(rect.width(), height), Sense::hover());
     let left = rect.min.x + 10.0;
     let width = rect.width() - 20.0 - 1.0;
-    let mut y = rect.min.y + 14.0;
+    let mut y = area.min.y + 14.0;
     let mut item = |ui: &mut Ui, y: &mut f32, nav: Nav, label: &str| {
         let r = Rect::from_min_size(pos2(left, *y + 1.0), vec2(width, 30.0));
         let response = widgets::hit(ui, r);
@@ -522,11 +563,9 @@ fn nav_list(ui: &mut Ui, theme: &Theme, rect: Rect, view: &mut SettingsView, act
     }
 }
 
-/// As telas da lista que ainda não foram passadas para a versão em Rust (Atualizações, Rede privada, Monitoramento e
-/// Visão geral): dizem isso em vez de fingir que funcionam.
+/// As telas da lista que ainda não foram passadas para a versão em Rust (Rede privada, Monitoramento e Visão geral): dizem isso em vez de fingir que funcionam.
 fn not_ported(ui: &mut Ui, theme: &Theme, nav: Nav, _actions: &mut [SettingsAction]) {
     let title = match nav {
-        Nav::Updates => "Atualizações",
         Nav::PrivateNetwork => "Rede privada",
         Nav::Monitor => "Monitoramento",
         Nav::Overview => "Visão geral",
@@ -758,33 +797,19 @@ fn auto_card(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, images: &mut
     let label = "Detectar e configurar de novo";
     let button_w = widgets::text_width(ui, label, font(14.0, Weight::SemiBold)) + 14.0 + 10.0 + 44.0;
     let text_w = width - 56.0 - 44.0 - 18.0 - 20.0 - button_w;
-    let result = ui.fonts_mut(|f| {
-        let mut job = egui::text::LayoutJob::simple(view.auto_result.clone(), font(13.5, Weight::Regular), Color32::from_rgb(0xC8, 0xD3, 0xEC), text_w.max(40.0));
-        for s in &mut job.sections {
-            s.format.line_height = Some(20.0);
-        }
-        f.layout_job(job)
-    });
-    let text_h = 25.0 + 4.0 + result.size().y;
+    let result = widgets::Lines::new(ui, &view.auto_result, widgets::Wrap::left(text_w.max(40.0), font(13.5, Weight::Regular), Color32::from_rgb(0xC8, 0xD3, 0xEC), 20.0));
+    let text_h = 25.0 + 4.0 + result.height();
     let height = text_h.max(46.0) + 44.0;
     let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
-    // A aurora (UniformToFill, presa à direita) com o véu escuro por cima.
-    let texture = images.aurora(ui.ctx());
-    let [iw, ih] = texture.resolution();
-    let scale = (rect.width() / iw as f32).max(rect.height() / ih as f32);
-    let (vw, vh) = (rect.width() / scale / iw as f32, rect.height() / scale / ih as f32);
-    let uv = Rect::from_min_max(pos2(1.0 - vw, 0.5 - vh / 2.0), pos2(1.0, 0.5 + vh / 2.0));
-    ui.painter().add(Shape::Rect(RectShape::filled(rect, tokens::RADIUS_XL, Color32::WHITE).with_texture(texture.id(), uv)));
-    gradients.fill(ui.painter(), theme, "HeroScrim", rect, tokens::RADIUS_XL);
-    ui.painter().rect_stroke(rect, tokens::RADIUS_XL, Stroke::new(1.0, Color32::from_white_alpha(0x26)), egui::StrokeKind::Inside);
+    images.hero(ui, theme, gradients, rect, 0.0, false);
     let inner = rect.shrink2(vec2(28.0, 22.0));
     let tile = Rect::from_min_size(pos2(inner.min.x, inner.center().y - 22.0), vec2(44.0, 44.0));
     ui.painter().rect(tile, 12.0, Color32::from_rgba_unmultiplied(0x2E, 0xE6, 0xA6, 0x26), Stroke::new(1.0, Color32::from_rgba_unmultiplied(0x2E, 0xE6, 0xA6, 0x55)), egui::StrokeKind::Inside);
     ui.painter().text(tile.center(), Align2::CENTER_CENTER, "\u{E9F5}", icon(19.0), Color32::from_rgb(0x5D, 0xF5, 0xC2));
     let x = tile.max.x + 18.0;
     let top = inner.center().y - text_h / 2.0;
-    widgets::text(ui, pos2(x, top), Align2::LEFT_TOP, "Configuração automática", font(20.0, Weight::DisplayBold), Color32::WHITE);
-    ui.painter().galley(pos2(x, top + 25.0 + 4.0), result, Color32::WHITE);
+    widgets::text_trimmed(ui, pos2(x, top), "Configuração automática", font(20.0, Weight::DisplayBold), Color32::WHITE, text_w.max(40.0));
+    result.paint(ui.painter(), pos2(x, top + 25.0 + 4.0));
     let button = Rect::from_min_size(pos2(inner.max.x - button_w, inner.center().y - 23.0), vec2(button_w, 46.0));
     if widgets::primary_button(ui, theme, gradients, button, "", 14.0).clicked() {
         actions.push(SettingsAction::AutoConfigure);
@@ -1387,7 +1412,7 @@ fn diagnostics_card(ui: &mut Ui, theme: &Theme, view: &SettingsView, actions: &m
         let inner = rect.shrink2(vec2(12.0, 10.0));
         let mut child = ui.new_child(UiBuilder::new().max_rect(inner));
         child.set_clip_rect(inner);
-        egui::ScrollArea::vertical().id_salt("diagnostico").auto_shrink([false, false]).show(&mut child, |ui| {
+        widgets::scroll(&child, "diagnostico").show(&mut child, |ui| {
             let mut text = view.diagnostics.as_str();
             ui.add(egui::TextEdit::multiline(&mut text).frame(egui::Frame::NONE).font(egui::FontId::monospace(12.0)).text_color(solid(theme, "Text")).desired_width(inner.width()));
         });

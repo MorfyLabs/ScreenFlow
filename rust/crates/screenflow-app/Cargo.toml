@@ -2,7 +2,8 @@
 name = "screenflow-app"
 description = "O aplicativo ScreenFlow em Rust (interface egui com o visual da 1.8.5)"
 edition.workspace = true
-version.workspace = true
+# A versão do programa (a da atualização pelo GitHub): a primeira em Rust vem depois da 1.8.5 em C#.
+version = "2.0.0"
 publish.workspace = true
 
 [[bin]]
@@ -18,10 +19,11 @@ screenflow-media = { path = "../screenflow-media" }
 screenflow-room = { path = "../screenflow-room" }
 screenflow-settings = { path = "../screenflow-settings" }
 screenflow-net = { path = "../screenflow-net" }
+screenflow-update = { path = "../screenflow-update" }
 uuid = "1"
 rand_core = { version = "0.6", features = ["getrandom"] }
 
 [target.'cfg(windows)'.dependencies]
 eframe = { version = "0.38", default-features = false, features = ["wgpu", "default_fonts"] }
 screenflow-winaudio = { path = "../screenflow-winaudio" }
-windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_Registry"] }
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_Registry", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }

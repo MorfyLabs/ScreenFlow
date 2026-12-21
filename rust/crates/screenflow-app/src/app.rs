@@ -1,0 +1,857 @@
+//! O app por trás da janela: guarda o estado das telas, trata o que elas pedem e liga os serviços. Não sabe nada do
+//! Windows (o que é dele vem pelo [`Platform`]), então a janela inteira roda também nos testes.
+
+use crate::channels::ChannelAction;
+use crate::demo;
+use crate::model::{ChatView, Message, Model};
+use crate::pages::chat::ChatAction;
+use crate::pages::notices::NoticeAction;
+use crate::pages::quick_mixer::QuickMixerAction;
+use crate::pages::settings::{self, Nav, SettingsAction};
+use crate::pages::stickers::{self, StickerAction};
+use crate::pages::updates::{UpdatesAction, UpdatesView, friendly};
+use crate::platform::Platform;
+use crate::shell::{Action, Shell};
+use crate::theme::{Mode, Theme, tokens};
+use crate::ui::toast::{ToastKind, Toasts};
+use crate::updates::{self, Source, UpdateEvent, UpdateService, current_version};
+use egui::{CursorIcon, Pos2, Rect, ResizeDirection, ViewportCommand};
+use screenflow_media::sticker_library::StickerLibrary;
+use screenflow_room::log;
+use screenflow_room::net_time::NetTime;
+use screenflow_room::notifications::{
+    NotificationCenter, NotificationKind, NotificationPersistence, NotificationRecord, NotificationStore, NotificationTargetType,
+};
+use screenflow_settings::settings::SettingsStore;
+use screenflow_update::release::ReleaseInfo;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Instant;
+
+/// Abrir a tela "Atualizações" procura de novo se a última vez foi há mais que isto.
+const STALE_CHECK_MS: i64 = 30 * 60 * 1000;
+/// O aviso da versão nova no sininho (um só, trocado a cada versão).
+const UPDATE_NOTICE: &str = "update";
+
+/// O que o app recebe de quem o abre.
+pub struct Setup {
+    /// A pasta de dados (`%LOCALAPPDATA%\ScreenFlow`, a mesma da versão em C#).
+    pub data: PathBuf,
+    pub platform: Box<dyn Platform>,
+    /// De onde vêm as versões novas.
+    pub updates: Box<dyn Source>,
+    /// A fonte de ícones do Windows.
+    pub icons: Option<Vec<u8>>,
+}
+
+/// O que o link de um aviso (rápido ou do sininho) faz.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Command {
+    OpenUpdates,
+    InstallUpdate,
+}
+
+pub struct App {
+    shell: Shell,
+    model: Model,
+    /// O `settings.json` de sempre (o mesmo da versão em C#).
+    store: SettingsStore,
+    platform: Box<dyn Platform>,
+    data: PathBuf,
+    images: settings::Images,
+    machine: String,
+    /// As figurinhas deste PC (a mesma pasta da versão em C#) e as já abertas para a tela.
+    stickers: StickerLibrary,
+    art: crate::sticker_art::ArtCache,
+    /// A central de notificações e o histórico dela (cifrado, o mesmo arquivo da versão em C#).
+    center: Arc<NotificationCenter>,
+    persistence: Option<NotificationPersistence>,
+    /// O botão próprio de um aviso do sininho (o texto e o que ele faz); só vale enquanto o app está aberto.
+    notice_buttons: HashMap<String, (&'static str, Command)>,
+    toasts: Toasts<Command>,
+    updates: UpdateService,
+    /// Quando procurar uma versão nova sozinho de novo.
+    next_update_check: Instant,
+    /// A tela das Configurações aberta no último quadro (para saber quando ela acabou de aparecer).
+    shown_nav: Option<Nav>,
+}
+
+impl App {
+    pub fn new(ctx: &egui::Context, setup: Setup) -> Self {
+        let mut store = SettingsStore::open(&setup.data.join("settings.json"));
+        let mode = if store.current.theme == 1 { Mode::Light } else { Mode::Dark };
+        let theme = Theme::new(mode, store.current.color_theme.as_deref());
+        let shell = Shell::new(ctx, theme, setup.icons);
+        let mut model = demo::model();
+        model.version = format!("v{}", current_version().display());
+        model.me.name = store.current.device_name.clone();
+        let center = Arc::new(NotificationCenter::default());
+        let persistence = open_history(&setup.data, &mut store, &center);
+        let wake = ctx.clone();
+        App {
+            shell,
+            model,
+            store,
+            platform: setup.platform,
+            images: settings::Images::default(),
+            machine: screenflow_settings::dotnet::machine_name(),
+            stickers: StickerLibrary::new(setup.data.join("figurinhas")),
+            data: setup.data,
+            art: Default::default(),
+            center,
+            persistence,
+            notice_buttons: HashMap::new(),
+            toasts: Toasts::default(),
+            updates: UpdateService::new(setup.updates, move || wake.request_repaint()),
+            next_update_check: Instant::now(),
+            shown_nav: None,
+        }
+    }
+
+    // ───────────────────────── A cada volta ─────────────────────────
+
+    /// O que não depende da tela: os relógios e o que os serviços avisaram. Roda também com a janela escondida.
+    pub fn logic(&mut self, ctx: &egui::Context) {
+        let now = Instant::now();
+        if now >= self.next_update_check {
+            self.next_update_check = now + updates::INTERVAL;
+            if self.store.current.check_updates_on_start {
+                self.updates.check(false);
+            }
+        }
+        ctx.request_repaint_after(self.next_update_check - now);
+        for event in self.updates.take_events() {
+            self.update_event(ctx, event);
+        }
+    }
+
+    /// Desenha a janela inteira e trata o que foi pedido nela.
+    pub fn ui(&mut self, ui: &mut egui::Ui) {
+        let ctx = ui.ctx().clone();
+        resize_borders(&ctx);
+        self.shell.show(ui, &mut self.model, |ui, theme, gradients, model| {
+            let direct_open = model.direct.iter().any(|row| row.selected);
+            if model.showing_direct && !direct_open {
+                for action in crate::pages::home::show(ui, theme, gradients, &mut model.home) {
+                    if let crate::pages::home::HomeAction::Tab(tab) = action {
+                        crate::pages::home::select_tab(&mut model.home, &mut model.home_section, tab);
+                    }
+                }
+            } else {
+                let me = model.me.clone();
+                let chat = if model.showing_direct { &mut model.direct_chat } else { &mut model.chat };
+                for action in crate::pages::chat::show(ui, theme, gradients, chat) {
+                    match action {
+                        ChatAction::Send(text) => push_local(chat, &me, text),
+                        // Em cima da caixa de escrever, com a borda direita junto da dela.
+                        ChatAction::Stickers => {
+                            if let Some(row) = chat.composer_row {
+                                let at = egui::pos2(row.max.x - stickers::WIDTH, row.min.y - 8.0 - stickers::HEIGHT);
+                                model.stickers.open_at(ui.ctx(), at);
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        });
+        self.model.notifications_unread = self.center.unread_count().max(0) as u32;
+        self.show_notices(ui);
+        self.show_mixer(ui, &ctx);
+        if self.model.stickers.open {
+            let (panel, library, art) = (&mut self.model.stickers, &self.stickers, &mut self.art);
+            let actions = self.shell.overlay(ui, |ui, theme, gradients| stickers::show(ui, theme, gradients, panel, library, art));
+            for action in actions {
+                self.sticker_action(action);
+            }
+        }
+        self.show_settings(ui, &ctx);
+        // Os avisos rápidos por cima de tudo, até das Configurações.
+        let toasts = &mut self.toasts;
+        for command in self.shell.overlay(ui, |ui, theme, _| toasts.show(ui, theme)) {
+            self.run(command);
+        }
+        for action in std::mem::take(&mut self.shell.actions) {
+            self.shell_action(&ctx, action);
+        }
+    }
+
+    /// Grava o que faltou do histórico das notificações ao fechar.
+    pub fn on_exit(&mut self) {
+        if let Some(persistence) = &mut self.persistence {
+            persistence.close();
+        }
+    }
+
+    fn run(&mut self, command: Command) {
+        match command {
+            Command::OpenUpdates => self.open_settings(Nav::Updates),
+            Command::InstallUpdate => self.install_update(),
+        }
+    }
+
+    /// Grava as configurações; o que não deu certo vai para o log com o que se queria guardar.
+    fn save(&mut self, what: &str) -> bool {
+        let saved = self.store.save();
+        if let Err(error) = &saved {
+            log::warn(&format!("Não deu para guardar {what}: {error}"));
+        }
+        saved.is_ok()
+    }
+
+    fn open_link(&self, target: &str) {
+        if let Err(error) = self.platform.open(target) {
+            log::warn(&format!("Não foi possível abrir {target}: {error}"));
+        }
+    }
+
+    // ───────────────────────── Atualizações ─────────────────────────
+
+    fn update_event(&mut self, ctx: &egui::Context, event: UpdateEvent) {
+        match event {
+            UpdateEvent::Checked { release, manual } => {
+                self.store.current.last_update_check = Some(NetTime::now_local());
+                self.save("a hora da última verificação");
+                match release {
+                    Some(release) if manual || self.store.current.skipped_version.as_deref() != Some(release.tag.as_str()) => self.announce_update(&release),
+                    None if manual => {
+                        self.toasts.push(ToastKind::Success, format!("Tudo certo: a {} é a versão mais recente.", current_version().display()));
+                    }
+                    _ => {}
+                }
+            }
+            // O instalador fecha o ScreenFlow e abre a versão nova no fim.
+            UpdateEvent::Ready(path) => match self.platform.launch_installer(&path) {
+                Ok(()) => ctx.send_viewport_cmd(ViewportCommand::Close),
+                Err(error) => self.updates.failed_to_launch(&error),
+            },
+        }
+    }
+
+    fn announce_update(&mut self, release: &ReleaseInfo) {
+        let version = release.version.display();
+        self.notice_buttons.insert(UPDATE_NOTICE.into(), ("Atualizar agora", Command::InstallUpdate));
+        let _ = self.center.post(NotificationRecord {
+            id: UPDATE_NOTICE.into(),
+            kind: NotificationKind::UPDATE,
+            title: format!("Versão {version} disponível"),
+            body: "Atualize com um clique: o ScreenFlow baixa o instalador oficial, confere e reabre sozinho.".into(),
+            target_type: NotificationTargetType::UPDATES,
+            ..Default::default()
+        });
+        self.toasts.push_with(ToastKind::Info, format!("Saiu a versão {version} do ScreenFlow."), "Ver novidades", Command::OpenUpdates);
+    }
+
+    /// Baixa e instala a versão encontrada, com a tela "Atualizações" aberta para mostrar o andamento.
+    fn install_update(&mut self) {
+        self.open_settings(Nav::Updates);
+        self.updates.install();
+    }
+
+    fn updates_action(&mut self, action: UpdatesAction) {
+        match action {
+            UpdatesAction::Check => self.updates.check(true),
+            UpdatesAction::Install => self.install_update(),
+            UpdatesAction::Cancel => self.updates.cancel(),
+            UpdatesAction::Skip => {
+                let Some(release) = self.updates.state().available else { return };
+                self.store.current.skipped_version = Some(release.tag.clone());
+                self.save("a versão pulada");
+                self.remove_notice(UPDATE_NOTICE);
+                let version = release.version.display();
+                self.toasts.push(ToastKind::Info, format!("Ok, a versão {version} não vai mais aparecer no sininho. Dá para atualizar por aqui quando quiser."));
+            }
+            UpdatesAction::Auto(on) => {
+                self.store.current.check_updates_on_start = on;
+                self.save("a escolha de procurar sozinho");
+            }
+            UpdatesAction::OpenReleases => self.open_link(screenflow_update::RELEASES_PAGE),
+        }
+    }
+
+    /// O que a tela "Atualizações" mostra agora.
+    fn updates_view(&self) -> UpdatesView {
+        let settings = &self.store.current;
+        let last_check = settings
+            .last_update_check
+            .as_ref()
+            .and_then(|when| chrono::DateTime::from_timestamp_millis(when.to_unix_ms()))
+            .map(|when| friendly(when.with_timezone(&chrono::Local).naive_local(), chrono::Local::now().naive_local()));
+        UpdatesView {
+            state: self.updates.state(),
+            version: current_version().display(),
+            auto: settings.check_updates_on_start,
+            skipped: settings.skipped_version.clone(),
+            last_check: last_check.unwrap_or_default(),
+        }
+    }
+
+    // ───────────────────────── Configurações ─────────────────────────
+
+    /// Abre as Configurações no item dado, com o que é lido do PC (abrir com o Windows, dispositivos de som, redes).
+    fn open_settings(&mut self, nav: Nav) {
+        let machine = self.machine.clone();
+        let view = &mut self.model.settings;
+        view.open_with(&self.store.current, nav, &machine);
+        view.start_with_windows = self.platform.starts_with_windows();
+        view.microphones = self.platform.microphones();
+        view.speakers = self.platform.speakers();
+        view.set_networks(&self.platform.networks());
+    }
+
+    fn show_settings(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        if !self.model.settings.open {
+            self.shown_nav = None;
+            return;
+        }
+        // A tela acabou de aparecer (aberta de fora ou escolhida na lista): o `OnShown` da 1.8.5.
+        let nav = self.model.settings.nav;
+        if self.shown_nav != Some(nav) {
+            self.shown_nav = Some(nav);
+            if nav == Nav::Updates && self.update_check_is_stale() {
+                self.updates.check(false);
+            }
+        }
+        if nav == Nav::Updates {
+            self.model.settings.updates = self.updates_view();
+        }
+        let (view, images) = (&mut self.model.settings, &mut self.images);
+        let actions = self.shell.overlay(ui, |ui, theme, gradients| settings::show(ui, theme, gradients, images, view));
+        for action in actions {
+            self.settings_action(ctx, action);
+        }
+    }
+
+    fn update_check_is_stale(&self) -> bool {
+        self.store.current.last_update_check.as_ref().is_none_or(|last| NetTime::now().to_unix_ms() - last.to_unix_ms() > STALE_CHECK_MS)
+    }
+
+    fn settings_action(&mut self, ctx: &egui::Context, action: SettingsAction) {
+        match action {
+            SettingsAction::Close => self.model.settings.open = false,
+            SettingsAction::Save(settings) => {
+                let start = self.model.settings.start_with_windows;
+                let problem = if start == self.platform.starts_with_windows() { None } else { self.platform.set_starts_with_windows(start) };
+                self.store.current = *settings;
+                let saved = self.save("as configurações");
+                self.model.settings.saved_text = if saved { format!("Salvo às {}", now_hh_mm()) } else { "Não deu para salvar".into() };
+                if saved {
+                    self.model.me.name = self.store.current.device_name.clone();
+                }
+                if let Some(problem) = problem {
+                    self.model.settings.start_with_windows = !start;
+                    self.model.settings.saved_text = problem;
+                }
+            }
+            SettingsAction::Warning(text) => self.model.settings.saved_text = text,
+            SettingsAction::Appearance { light, color } => {
+                let mode = if light { Mode::Light } else { Mode::Dark };
+                self.shell.set_theme(ctx, Theme::new(mode, color.as_deref()));
+                // Como na 1.8.5: o tema e a cor gravam na hora, sem esperar o "Salvar alterações".
+                self.store.current.theme = i32::from(light);
+                self.store.current.color_theme = color;
+                self.save("o tema");
+            }
+            SettingsAction::Mixer(mixer) => {
+                // O mixer vale e grava na hora (o `MixerPanel`), sem esperar "Salvar alterações".
+                self.store.current.mixer = mixer;
+                self.save("o mixer");
+            }
+            SettingsAction::RefreshMicrophones => self.model.settings.microphones = self.platform.microphones(),
+            SettingsAction::RefreshSpeakers => self.model.settings.speakers = self.platform.speakers(),
+            SettingsAction::RefreshServer => self.model.settings.set_networks(&self.platform.networks()),
+            SettingsAction::OpenLogs => {
+                let dir = self.data.join("logs");
+                let _ = std::fs::create_dir_all(&dir);
+                self.open_link(&dir.to_string_lossy());
+            }
+            SettingsAction::Updates(action) => self.updates_action(action),
+            // Ainda não passados para a versão em Rust: não fazem nada em vez de fingir.
+            SettingsAction::AutoConfigure
+            | SettingsAction::ChoosePhoto
+            | SettingsAction::RemovePhoto
+            | SettingsAction::OpenPresence
+            | SettingsAction::OpenTransmit
+            | SettingsAction::MicTest
+            | SettingsAction::MicMonitor
+            | SettingsAction::Archive(_)
+            | SettingsAction::ArchiveChoose
+            | SettingsAction::ArchiveDrive
+            | SettingsAction::ArchiveOpen
+            | SettingsAction::PrivateCreate { .. }
+            | SettingsAction::PrivateJoin(_)
+            | SettingsAction::RefreshDiagnostics => {}
+        }
+    }
+
+    // ───────────────────────── Sininho, mixer e figurinhas ─────────────────────────
+
+    fn show_notices(&mut self, ui: &mut egui::Ui) {
+        if !self.model.notices.open {
+            return;
+        }
+        let records = self.center.snapshot();
+        let (panel, buttons) = (&mut self.model.notices, &self.notice_buttons);
+        let list = crate::pages::notices::List {
+            records: &records,
+            button: &|id| buttons.get(id).map(|(text, _)| *text),
+            now: NetTime::now().utc_ticks,
+            to_local: &screenflow_room::notifications::utc_to_local,
+        };
+        for action in self.shell.overlay(ui, |ui, theme, _| crate::pages::notices::show(ui, theme, panel, &list)) {
+            match action {
+                NoticeAction::MarkAllRead => {
+                    self.center.mark_all_read();
+                }
+                NoticeAction::Clear => {
+                    self.center.clear(true);
+                }
+                NoticeAction::Remove(id) => self.remove_notice(&id),
+                NoticeAction::Open(id) => self.open_notice(&id),
+            }
+        }
+    }
+
+    fn remove_notice(&mut self, id: &str) {
+        self.notice_buttons.remove(id);
+        self.center.remove(id);
+    }
+
+    /// Clicar num aviso: marca como lido e faz o que o botão dele diz ou, sem botão, abre o destino dele.
+    fn open_notice(&mut self, id: &str) {
+        let Some(record) = self.center.get(id) else { return };
+        self.center.mark_read(id);
+        if let Some((_, command)) = self.notice_buttons.get(id) {
+            let command = command.clone();
+            return self.run(command);
+        }
+        // A conversa, o canal e o pedido entram junto com o serviço da sala.
+        if record.target_type == NotificationTargetType::UPDATES {
+            self.run(Command::OpenUpdates);
+        }
+    }
+
+    fn show_mixer(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        if !self.model.quick_mixer.open {
+            return;
+        }
+        let panel = &mut self.model.quick_mixer;
+        for action in self.shell.overlay(ui, |ui, theme, gradients| crate::pages::quick_mixer::show(ui, theme, gradients, panel)) {
+            match action {
+                QuickMixerAction::Changed(mixer) => self.settings_action(ctx, SettingsAction::Mixer(mixer)),
+                QuickMixerAction::More => self.open_settings(Nav::Voice),
+            }
+        }
+    }
+
+    /// O que foi pedido no painel das figurinhas. Por enquanto a figurinha escolhida só entra nas recentes: preparar na
+    /// caixa de escrever e mandar entram com o serviço da sala; criar e importar, com o criador de figurinhas.
+    fn sticker_action(&mut self, action: StickerAction) {
+        match action {
+            StickerAction::Pick(id) => self.stickers.mark_used(&id),
+            StickerAction::Favorite(id, favorite) => {
+                self.stickers.set_favorite(&id, favorite);
+            }
+            StickerAction::Create | StickerAction::Import => {
+                log::info("Criar ou importar figurinhas ainda não foi passado para esta versão.");
+            }
+        }
+    }
+
+    // ───────────────────────── A moldura ─────────────────────────
+
+    fn shell_action(&mut self, ctx: &egui::Context, action: Action) {
+        match action {
+            Action::ToggleTheme => {
+                let mode = if self.shell.mode() == Mode::Dark { Mode::Light } else { Mode::Dark };
+                let color = self.shell.theme.color.id;
+                self.shell.set_theme(ctx, Theme::new(mode, Some(color)));
+            }
+            Action::OpenDirect => self.model.showing_direct = true,
+            Action::HomeSection(crate::model::HomeSection::Stickers) => {
+                if let Some(item) = self.shell.sticker_item {
+                    self.model.stickers.open_at(ctx, item.right_top() + egui::vec2(8.0 + 14.0, -40.0 + 14.0));
+                }
+            }
+            Action::HomeSection(section) => {
+                let model = &mut self.model;
+                for row in &mut model.direct {
+                    row.selected = false;
+                }
+                crate::pages::home::select_section(&mut model.home, &mut model.home_section, section);
+            }
+            Action::OpenConversation(id) => {
+                for row in &mut self.model.direct {
+                    row.selected = row.id == id;
+                }
+                // Por enquanto com a conversa de demonstração: as mensagens diretas cifradas entram com o serviço da sala.
+                if let Some(row) = self.model.direct.iter_mut().find(|row| row.id == id) {
+                    row.unread = 0;
+                    let row = row.clone();
+                    let show_people = self.model.direct_chat.show_people;
+                    self.model.direct_chat = demo::direct_chat(&row, &self.model.me);
+                    self.model.direct_chat.show_people = show_people;
+                }
+            }
+            Action::OpenServer(id) => {
+                self.model.showing_direct = false;
+                for server in &mut self.model.servers {
+                    server.selected = server.id == id;
+                }
+            }
+            Action::OpenMixer => {
+                if let Some(button) = self.shell.mixer_button {
+                    self.model.quick_mixer.toggle(ctx, button, &self.store.current.mixer);
+                }
+            }
+            Action::Notifications => {
+                if let Some(bell) = self.shell.bell {
+                    self.model.notices.toggle(ctx, bell);
+                }
+            }
+            Action::OpenSettings => self.open_settings(Nav::Stream),
+            Action::ToggleMute => self.model.me.muted = !self.model.me.muted,
+            Action::ToggleDeafen => self.model.me.deafened = !self.model.me.deafened,
+            Action::Channel(ChannelAction::OpenText(id)) => {
+                for channel in &mut self.model.server.text {
+                    channel.selected = channel.id == id;
+                    if channel.selected {
+                        channel.unread = 0;
+                        self.model.chat.title = channel.name.clone();
+                        self.model.chat.topic = channel.topic.clone();
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Por enquanto com os dados de demonstração: a mensagem escrita entra só na lista desta janela (numa mensagem direta,
+/// esperando a pessoa, porque ainda nada sai deste PC).
+fn push_local(chat: &mut ChatView, me: &crate::model::Me, text: String) {
+    let follows = chat.messages.last().is_some_and(|m| m.mine);
+    let direct = chat.direct.is_some();
+    if direct {
+        for message in &mut chat.messages {
+            message.delivery = None;
+        }
+    }
+    chat.messages.push(Message {
+        id: format!("local{}", chat.messages.len()),
+        author: me.name.clone(),
+        palette: me.palette,
+        mine: true,
+        time_text: "agora".into(),
+        show_header: !follows,
+        body: text,
+        delivery: direct.then_some(crate::model::Delivery::Pending),
+        ..Default::default()
+    });
+}
+
+/// Abre o histórico das notificações (gera a chave na primeira vez, como a versão em C#). Sem ele, a central funciona só
+/// nesta sessão.
+fn open_history(data: &Path, store: &mut SettingsStore, center: &Arc<NotificationCenter>) -> Option<NotificationPersistence> {
+    if store.current.notification_history_key.as_ref().is_none_or(|k| k.len() != 32) {
+        let mut key = vec![0u8; 32];
+        rand_core::RngCore::fill_bytes(&mut rand_core::OsRng, &mut key);
+        store.current.notification_history_key = Some(key);
+        if let Err(error) = store.save() {
+            log::warn(&format!("A chave do histórico de notificações não foi guardada: {error}"));
+        }
+    }
+    let key = store.current.notification_history_key.clone()?;
+    match NotificationStore::new(data.join(NotificationStore::FILE_NAME), &key) {
+        Ok(history) => Some(NotificationPersistence::new(Arc::clone(center), history)),
+        Err(problem) => {
+            log::warn(&format!("O histórico de notificações não abriu: {problem}"));
+            None
+        }
+    }
+}
+
+/// A hora local "HH:mm" (o "Salvo às" da 1.8.5).
+fn now_hh_mm() -> String {
+    chrono::Local::now().format("%H:%M").to_string()
+}
+
+/// As bordas que redimensionam a janela sem moldura (`ResizeBorderThickness="6"`).
+fn resize_borders(ctx: &egui::Context) {
+    if ctx.input(|i| i.viewport().maximized.unwrap_or(false)) {
+        return;
+    }
+    let Some(pointer) = ctx.input(|i| i.pointer.hover_pos()) else { return };
+    let screen = ctx.content_rect();
+    let Some(direction) = edge(screen, pointer, tokens::RESIZE_BORDER) else { return };
+    ctx.set_cursor_icon(match direction {
+        ResizeDirection::North | ResizeDirection::South => CursorIcon::ResizeVertical,
+        ResizeDirection::East | ResizeDirection::West => CursorIcon::ResizeHorizontal,
+        ResizeDirection::NorthWest | ResizeDirection::SouthEast => CursorIcon::ResizeNwSe,
+        ResizeDirection::NorthEast | ResizeDirection::SouthWest => CursorIcon::ResizeNeSw,
+    });
+    if ctx.input(|i| i.pointer.primary_pressed()) {
+        ctx.send_viewport_cmd(ViewportCommand::BeginResize(direction));
+    }
+}
+
+fn edge(screen: Rect, p: Pos2, border: f32) -> Option<ResizeDirection> {
+    let (left, right) = (p.x - screen.min.x < border, screen.max.x - p.x < border);
+    let (top, bottom) = (p.y - screen.min.y < border, screen.max.y - p.y < border);
+    Some(match (left, right, top, bottom) {
+        (true, _, true, _) => ResizeDirection::NorthWest,
+        (_, true, true, _) => ResizeDirection::NorthEast,
+        (true, _, _, true) => ResizeDirection::SouthWest,
+        (_, true, _, true) => ResizeDirection::SouthEast,
+        (true, ..) => ResizeDirection::West,
+        (_, true, ..) => ResizeDirection::East,
+        (_, _, true, _) => ResizeDirection::North,
+        (_, _, _, true) => ResizeDirection::South,
+        _ => return None,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::pages::settings::Device;
+    use egui::{Event, PointerButton, pos2, vec2};
+    use screenflow_net::local_networks::LocalNetworkAddress;
+    use screenflow_update::release::Version;
+    use screenflow_update::updater::UpdateError;
+    use std::sync::Mutex;
+    use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+    use std::time::Duration;
+
+    /// O que o Windows de mentira viu.
+    #[derive(Default)]
+    struct Seen {
+        opened: Mutex<Vec<String>>,
+        launched: Mutex<Vec<PathBuf>>,
+        refuse_installer: AtomicBool,
+    }
+
+    struct FakeWindows(Arc<Seen>);
+
+    impl Platform for FakeWindows {
+        fn starts_with_windows(&self) -> bool {
+            false
+        }
+        fn set_starts_with_windows(&self, _: bool) -> Option<String> {
+            None
+        }
+        fn microphones(&self) -> Vec<Device> {
+            Vec::new()
+        }
+        fn speakers(&self) -> Vec<Device> {
+            Vec::new()
+        }
+        fn networks(&self) -> Vec<LocalNetworkAddress> {
+            demo::networks()
+        }
+        fn open(&self, target: &str) -> Result<(), String> {
+            self.0.opened.lock().unwrap().push(target.into());
+            Ok(())
+        }
+        fn launch_installer(&self, path: &Path) -> Result<(), UpdateError> {
+            if self.0.refuse_installer.load(Ordering::SeqCst) {
+                return Err(UpdateError::Failed("recusado".into()));
+            }
+            self.0.launched.lock().unwrap().push(path.into());
+            Ok(())
+        }
+    }
+
+    /// Um GitHub de mentira com (ou sem) a versão 9.0.0.
+    struct FakeGitHub {
+        newer: Arc<AtomicBool>,
+        checks: Arc<AtomicU32>,
+    }
+
+    impl Source for FakeGitHub {
+        fn check(&self) -> Result<Option<ReleaseInfo>, UpdateError> {
+            self.checks.fetch_add(1, Ordering::SeqCst);
+            Ok(self.newer.load(Ordering::SeqCst).then(release))
+        }
+        fn download(&self, _: &ReleaseInfo, progress: &mut dyn FnMut(f64), _: &AtomicBool) -> Result<PathBuf, UpdateError> {
+            progress(0.5);
+            Ok("instalador.exe".into())
+        }
+    }
+
+    fn release() -> ReleaseInfo {
+        ReleaseInfo {
+            version: Version::new(9, 0, 0),
+            tag: "v9.0.0".into(),
+            name: "ScreenFlow 9.0.0".into(),
+            notes: "- Novidade".into(),
+            installer_url: None,
+            installer_name: None,
+            installer_size: 0,
+            sha256_url: None,
+        }
+    }
+
+    /// O app inteiro com uma pasta de dados só dele.
+    struct Bench {
+        ctx: egui::Context,
+        app: App,
+        seen: Arc<Seen>,
+        newer: Arc<AtomicBool>,
+        checks: Arc<AtomicU32>,
+        commands: Vec<ViewportCommand>,
+        folder: PathBuf,
+    }
+
+    impl Bench {
+        fn new(newer: bool, prepare: impl FnOnce(&mut SettingsStore)) -> Self {
+            static NEXT: AtomicU32 = AtomicU32::new(0);
+            let folder = std::env::temp_dir().join(format!("screenflow-app-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::SeqCst)));
+            let _ = std::fs::remove_dir_all(&folder);
+            let mut store = SettingsStore::open(&folder.join("settings.json"));
+            prepare(&mut store);
+            store.save().unwrap();
+            let ctx = egui::Context::default();
+            let (seen, newer, checks) = (Arc::new(Seen::default()), Arc::new(AtomicBool::new(newer)), Arc::new(AtomicU32::new(0)));
+            let setup = Setup {
+                data: folder.clone(),
+                platform: Box::new(FakeWindows(Arc::clone(&seen))),
+                updates: Box::new(FakeGitHub { newer: Arc::clone(&newer), checks: Arc::clone(&checks) }),
+                icons: None,
+            };
+            let app = App::new(&ctx, setup);
+            Bench { ctx, app, seen, newer, checks, commands: Vec::new(), folder }
+        }
+
+        /// Um quadro inteiro (`logic` e `ui`), como no eframe.
+        fn frame(&mut self, events: Vec<Event>) {
+            let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(1320.0, 860.0))), events, ..Default::default() };
+            let app = &mut self.app;
+            let output = self.ctx.run_ui(input, |ui| {
+                app.logic(&ui.ctx().clone());
+                app.ui(ui);
+            });
+            for viewport in output.viewport_output.into_values() {
+                self.commands.extend(viewport.commands);
+            }
+        }
+
+        fn click(&mut self, at: Pos2) {
+            let button = |pressed| Event::PointerButton { pos: at, button: PointerButton::Primary, pressed, modifiers: Default::default() };
+            self.frame(vec![Event::PointerMoved(at)]);
+            self.frame(vec![button(true)]);
+            self.frame(vec![button(false)]);
+            self.frame(vec![]);
+        }
+
+        /// Roda quadros até acontecer (os serviços respondem de outras threads).
+        fn until(&mut self, what: &str, done: impl Fn(&Bench) -> bool) {
+            let limit = Instant::now() + Duration::from_secs(10);
+            while !done(self) {
+                assert!(Instant::now() < limit, "não aconteceu: {what}");
+                self.frame(vec![]);
+                std::thread::sleep(Duration::from_millis(2));
+            }
+        }
+
+        fn saved(&self) -> SettingsStore {
+            SettingsStore::open(&self.folder.join("settings.json"))
+        }
+    }
+
+    impl Drop for Bench {
+        fn drop(&mut self) {
+            self.app.on_exit();
+            let _ = std::fs::remove_dir_all(&self.folder);
+        }
+    }
+
+    #[test]
+    fn a_new_version_shows_up_on_its_own() {
+        let mut bench = Bench::new(true, |_| {});
+        bench.until("o aviso da versão nova", |b| b.app.center.get(UPDATE_NOTICE).is_some());
+        let notice = bench.app.center.get(UPDATE_NOTICE).unwrap();
+        assert_eq!(notice.title, "Versão 9.0.0 disponível");
+        assert_eq!(notice.target_type, NotificationTargetType::UPDATES);
+        assert!(!bench.app.toasts.is_empty());
+        assert!(bench.saved().current.last_update_check.is_some(), "a hora da verificação fica guardada");
+        assert_eq!(bench.checks.load(Ordering::SeqCst), 1);
+
+        // Clicar no aviso instala, como o "Atualizar agora" da 1.8.5: baixa, abre o instalador e fecha.
+        bench.app.open_notice(UPDATE_NOTICE);
+        assert!(bench.app.model.settings.open && bench.app.model.settings.nav == Nav::Updates);
+        bench.until("o instalador abrir", |b| !b.seen.launched.lock().unwrap().is_empty());
+        assert_eq!(*bench.seen.launched.lock().unwrap(), vec![PathBuf::from("instalador.exe")]);
+        bench.frame(vec![]);
+        assert!(bench.commands.contains(&ViewportCommand::Close), "{:?}", bench.commands);
+    }
+
+    #[test]
+    fn an_installer_that_does_not_open_explains_why() {
+        let mut bench = Bench::new(true, |_| {});
+        bench.seen.refuse_installer.store(true, Ordering::SeqCst);
+        bench.until("a versão nova", |b| b.app.updates.state().available.is_some());
+        bench.app.run(Command::InstallUpdate);
+        bench.until("o erro na tela", |b| b.app.model.settings.updates.state.error.is_some());
+        assert_eq!(bench.app.model.settings.updates.state.error.as_deref(), Some("A atualização falhou: recusado"));
+        assert!(!bench.commands.contains(&ViewportCommand::Close), "o app continua aberto");
+    }
+
+    #[test]
+    fn a_skipped_version_stays_quiet() {
+        let mut bench = Bench::new(true, |store| store.current.skipped_version = Some("v9.0.0".into()));
+        bench.until("a resposta", |b| b.app.updates.state().available.is_some() && b.app.store.current.last_update_check.is_some());
+        assert!(bench.app.center.get(UPDATE_NOTICE).is_none());
+        assert!(bench.app.toasts.is_empty());
+        // Procurar de propósito avisa mesmo assim.
+        bench.app.updates_action(UpdatesAction::Check);
+        bench.until("o aviso", |b| b.app.center.get(UPDATE_NOTICE).is_some());
+        // E pular de novo tira do sininho.
+        bench.app.updates_action(UpdatesAction::Skip);
+        assert!(bench.app.center.get(UPDATE_NOTICE).is_none());
+        assert_eq!(bench.saved().current.skipped_version.as_deref(), Some("v9.0.0"));
+    }
+
+    #[test]
+    fn turned_off_it_only_checks_when_the_page_opens() {
+        let mut bench = Bench::new(false, |store| store.current.check_updates_on_start = false);
+        for _ in 0..5 {
+            bench.frame(vec![]);
+        }
+        assert_eq!(bench.checks.load(Ordering::SeqCst), 0);
+        bench.app.open_settings(Nav::Updates);
+        bench.until("a primeira verificação", |b| b.app.store.current.last_update_check.is_some());
+        bench.until("a hora na tela", |b| b.app.model.settings.updates.last_check.starts_with("hoje às"));
+        assert_eq!(bench.checks.load(Ordering::SeqCst), 1);
+        assert!(bench.app.toasts.is_empty(), "sem versão nova e sem pedir, não avisa");
+        // Fechar e abrir de novo logo depois não procura outra vez; o botão procura e responde.
+        bench.app.settings_action(&bench.ctx.clone(), SettingsAction::Close);
+        bench.frame(vec![]);
+        bench.app.open_settings(Nav::Updates);
+        bench.frame(vec![]);
+        assert_eq!(bench.checks.load(Ordering::SeqCst), 1);
+        bench.app.updates_action(UpdatesAction::Check);
+        bench.until("a resposta do botão", |b| !b.app.toasts.is_empty());
+        assert_eq!(bench.checks.load(Ordering::SeqCst), 2);
+        // A troca de "Procurar sozinho" grava na hora.
+        bench.app.updates_action(UpdatesAction::Auto(true));
+        assert!(bench.saved().current.check_updates_on_start);
+        bench.newer.store(true, Ordering::SeqCst);
+        bench.app.updates_action(UpdatesAction::OpenReleases);
+        assert_eq!(*bench.seen.opened.lock().unwrap(), vec![screenflow_update::RELEASES_PAGE.to_string()]);
+    }
+
+    #[test]
+    fn the_gear_opens_the_settings_and_escape_closes_them() {
+        let mut bench = Bench::new(false, |store| store.current.check_updates_on_start = false);
+        bench.frame(vec![]);
+        // A engrenagem: o último botão do cartão embaixo da coluna da esquerda.
+        bench.click(pos2(72.0 + 244.0 - 8.0 - 15.0, 860.0 - 8.0 - 18.0));
+        assert!(bench.app.model.settings.open);
+        assert_eq!(bench.app.model.settings.addresses.len(), 2, "as redes vêm do PC");
+        let escape = Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() };
+        bench.frame(vec![escape]);
+        assert!(!bench.app.model.settings.open);
+    }
+}

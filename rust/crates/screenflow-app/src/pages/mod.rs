@@ -6,3 +6,4 @@ pub mod quick_mixer;
 pub mod chat;
 pub mod settings;
 pub mod stickers;
+pub mod updates;
