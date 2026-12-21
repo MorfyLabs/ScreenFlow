@@ -57,30 +57,46 @@ impl SoftRenderer {
             let clip_y1 = ((clip.max.y * pixels_per_point).round().max(0.0) as usize).min(height);
             let texture = self.textures.get(&mesh.texture_id);
             for tri in mesh.indices.as_chunks::<3>().0 {
-                let v = [&mesh.vertices[tri[0] as usize], &mesh.vertices[tri[1] as usize], &mesh.vertices[tri[2] as usize]];
-                let p: Vec<(f32, f32)> = v.iter().map(|v| (v.pos.x * pixels_per_point, v.pos.y * pixels_per_point)).collect();
-                let area = edge(p[0], p[1], p[2]);
-                if area.abs() < 1e-9 {
+                let mut v = [&mesh.vertices[tri[0] as usize], &mesh.vertices[tri[1] as usize], &mesh.vertices[tri[2] as usize]];
+                let mut p = v.map(|v| (subpixel(v.pos.x * pixels_per_point), subpixel(v.pos.y * pixels_per_point)));
+                let mut area = edge(p[0], p[1], p[2]);
+                if area == 0 {
                     continue;
                 }
-                let min_x = (p.iter().map(|q| q.0).fold(f32::MAX, f32::min).floor().max(clip_x0 as f32)) as usize;
-                let max_x = (p.iter().map(|q| q.0).fold(f32::MIN, f32::max).ceil().max(0.0) as usize).min(clip_x1);
-                let min_y = (p.iter().map(|q| q.1).fold(f32::MAX, f32::min).floor().max(clip_y0 as f32)) as usize;
-                let max_y = (p.iter().map(|q| q.1).fold(f32::MIN, f32::max).ceil().max(0.0) as usize).min(clip_y1);
+                if area < 0 {
+                    // Sempre no mesmo sentido, para a regra das bordas valer.
+                    v.swap(1, 2);
+                    p.swap(1, 2);
+                    area = -area;
+                }
+                let range = |from: i64, to: i64, low: usize, high: usize| (from.div_euclid(SUBPIXELS).max(low as i64), (to.div_euclid(SUBPIXELS) + 1).min(high as i64));
+                let (min_x, max_x) = range(p.iter().map(|q| q.0).min().unwrap_or(0), p.iter().map(|q| q.0).max().unwrap_or(0), clip_x0, clip_x1);
+                let (min_y, max_y) = range(p.iter().map(|q| q.1).min().unwrap_or(0), p.iter().map(|q| q.1).max().unwrap_or(0), clip_y0, clip_y1);
+                if min_x >= max_x || min_y >= max_y {
+                    continue;
+                }
+                let sides = [(p[1], p[2]), (p[2], p[0]), (p[0], p[1])];
+                // O pixel em cima da linha é só do triângulo de quem ela é a borda de cima ou da esquerda, como nas placas:
+                // dois vizinhos nunca pintam o mesmo pixel.
+                let least = sides.map(|(a, b)| if b.1 < a.1 || (b.1 == a.1 && b.0 > a.0) { 0 } else { 1 });
+                let step = sides.map(|(a, b)| -(b.1 - a.1) * SUBPIXELS);
+                // Uma peça de uma cor só não precisa misturar os cantos em cada pixel.
+                let flat_uv = v[0].uv == v[1].uv && v[1].uv == v[2].uv;
+                let flat = (flat_uv && v[0].color == v[1].color && v[1].color == v[2].color).then(|| shade(&v, [1.0, 0.0, 0.0], texture));
                 for y in min_y..max_y {
+                    let first = (min_x * SUBPIXELS + SUBPIXELS / 2, y * SUBPIXELS + SUBPIXELS / 2);
+                    let mut w = sides.map(|(a, b)| edge(a, b, first));
                     for x in min_x..max_x {
-                        let c = (x as f32 + 0.5, y as f32 + 0.5);
-                        let w0 = edge(p[1], p[2], c) / area;
-                        let w1 = edge(p[2], p[0], c) / area;
-                        let w2 = 1.0 - w0 - w1;
-                        if w0 < -1e-6 || w1 < -1e-6 || w2 < -1e-6 {
-                            continue;
+                        if w[0] >= least[0] && w[1] >= least[1] && w[2] >= least[2] {
+                            let color = flat.unwrap_or_else(|| shade(&v, w.map(|w| w as f32 / area as f32), texture));
+                            let dst = &mut target[y as usize * width + x as usize];
+                            let k = 1.0 - color[3];
+                            for i in 0..4 {
+                                dst[i] = color[i] + dst[i] * k;
+                            }
                         }
-                        let color = shade(&v, [w0, w1, w2], texture);
-                        let dst = &mut target[y * width + x];
-                        let k = 1.0 - color[3];
-                        for i in 0..4 {
-                            dst[i] = color[i] + dst[i] * k;
+                        for i in 0..3 {
+                            w[i] += step[i];
                         }
                     }
                 }
@@ -97,7 +113,14 @@ impl SoftRenderer {
     }
 }
 
-fn edge(a: (f32, f32), b: (f32, f32), c: (f32, f32)) -> f32 {
+/// As posições dos cantos são arredondadas para 1/256 de pixel, como nas placas: as contas das bordas ficam exatas.
+const SUBPIXELS: i64 = 256;
+
+fn subpixel(v: f32) -> i64 {
+    (v * SUBPIXELS as f32).round() as i64
+}
+
+fn edge(a: (i64, i64), b: (i64, i64), c: (i64, i64)) -> i64 {
     (b.0 - a.0) * (c.1 - a.1) - (b.1 - a.1) * (c.0 - a.0)
 }
 
@@ -139,4 +162,26 @@ fn bilinear(texture: &ColorImage, u: f32, v: f32) -> [f32; 4] {
         out[k] = (a[k] * (1.0 - fx) + b[k] * fx) * (1.0 - fy) + (c[k] * (1.0 - fx) + d[k] * fx) * fy;
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use egui::{Rect, Stroke, StrokeKind, epaint, pos2, vec2};
+
+    /// Uma borda translúcida da mesma cor do fundo não aparece: nenhum pixel é pintado duas vezes.
+    #[test]
+    fn neighbouring_triangles_never_paint_the_same_pixel() {
+        let color = Color32::from_rgba_unmultiplied(0x22, 0xD3, 0xEE, 0x26);
+        let rect = Rect::from_min_size(pos2(10.0, 10.0), vec2(38.0, 38.0));
+        let shape = epaint::RectShape::new(rect, 11.0, color, Stroke::new(1.0, color), StrokeKind::Inside);
+        let mut mesh = egui::Mesh::default();
+        epaint::Tessellator::new(2.0, Default::default(), [1, 1], vec![]).tessellate_rect(&shape, &mut mesh);
+        let primitive = ClippedPrimitive { clip_rect: Rect::from_min_size(pos2(0.0, 0.0), vec2(60.0, 60.0)), primitive: Primitive::Mesh(mesh) };
+        let image = SoftRenderer::default().render(&[primitive], 2.0, [120, 120]);
+        let most = image.pixels().iter().map(|p| p.a()).max();
+        assert_eq!(most, Some(color.a()));
+        // E nenhum fica sem pintar no meio.
+        assert!((21..95).all(|i| image.pixels()[58 * 120 + i].a() == color.a() && image.pixels()[i * 120 + 58].a() == color.a()));
+    }
 }

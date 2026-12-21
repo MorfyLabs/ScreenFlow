@@ -258,6 +258,22 @@ pub fn ghost_button(ui: &mut Ui, theme: &Theme, rect: Rect, label: &str, font_si
     response
 }
 
+/// Um botão de link (`LinkButton`): o texto na cor do destaque, um pouco apagado com o mouse em cima.
+pub fn link(ui: &mut Ui, theme: &Theme, pos: Pos2, align: Align2, label: &str, font: FontId) -> Response {
+    let height = (font.size * 1.21).ceil();
+    let rect = align.anchor_size(pos, vec2(text_width(ui, label, font.clone()), height));
+    let response = hit(ui, rect);
+    let ink = solid(theme, "AccentText");
+    let ink = if response.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        ink.gamma_multiply(0.8)
+    } else {
+        ink
+    };
+    ui.painter().text(rect.left_center(), Align2::LEFT_CENTER, label, font, ink);
+    response
+}
+
 /// Largura de um botão com texto e o recuo dos lados.
 pub fn button_width(ui: &Ui, label: &str, font_size: f32, padding: f32) -> f32 {
     text_width(ui, label, font(font_size, Weight::SemiBold)) + padding * 2.0
@@ -296,6 +312,19 @@ pub fn icon_tile(ui: &Ui, theme: &Theme, rect: Rect, g: &str, size: f32) {
     ui.painter().text(rect.center(), Align2::CENTER_CENTER, g, icon(size), solid(theme, "AccentText"));
 }
 
+/// Uma área que rola na vertical ocupando o espaço que sobra, com a barra a 4 de cima e de baixo (`PageScroll`).
+pub fn scroll(ui: &Ui, id: impl std::hash::Hash + std::fmt::Debug) -> egui::ScrollArea {
+    let bar = ui.available_rect_before_wrap().shrink2(vec2(0.0, 4.0));
+    egui::ScrollArea::vertical().id_salt(id).auto_shrink([false, false]).scroll_bar_rect(bar)
+}
+
+/// O fundo de um selo (`Pill`). O raio de 999 da 1.8.5 vira uma elipse no WPF (cada eixo para na metade da caixa), e não
+/// uma pílula.
+pub fn pill(ui: &Ui, rect: Rect, fill: Color32, border: Color32) {
+    let radius = rect.size() / 2.0;
+    ui.painter().add(egui::epaint::EllipseShape { center: rect.center(), radius: radius - vec2(0.5, 0.5), fill, stroke: Stroke::new(1.0, border), angle: 0.0 });
+}
+
 /// Como quebrar um texto: largura, letra, cor, centralizado e a altura da linha (`LineHeight`).
 pub struct Wrap {
     pub width: f32,
@@ -305,19 +334,53 @@ pub struct Wrap {
     pub line_height: Option<f32>,
 }
 
+impl Wrap {
+    /// Alinhado à esquerda, com a altura de linha dada.
+    pub fn left(width: f32, font: FontId, fill: Color32, line_height: f32) -> Self {
+        Wrap { width, font, fill, center: false, line_height: Some(line_height) }
+    }
+}
+
+/// Um texto com quebra de linha já medido. Com a altura de linha dada, a folga fica toda embaixo das letras, como no WPF
+/// (o egui a divide entre cima e baixo).
+pub struct Lines {
+    galley: std::sync::Arc<egui::Galley>,
+    /// Quanto o texto sobe para a folga ficar embaixo.
+    lift: f32,
+    /// De `pos` até onde o egui ancora o texto (o meio, quando centralizado).
+    anchor: f32,
+    fill: Color32,
+}
+
+impl Lines {
+    pub fn new(ui: &Ui, value: &str, wrap: Wrap) -> Self {
+        let Wrap { width, font, fill, center, line_height } = wrap;
+        ui.fonts_mut(|f| {
+            let natural = f.row_height(&font);
+            let line_height = line_height.map(|h| h.max(natural));
+            let mut job = egui::text::LayoutJob::default();
+            job.append(value, 0.0, egui::TextFormat { font_id: font, color: fill, line_height, ..Default::default() });
+            job.wrap.max_width = width.max(1.0);
+            job.halign = if center { egui::Align::Center } else { egui::Align::LEFT };
+            Lines { galley: f.layout_job(job), lift: line_height.map_or(0.0, |h| (h - natural) / 2.0), anchor: if center { width / 2.0 } else { 0.0 }, fill }
+        })
+    }
+
+    pub fn height(&self) -> f32 {
+        self.galley.size().y
+    }
+
+    /// Desenha com o canto de cima da esquerda da coluna em `pos`.
+    pub fn paint(self, painter: &egui::Painter, pos: Pos2) {
+        painter.galley(pos2(pos.x + self.anchor, pos.y - self.lift), self.galley, self.fill);
+    }
+}
+
 /// Texto com quebra de linha numa largura, alinhado à esquerda ou centralizado. Devolve a altura.
 pub fn wrapped(ui: &Ui, pos: Pos2, value: &str, wrap: Wrap) -> f32 {
-    let Wrap { width, font, fill, center, line_height } = wrap;
-    let galley = ui.fonts_mut(|f| {
-        let mut job = egui::text::LayoutJob::default();
-        job.append(value, 0.0, egui::TextFormat { font_id: font, color: fill, line_height, ..Default::default() });
-        job.wrap.max_width = width;
-        job.halign = if center { egui::Align::Center } else { egui::Align::LEFT };
-        f.layout_job(job)
-    });
-    let height = galley.size().y;
-    let x = if center { pos.x + width / 2.0 } else { pos.x };
-    ui.painter().galley(pos2(x, pos.y), galley, fill);
+    let lines = Lines::new(ui, value, wrap);
+    let height = lines.height();
+    lines.paint(ui.painter(), pos);
     height
 }
 

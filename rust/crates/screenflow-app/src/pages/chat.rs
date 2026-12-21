@@ -172,7 +172,7 @@ fn layout(ui: &Ui, value: &str, font: FontId, fill: Color32, width: f32) -> Arc<
 fn messages(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect, chat: &ChatView, actions: &mut Vec<ChatAction>) {
     ui.scope_builder(UiBuilder::new().max_rect(rect), |ui| {
         ui.set_clip_rect(rect);
-        egui::ScrollArea::vertical().id_salt("mensagens").auto_shrink([false, false]).stick_to_bottom(true).show(ui, |ui| {
+        widgets::scroll(ui, "mensagens").stick_to_bottom(true).show(ui, |ui| {
             ui.spacing_mut().item_spacing = egui::Vec2::ZERO;
             if let Some(person) = &chat.direct {
                 if person.has_key {
@@ -426,7 +426,7 @@ fn people(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect, cha
     let inner = Rect::from_min_max(pos2(rect.min.x + 1.0, rect.min.y), rect.max);
     ui.scope_builder(UiBuilder::new().max_rect(inner), |ui| {
         ui.set_clip_rect(inner);
-        egui::ScrollArea::vertical().id_salt("membros").auto_shrink([false, false]).show(ui, |ui| {
+        widgets::scroll(ui, "membros").show(ui, |ui| {
             ui.spacing_mut().item_spacing = egui::Vec2::ZERO;
             let left = inner.min.x + 8.0;
             let width = inner.width() - 16.0;
@@ -524,7 +524,7 @@ fn profile(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect, pe
     let inner = Rect::from_min_max(pos2(rect.min.x + 1.0, rect.min.y), rect.max);
     ui.scope_builder(UiBuilder::new().max_rect(inner), |ui| {
         ui.set_clip_rect(inner);
-        egui::ScrollArea::vertical().id_salt("pessoa").auto_shrink([false, false]).show(ui, |ui| {
+        widgets::scroll(ui, "pessoa").show(ui, |ui| {
             ui.spacing_mut().item_spacing = egui::Vec2::ZERO;
             let left = inner.min.x + 20.0;
             let width = inner.width() - 40.0;

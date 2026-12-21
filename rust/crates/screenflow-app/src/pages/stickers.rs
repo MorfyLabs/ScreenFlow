@@ -294,7 +294,7 @@ fn cells(ui: &mut Ui, theme: &Theme, grid: Rect, content: &Content, parts: Parts
     let now = ui.input(|i| i.time);
     ui.scope_builder(egui::UiBuilder::new().max_rect(grid), |ui| {
         ui.set_clip_rect(grid);
-        egui::ScrollArea::vertical().id_salt("figurinhas-grade").auto_shrink([false, false]).show(ui, |ui| {
+        widgets::scroll(ui, "figurinhas-grade").show(ui, |ui| {
             ui.spacing_mut().item_spacing = egui::Vec2::ZERO;
             let left = grid.min.x + 10.0;
             let width = grid.width() - 16.0;

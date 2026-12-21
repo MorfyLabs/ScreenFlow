@@ -8,6 +8,7 @@ pub mod logo;
 mod logo_paths;
 pub mod paint;
 pub mod soft;
+pub mod toast;
 pub mod vector;
 pub mod widgets;
 
@@ -57,12 +58,39 @@ pub fn apply_style(ctx: &Context, theme: &Theme) {
     widgets.active.corner_radius = radius;
     widgets.active.expansion = 0.0;
     widgets.open = widgets.active;
+    // O `bg_fill` só aparece na barra de rolagem (os controles são desenhados por aqui): as cores do `ScrollThumb`.
+    widgets.inactive.bg_fill = solid("BorderStrong");
+    widgets.hovered.bg_fill = solid("TextSubtle");
+    widgets.active.bg_fill = solid("TextMuted");
     ctx.set_visuals(visuals);
     ctx.global_style_mut(|style| {
         style.spacing.item_spacing = egui::vec2(8.0, 8.0);
         style.spacing.button_padding = egui::vec2(tokens::CONTROL_PADDING.0, 6.0);
         style.spacing.interact_size.y = 24.0;
         style.animation_time = tokens::MEDIUM_SECONDS;
+        style.spacing.scroll = scroll_style();
         style.override_font_id = Some(fonts::font(tokens::FONT_SIZE_BODY, fonts::Weight::Regular));
     });
+}
+
+/// A barra de rolagem da 1.8.5 (`PageScroll`): 8 de largura a 3 da borda, por cima do conteúdo e à vista sempre que há o
+/// que rolar, sem o fundo nem o desbotado do egui.
+fn scroll_style() -> egui::style::ScrollStyle {
+    egui::style::ScrollStyle {
+        floating: true,
+        bar_width: 8.0,
+        floating_width: 8.0,
+        floating_allocated_width: 0.0,
+        bar_outer_margin: 3.0,
+        handle_min_length: 24.0,
+        foreground_color: false,
+        dormant_background_opacity: 0.0,
+        active_background_opacity: 0.0,
+        interact_background_opacity: 0.0,
+        dormant_handle_opacity: 1.0,
+        active_handle_opacity: 1.0,
+        interact_handle_opacity: 1.0,
+        fade: egui::style::ScrollFadeStyle { strength: 0.0, size: 0.0 },
+        ..egui::style::ScrollStyle::solid()
+    }
 }

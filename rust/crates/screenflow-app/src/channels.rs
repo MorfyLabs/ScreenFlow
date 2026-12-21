@@ -59,7 +59,7 @@ pub fn show(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect, s
     let list = Rect::from_min_max(pos2(rect.min.x, header.max.y), pos2(rect.max.x - 1.0, rect.max.y));
     ui.scope_builder(UiBuilder::new().max_rect(list), |ui| {
         ui.set_clip_rect(list);
-        egui::ScrollArea::vertical().id_salt("canais").auto_shrink([false, false]).show(ui, |ui| {
+        widgets::scroll(ui, "canais").show(ui, |ui| {
             ui.spacing_mut().item_spacing = egui::Vec2::ZERO;
             let left = list.min.x + 8.0;
             let width = list.width() - 16.0;

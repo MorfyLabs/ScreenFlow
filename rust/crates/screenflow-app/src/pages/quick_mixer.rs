@@ -59,17 +59,7 @@ pub fn show(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, panel: &mut Q
         painter.rect(card, 18.0, solid(theme, "SurfaceRaised"), Stroke::new(1.0, solid(theme, "BorderStrong")), egui::StrokeKind::Inside);
         let inner = Rect::from_min_max(card.min + vec2(18.0, 14.0), card.max - vec2(18.0, 8.0));
         widgets::text(ui, inner.min, Align2::LEFT_TOP, "Mixer", font(15.5, Weight::SemiBold), solid(theme, "Text"));
-        let f = font(12.5, Weight::SemiBold);
-        let label = "Mais opções de som";
-        let w = widgets::text_width(ui, label, f.clone());
-        let link = Rect::from_min_size(pos2(inner.max.x - w, inner.min.y + 2.0), vec2(w, 18.0));
-        let response = widgets::hit(ui, link);
-        let ink = if response.hovered() { solid(theme, "Accent") } else { solid(theme, "AccentText") };
-        painter.text(link.left_center(), Align2::LEFT_CENTER, label, f, ink);
-        if response.hovered() {
-            painter.hline(link.x_range(), link.max.y - 1.0, Stroke::new(1.0, ink));
-        }
-        if response.clicked() {
+        if widgets::link(ui, theme, pos2(inner.max.x, inner.min.y + 3.0), Align2::RIGHT_TOP, "Mais opções de som", font(12.5, Weight::SemiBold)).clicked() {
             actions.push(QuickMixerAction::More);
         }
         let rows = Rect::from_min_max(pos2(inner.min.x, inner.min.y + 21.0 + 12.0), inner.max);

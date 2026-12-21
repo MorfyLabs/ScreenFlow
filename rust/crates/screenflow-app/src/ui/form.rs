@@ -4,7 +4,7 @@
 
 use super::fonts::{Weight, font, icon};
 use super::paint::Gradients;
-use super::widgets::{self, solid};
+use super::widgets::{self, Lines, Wrap, solid};
 use crate::theme::{Theme, tokens};
 use egui::epaint::RectShape;
 use egui::{Align2, Color32, Id, Pos2, Rect, Sense, Shape, Stroke, Ui, UiBuilder, pos2, vec2};
@@ -45,19 +45,19 @@ pub fn tile(ui: &Ui, theme: &Theme, rect: Rect, kind: Tile, g: &str, size: f32, 
     ui.painter().text(rect.center(), Align2::CENTER_CENTER, g, icon(size), solid(theme, ink));
 }
 
-/// Um cartão (`Card`): o vidro com a borda em degradê em volta do que `body` desenhar, com 24 de margem por dentro e o
-/// espaço de baixo (`StackGap`). O fundo é desenhado depois de medir o conteúdo, por baixo dele.
+/// Um cartão (`Card`): o vidro com a borda em degradê em volta do que `body` desenhar, com 24 de margem por dentro da
+/// borda de 1 e o espaço de baixo (`StackGap`). O fundo é desenhado depois de medir o conteúdo, por baixo dele.
 pub fn card(ui: &mut Ui, theme: &Theme, bottom_gap: f32, body: impl FnOnce(&mut Ui)) {
     let background = ui.painter().add(Shape::Noop);
     let width = ui.available_width();
     let top = ui.cursor().min;
-    let inner = Rect::from_min_size(top + vec2(24.0, 24.0), vec2(width - 48.0, f32::INFINITY));
+    let inner = Rect::from_min_size(top + vec2(25.0, 25.0), vec2(width - 50.0, f32::INFINITY));
     let mut child = ui.new_child(UiBuilder::new().max_rect(inner).layout(egui::Layout::top_down(egui::Align::Min)));
     child.spacing_mut().item_spacing = egui::Vec2::ZERO;
     child.set_width(inner.width());
     body(&mut child);
     let used = child.min_rect().height();
-    let rect = Rect::from_min_size(top, vec2(width, used + 48.0));
+    let rect = Rect::from_min_size(top, vec2(width, used + 50.0));
     ui.painter().set(background, Shape::Rect(RectShape::filled(rect, tokens::RADIUS_XL, solid(theme, "CardGlass"))));
     widgets::gradient_border(ui, theme, rect, tokens::RADIUS_XL, "CardEdge", 1.0);
     ui.allocate_exact_size(vec2(width, rect.height() + bottom_gap), Sense::hover());
@@ -78,6 +78,53 @@ pub fn card_header(ui: &mut Ui, theme: &Theme, kind: Tile, g: &str, title: &str,
     ui.add_space(20.0);
 }
 
+/// O título de uma tela (`PageTitle`, margem `0,22,0,6`) e a frase embaixo dele (`Subtitle`, com 26 depois).
+pub fn page_title(ui: &mut Ui, theme: &Theme, title: &str, subtitle: &str) {
+    ui.add_space(22.0);
+    let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 41.0), Sense::hover());
+    widgets::text(ui, pos2(row.min.x, row.center().y), Align2::LEFT_CENTER, title, font(tokens::FONT_SIZE_PAGE, Weight::Display), solid(theme, "Text"));
+    ui.add_space(6.0);
+    paragraph(ui, subtitle, font(tokens::FONT_SIZE_SUBTITLE, Weight::Regular), solid(theme, "TextMuted"), 22.0);
+    ui.add_space(26.0);
+}
+
+/// O topo de um cartão sem legenda: o ícone de 38 e o título (`Heading`) ao lado. Devolve a linha.
+pub fn card_title(ui: &mut Ui, theme: &Theme, kind: Tile, g: &str, title: &str, bottom: f32) -> Rect {
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 38.0), Sense::hover());
+    let icon_rect = Rect::from_min_size(rect.min, vec2(38.0, 38.0));
+    tile(ui, theme, icon_rect, kind, g, 16.0, 11.0);
+    widgets::text(ui, pos2(icon_rect.max.x + 14.0, rect.center().y), Align2::LEFT_CENTER, title, font(tokens::FONT_SIZE_HEADING, Weight::SemiBold), solid(theme, "Text"));
+    ui.add_space(bottom);
+    rect
+}
+
+/// Uma linha "nome … valor" (`Caption` 13 à esquerda e `Body` 13,5 à direita, linha de 21).
+pub fn fact_row(ui: &mut Ui, theme: &Theme, name: &str, value: &str, bottom: f32) {
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 21.0), Sense::hover());
+    widgets::text(ui, rect.left_center(), Align2::LEFT_CENTER, name, font(13.0, Weight::Regular), solid(theme, "TextSubtle"));
+    widgets::text(ui, rect.right_center(), Align2::RIGHT_CENTER, value, font(13.5, Weight::Regular), solid(theme, "Text"));
+    ui.add_space(bottom);
+}
+
+/// Um link (`LinkButton`) numa linha própria, encostado à esquerda.
+pub fn link(ui: &mut Ui, theme: &Theme, label: &str, size: f32) -> egui::Response {
+    let f = font(size, Weight::SemiBold);
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), (size * 1.21).ceil()), Sense::hover());
+    widgets::link(ui, theme, rect.min, Align2::LEFT_TOP, label, f)
+}
+
+/// A barra de andamento (`ProgressBar`): o trilho e a parte feita com o degradê da marca e o brilho em volta.
+pub fn progress_bar(ui: &Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect, fraction: f32, track: Color32) {
+    ui.painter().rect_filled(rect, 4.0, track);
+    let w = rect.width() * fraction.clamp(0.0, 1.0);
+    if w <= 0.0 {
+        return;
+    }
+    let done = Rect::from_min_size(rect.min, vec2(w, rect.height()));
+    ui.painter().add(Shape::Rect(RectShape::filled(done, 4.0, solid(theme, "Accent").gamma_multiply(0.45)).with_blur_width(8.0)));
+    gradients.fill(ui.painter(), theme, "BrandGradient", done, 4.0);
+}
+
 /// O rótulo em cima de um controle (`Label`: 13 seminegrito e 7 embaixo).
 pub fn label(ui: &mut Ui, theme: &Theme, value: &str) {
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 16.0), Sense::hover());
@@ -94,15 +141,9 @@ pub fn caption(ui: &mut Ui, theme: &Theme, value: &str, bottom: f32) {
 /// Um texto com quebra de linha na largura toda, com a altura da linha dada.
 pub fn paragraph(ui: &mut Ui, value: &str, f: egui::FontId, fill: Color32, line_height: f32) {
     let width = ui.available_width();
-    let galley = ui.fonts_mut(|fonts| {
-        let mut job = egui::text::LayoutJob::simple(value.to_string(), f, fill, width);
-        for section in &mut job.sections {
-            section.format.line_height = Some(line_height);
-        }
-        fonts.layout_job(job)
-    });
-    let (rect, _) = ui.allocate_exact_size(vec2(width, galley.size().y), Sense::hover());
-    ui.painter().galley(rect.min, galley, fill);
+    let lines = Lines::new(ui, value, Wrap::left(width, f, fill, line_height));
+    let (rect, _) = ui.allocate_exact_size(vec2(width, lines.height()), Sense::hover());
+    lines.paint(ui.painter(), rect.min);
 }
 
 /// A lista de escolher (`ComboBox`): 42 de altura, fundo `SurfaceSunken`, a seta à direita e as opções numa caixa por
@@ -201,16 +242,10 @@ pub fn combo_pair(ui: &mut Ui, theme: &Theme, pair: Pair) -> (Option<usize>, Opt
 pub fn switch(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, value: &mut bool, text: &str, bottom: f32) -> bool {
     let width = ui.available_width();
     let text_w = width - 44.0 - 16.0;
-    let galley = ui.fonts_mut(|f| {
-        let mut job = egui::text::LayoutJob::simple(text.to_string(), font(tokens::FONT_SIZE_BODY, Weight::Regular), solid(theme, "Text"), text_w);
-        for section in &mut job.sections {
-            section.format.line_height = Some(20.0);
-        }
-        f.layout_job(job)
-    });
-    let height = galley.size().y.max(24.0);
-    let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::click());
-    ui.painter().galley(pos2(rect.min.x, rect.center().y - galley.size().y / 2.0), galley, solid(theme, "Text"));
+    let lines = Lines::new(ui, text, Wrap::left(text_w, font(tokens::FONT_SIZE_BODY, Weight::Regular), solid(theme, "Text"), 20.0));
+    let text_h = lines.height();
+    let (rect, response) = ui.allocate_exact_size(vec2(width, text_h.max(24.0)), Sense::click());
+    lines.paint(ui.painter(), pos2(rect.min.x, rect.center().y - text_h / 2.0));
     let track = Rect::from_min_size(pos2(rect.max.x - 44.0, rect.center().y - 12.0), vec2(44.0, 24.0));
     if *value {
         gradients.fill(ui.painter(), theme, "AccentGradient", track, 12.0);
@@ -317,16 +352,10 @@ pub fn caption_with_button(ui: &mut Ui, theme: &Theme, caption: &str, button: &s
     let width = ui.available_width();
     let button_w = (widgets::text_width(ui, button, font(14.0, Weight::SemiBold)) + 28.0 + if glyph.is_some() { 22.0 } else { 0.0 }).max(172.0);
     let text_w = width - button_w - 12.0;
-    let galley = ui.fonts_mut(|f| {
-        let mut job = egui::text::LayoutJob::simple(caption.to_string(), font(tokens::FONT_SIZE_CAPTION, Weight::Regular), solid(theme, "TextSubtle"), text_w);
-        for section in &mut job.sections {
-            section.format.line_height = Some(17.0);
-        }
-        f.layout_job(job)
-    });
-    let height = galley.size().y.max(34.0);
-    let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
-    ui.painter().galley(pos2(rect.min.x, rect.center().y - galley.size().y / 2.0), galley, solid(theme, "TextSubtle"));
+    let lines = Lines::new(ui, caption, Wrap::left(text_w, font(tokens::FONT_SIZE_CAPTION, Weight::Regular), solid(theme, "TextSubtle"), 17.0));
+    let text_h = lines.height();
+    let (rect, _) = ui.allocate_exact_size(vec2(width, text_h.max(34.0)), Sense::hover());
+    lines.paint(ui.painter(), pos2(rect.min.x, rect.center().y - text_h / 2.0));
     let b = Rect::from_min_size(pos2(rect.max.x - button_w, rect.center().y - 17.0), vec2(button_w, 34.0));
     let response = icon_text_button(ui, theme, b, glyph, button);
     ui.add_space(bottom);

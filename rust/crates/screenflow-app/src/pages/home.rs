@@ -191,7 +191,7 @@ fn list(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, area: Rect, home:
     let listing = listing(home);
     ui.scope_builder(UiBuilder::new().max_rect(scroll), |ui| {
         ui.set_clip_rect(scroll);
-        egui::ScrollArea::vertical().id_salt("inicio").auto_shrink([false, false]).show(ui, |ui| {
+        widgets::scroll(ui, "inicio").show(ui, |ui| {
             ui.spacing_mut().item_spacing = egui::Vec2::ZERO;
             let width = scroll.width();
             if !listing.header.is_empty() {
@@ -377,7 +377,7 @@ fn active_panel(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, side: Rec
     let people = active(home);
     ui.scope_builder(UiBuilder::new().max_rect(area), |ui| {
         ui.set_clip_rect(area);
-        egui::ScrollArea::vertical().id_salt("ativos").auto_shrink([false, false]).show(ui, |ui| {
+        widgets::scroll(ui, "ativos").show(ui, |ui| {
             ui.spacing_mut().item_spacing = egui::Vec2::ZERO;
             ui.add_space(12.0);
             let width = area.width() - 24.0;

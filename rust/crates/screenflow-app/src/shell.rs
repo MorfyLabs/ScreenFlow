@@ -328,7 +328,7 @@ impl Shell {
         let mut clicked = None;
         ui.scope_builder(UiBuilder::new().max_rect(list), |ui| {
             ui.set_clip_rect(list);
-            egui::ScrollArea::vertical().id_salt("conversas").auto_shrink([false, false]).show(ui, |ui| {
+            widgets::scroll(ui, "conversas").show(ui, |ui| {
             ui.spacing_mut().item_spacing = egui::Vec2::ZERO;
                 let left = list.min.x + 8.0;
                 let width = list.width() - 17.0;
