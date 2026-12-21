@@ -14,18 +14,19 @@ pub mod updater;
 /// O nome do app (pasta de dados, User-Agent, pasta temporária da atualização).
 pub const APP_NAME: &str = "ScreenFlow";
 
-/// O repositório oficial (desde 2026-12-07; antes KaykyFerro/ScreenFlow).
-pub const GITHUB_OWNER: &str = "Morfy3D";
+/// O repositório oficial. Já se chamou KaykyFerro/ScreenFlow e Morfy3D/ScreenFlow (a versão em C# 1.8.5 ainda pergunta
+/// pelo segundo): o GitHub redireciona os nomes antigos, então o atualizador segue o redirecionamento.
+pub const GITHUB_OWNER: &str = "MorfyLabs";
 pub const GITHUB_REPOSITORY: &str = "ScreenFlow";
 
 /// Onde o app pergunta qual é o último release.
-pub const LATEST_RELEASE_URL: &str = "https://api.github.com/repos/Morfy3D/ScreenFlow/releases/latest";
+pub const LATEST_RELEASE_URL: &str = "https://api.github.com/repos/MorfyLabs/ScreenFlow/releases/latest";
 
 /// A página dos releases (o botão "Ver no GitHub").
-pub const RELEASES_PAGE: &str = "https://github.com/Morfy3D/ScreenFlow/releases";
+pub const RELEASES_PAGE: &str = "https://github.com/MorfyLabs/ScreenFlow/releases";
 
 /// O guia do servidor ScreenFlow.
-pub const SERVER_GUIDE_URL: &str = "https://github.com/Morfy3D/ScreenFlow/blob/main/docs/SERVIDOR.md";
+pub const SERVER_GUIDE_URL: &str = "https://github.com/MorfyLabs/ScreenFlow/blob/main/docs/SERVIDOR.md";
 
 /// Os argumentos do instalador silencioso: ele fecha este processo e abre a versão nova no fim.
 pub const INSTALLER_ARGUMENTS: &str = "/SILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /RESTARTAPPLICATIONS";

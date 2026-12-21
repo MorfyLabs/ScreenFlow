@@ -126,6 +126,13 @@ fn checks_the_latest_release() {
     assert!(updater.check().unwrap().is_none(), "mesma versão");
     server.route("/latest", 200, &[], "{\"tag_name\":\"v2.0.0\"}");
     assert!(updater.check().unwrap().is_none(), "sem instalador");
+    // O repositório mudou de nome: a API manda para o endereço novo.
+    server.route("/latest", 301, &[("Location", &server.url("/repositories/1/releases/latest"))], "{\"message\":\"Moved Permanently\"}");
+    server.route("/repositories/1/releases/latest", 200, &[], json("v1.9.0"));
+    assert_eq!(updater.check().unwrap().expect("versão nova no endereço novo").version, Version::new(1, 9, 0));
+    // Mas só enquanto for um endereço de confiança.
+    server.route("/latest", 301, &[("Location", "https://example.com/latest")], "");
+    assert!(updater.check().unwrap_err().to_string().contains("fora do GitHub"));
     server.route("/latest", 403, &[], "limite");
     assert!(updater.check().unwrap_err().to_string().contains("403"));
     server.route("/latest", 200, &[], "{");

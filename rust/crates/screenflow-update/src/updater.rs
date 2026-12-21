@@ -76,7 +76,12 @@ impl Updater {
 
     /// O release, se houver versão mais nova com instalador; senão `None` (também quando ainda não há release).
     pub fn check(&self) -> Result<Option<ReleaseInfo>, UpdateError> {
-        let mut response = self.agent.get(&self.latest_url).call().map_err(|e| failed(format!("Não deu para falar com o GitHub ({e}).")))?;
+        // O repositório pode ter mudado de nome: a API responde com um redirecionamento para o endereço novo, que só é
+        // seguido se continuar sendo do GitHub.
+        let mut response = self.get(&self.latest_url).map_err(|e| match e {
+            GetError::Untrusted => failed("A resposta sobre o último release levou para fora do GitHub. Verificação cancelada."),
+            GetError::Network(e) => failed(format!("Não deu para falar com o GitHub ({e}).")),
+        })?;
         let status = response.status().as_u16();
         if status == 404 {
             return Ok(None); // ainda não há release publicado
