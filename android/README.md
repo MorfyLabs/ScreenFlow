@@ -4,7 +4,7 @@ Aplicativo nativo Android (.NET 10) com painel mobile, temas completos, player c
 
 ## Estado desta versão
 
-**Versão em desenvolvimento: 0.5.0.**
+**Versão em desenvolvimento: 0.6.0.**
 
 ### Recursos funcionais no APK
 
@@ -76,6 +76,15 @@ Guarde uma cópia privada do arquivo PKCS#12 e de suas senhas. Não envie o keys
 - O diagnóstico do player mostra atraso de vídeo (latência unidirecional estimada) e ping (RTT) em campos distintos.
 
 **Limite técnico:** uma transmissão de tela ao vivo não tem histórico/DVR no protocolo atual. A pausa local congela somente o aparelho; a busca e os controles globais da mídia dependem de o Windows publicar uma sessão de mídia que aceite esses comandos.
+
+### Ajustes de interface e descoberta v0.6.0
+
+- O vídeo abre limpo, sem painel flutuante ou botão X permanente. Um toque mostra os controles e eles se escondem automaticamente depois de cinco segundos; Voltar no Android encerra a visualização.
+- A logo fica visível mesmo se a transformação por tema falhar. O símbolo é recolorido para o accent ativo e o tile recebe contorno do mesmo tema.
+- A barra inferior usa quatro áreas de largura idêntica e altura fixa, com ícone e texto centralizados.
+- A descoberta examina todas as interfaces IPv4 ativas que o Android expõe, incluindo Wi-Fi/Ethernet, faixas privadas e IPs Tailscale 100.64.0.0/10.
+- O cliente também lê rotas de cada rede pelo ConnectivityManager. Rotas específicas /32 e sub-redes /24 a /30 são testadas na porta TCP 47801. A lista mostra a origem (Wi-Fi, Ethernet, VPN ou Tailscale) e a busca repete-se periodicamente.
+- Para evitar varrer milhões de endereços, rotas muito amplas como 100.64.0.0/10 não são varridas inteiras. Em interfaces VPN com máscara /32 é usado o /24 do IP local como fallback; peers Tailscale fora desse bloco podem precisar de conexão direta ou de uma rota de sub-rede mais específica anunciada pelo tailnet.
 
 ## Conectar ao PC
 

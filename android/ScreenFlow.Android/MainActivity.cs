@@ -65,6 +65,7 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
     private long _seekRequestId;
     private Handler? _playerHandler;
     private Action? _playerTick;
+    private Action? _hidePlayerControlsAction;
     private TextView? _lanStatus;
     private LinearLayout? _lanHostList;
     private EditText? _ip, _port, _pin, _name;
@@ -124,33 +125,29 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
         _content = new FrameLayout(this);
         _shell.AddView(_content, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, 0, 1));
         _bottomNav = new LinearLayout(this) { Orientation = Orientation.Horizontal };
-        _bottomNav.SetPadding(Dp(8), Dp(7), Dp(8), Dp(11));
+        _bottomNav.SetGravity(GravityFlags.Center);
+        _bottomNav.SetPadding(0, 0, 0, 0);
         _bottomNav.SetBackgroundColor(Surface);
-        _shell.AddView(_bottomNav, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
+        _shell.AddView(_bottomNav, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, Dp(66)));
         _root.AddView(_shell, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent));
 
         _player = new FrameLayout(this) { Visibility = ViewStates.Gone };
         _player.SetBackgroundColor(global::Android.Graphics.Color.Black);
-        var surface = new SurfaceView(this) { Clickable = true };
+        var surface = new SurfaceView(this) { Clickable = true, Focusable = true };
         surface.Holder!.AddCallback(this);
-        surface.Click += (_, _) =>
-        {
-            if (_playerBar is not null)
-                _playerBar.Visibility = _playerBar.Visibility == ViewStates.Visible ? ViewStates.Gone : ViewStates.Visible;
-        };
+        surface.Click += (_, _) => TogglePlayerControls();
         _player.AddView(surface, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent));
+
         _overlay = Label("Conectando…", 12, global::Android.Graphics.Color.White, true);
         _overlay.SetShadowLayer(4, 0, 0, global::Android.Graphics.Color.Black);
-        _overlay.SetPadding(Dp(12), Dp(8), Dp(12), Dp(8));
+        _overlay.SetPadding(Dp(10), Dp(6), Dp(10), Dp(6));
+        _overlay.Visibility = ViewStates.Gone;
         _player.AddView(_overlay, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent, GravityFlags.Top | GravityFlags.Left));
-        var close = SmallButton("✕");
-        close.Click += (_, _) => StopWatching();
-        var closeParams = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent, GravityFlags.Top | GravityFlags.Right);
-        closeParams.SetMargins(0, Dp(5), Dp(7), 0);
-        _player.AddView(close, closeParams);
+
         _playerBar = BuildPlayerControls();
+        _playerBar.Visibility = ViewStates.Gone;
         var barParams = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent, GravityFlags.Bottom);
-        barParams.SetMargins(Dp(8), 0, Dp(8), Dp(8));
+        barParams.SetMargins(Dp(6), 0, Dp(6), Dp(6));
         _player.AddView(_playerBar, barParams);
         _root.AddView(_player, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent));
         SetContentView(_root);
@@ -166,9 +163,10 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
         header.SetGravity(GravityFlags.CenterVertical);
         header.SetPadding(Dp(17), Dp(13), Dp(17), Dp(12));
         _brandLogo = new ImageView(this);
+        _brandLogo.SetImageResource(Resource.Mipmap.ic_launcher);
         _brandLogo.SetScaleType(ImageView.ScaleType.FitCenter);
         _brandLogo.SetPadding(Dp(4), Dp(4), Dp(4), Dp(4));
-        _brandLogo.Background = Rounded(Surface, 10);
+        _brandLogo.Background = LogoTile();
         header.AddView(_brandLogo, new LinearLayout.LayoutParams(Dp(43), Dp(43)) { RightMargin = Dp(10) });
         var brand = new LinearLayout(this) { Orientation = Orientation.Vertical };
         _brandTitle = Label("SCREENFLOW", 18, Fg, true);
@@ -192,62 +190,84 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
             : (StatusBarVisibility)View.SystemUiFlagLightStatusBar;
         _shell?.SetBackgroundColor(Bg);
         _bottomNav?.SetBackgroundColor(Surface);
-        if (_brandLogo is not null) _brandLogo.Background = Rounded(Surface, 10);
+        if (_brandLogo is not null) _brandLogo.Background = LogoTile();
         RefreshBrandLogo();
         _brandTitle?.SetTextColor(Fg);
         _brandSubtitle?.SetTextColor(Muted);
     }
 
-        private void RefreshBrandLogo()
+        private global::Android.Graphics.Drawables.GradientDrawable LogoTile()
+    {
+        var tile = Rounded(Surface, 10);
+        tile.SetStroke(Dp(2), Accent);
+        return tile;
+    }
+
+    private void RefreshBrandLogo()
     {
         if (_brandLogo is null) return;
+        // Mantém uma imagem válida mesmo se o processamento por tema falhar.
+        _brandLogo.SetImageResource(Resource.Mipmap.ic_launcher);
         global::Android.Graphics.Bitmap? source = null;
         global::Android.Graphics.Bitmap? scaled = null;
+        global::Android.Graphics.Bitmap? output = null;
         try
         {
             source = global::Android.Graphics.BitmapFactory.DecodeResource(Resources, Resource.Mipmap.ic_launcher);
             if (source is null) return;
-            scaled = global::Android.Graphics.Bitmap.CreateScaledBitmap(source, 96, 96, true);
+            scaled = global::Android.Graphics.Bitmap.CreateScaledBitmap(source, 128, 128, true);
             var width = scaled.Width;
             var height = scaled.Height;
 
-            // Usa quatro pontos do fundo da arte original para remover apenas o tile escuro.
-            var samples = new[]
+            // Amostra os quatro cantos reais. Isso funciona tanto para PNG com fundo transparente
+            // quanto para a versão com tile sólido usada pelo ícone Android.
+            var corners = new[]
             {
-                scaled.GetPixel(width / 2, Math.Min(5, height - 1)),
-                scaled.GetPixel(width / 2, Math.Max(0, height - 6)),
-                scaled.GetPixel(Math.Min(5, width - 1), height / 2),
-                scaled.GetPixel(Math.Max(0, width - 6), height / 2)
+                new global::Android.Graphics.Color(scaled.GetPixel(0, 0)),
+                new global::Android.Graphics.Color(scaled.GetPixel(width - 1, 0)),
+                new global::Android.Graphics.Color(scaled.GetPixel(0, height - 1)),
+                new global::Android.Graphics.Color(scaled.GetPixel(width - 1, height - 1))
             };
-            var bgR = samples.Average(c => (double)new global::Android.Graphics.Color(c).R);
-            var bgG = samples.Average(c => (double)new global::Android.Graphics.Color(c).G);
-            var bgB = samples.Average(c => (double)new global::Android.Graphics.Color(c).B);
-            var accent = Accent;
-            var output = global::Android.Graphics.Bitmap.CreateBitmap(width, height, global::Android.Graphics.Bitmap.Config.Argb8888!);
+            var opaqueCorners = corners.Where(c => c.A > 180).ToArray();
+            var hasSolidBackground = opaqueCorners.Length >= 3;
+            var bgR = opaqueCorners.Length == 0 ? 0 : opaqueCorners.Average(c => (double)c.R);
+            var bgG = opaqueCorners.Length == 0 ? 0 : opaqueCorners.Average(c => (double)c.G);
+            var bgB = opaqueCorners.Length == 0 ? 0 : opaqueCorners.Average(c => (double)c.B);
 
+            output = global::Android.Graphics.Bitmap.CreateBitmap(width, height, global::Android.Graphics.Bitmap.Config.Argb8888!);
+            var foregroundPixels = 0;
+            var accent = Accent;
             for (var y = 0; y < height; y++)
             for (var x = 0; x < width; x++)
             {
-                var pixel = scaled.GetPixel(x, y);
-                var pixelColor = new global::Android.Graphics.Color(pixel);
-                var pixelAlpha = pixelColor.A;
-                if (pixelAlpha == 0) { output.SetPixel(x, y, global::Android.Graphics.Color.Transparent); continue; }
-                var red = pixelColor.R;
-                var green = pixelColor.G;
-                var blue = pixelColor.B;
-                var distance = Math.Max(Math.Abs(red - bgR),
-                    Math.Max(Math.Abs(green - bgG), Math.Abs(blue - bgB)));
-                var alpha = (int)Math.Clamp((distance - 13) * 5.5, 0, pixelAlpha);
-                if (alpha < 8) { output.SetPixel(x, y, global::Android.Graphics.Color.Transparent); continue; }
+                var color = new global::Android.Graphics.Color(scaled.GetPixel(x, y));
+                if (color.A < 8)
+                {
+                    output.SetPixel(x, y, global::Android.Graphics.Color.Transparent);
+                    continue;
+                }
 
-                var luminance = (red * 299 + green * 587 + blue * 114) / 1000;
-                var foreground = luminance >= 205 ? global::Android.Graphics.Color.White : accent;
-                output.SetPixel(x, y, new global::Android.Graphics.Color(alpha, foreground.R, foreground.G, foreground.B));
+                var distance = Math.Max(Math.Abs(color.R - bgR),
+                    Math.Max(Math.Abs(color.G - bgG), Math.Abs(color.B - bgB)));
+                if (hasSolidBackground && distance < 24)
+                {
+                    output.SetPixel(x, y, global::Android.Graphics.Color.Transparent);
+                    continue;
+                }
+
+                var luminance = (color.R * 299 + color.G * 587 + color.B * 114) / 1000;
+                // Traços escuros recebem o accent do tema; áreas brancas da marca permanecem brancas.
+                var foreground = luminance >= 218 ? global::Android.Graphics.Color.White : accent;
+                output.SetPixel(x, y, new global::Android.Graphics.Color(color.A, foreground.R, foreground.G, foreground.B));
+                foregroundPixels++;
             }
 
+            // Se a arte tiver uma composição diferente, não some com a logo: mantém o PNG original.
+            if (foregroundPixels < 40) return;
             var previous = _themedLogoBitmap;
             _themedLogoBitmap = output;
             _brandLogo.SetImageBitmap(output);
+            output = null;
             previous?.Recycle();
         }
         catch (Exception ex)
@@ -257,6 +277,7 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
         }
         finally
         {
+            output?.Recycle();
             if (scaled is not null && !ReferenceEquals(scaled, source)) scaled.Recycle();
             source?.Recycle();
         }
@@ -293,12 +314,19 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
     {
         var item = new LinearLayout(this) { Orientation = Orientation.Vertical };
         item.SetGravity(GravityFlags.Center);
-        item.SetPadding(Dp(4), Dp(4), Dp(4), Dp(3));
+        item.SetPadding(0, Dp(3), 0, Dp(3));
+        item.SetMinimumHeight(Dp(60));
         var selected = _page == page;
-        item.AddView(Label(glyph, 20, selected ? Accent : Muted, true));
-        item.AddView(Label(label, 10, selected ? Fg : Muted, selected));
+
+        var icon = Label(glyph, 21, selected ? Accent : Muted, true);
+        icon.Gravity = GravityFlags.Center;
+        var caption = Label(label, 10, selected ? Fg : Muted, selected);
+        caption.Gravity = GravityFlags.Center;
+        caption.SetIncludeFontPadding(false);
+        item.AddView(icon, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, Dp(27)));
+        item.AddView(caption, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, Dp(18)));
         item.Click += (_, _) => ShowPage(page);
-        _bottomNav.AddView(item, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1));
+        _bottomNav.AddView(item, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MatchParent, 1));
     }
 
     private void BuildHome(LinearLayout body)
@@ -314,8 +342,8 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
 
         Section(body, "Conectividade", "Estado detectado neste aparelho");
         var network = Card(body);
-        network.AddView(Label(_scanner?.LocalAddress is { } ip ? $"Rede local · {ip}" : "Aguardando endereço de rede", 14, Fg, true));
-        network.AddView(Label("A busca automática procura os anúncios ScreenFlow UDP 47802 e verifica a porta TCP 47801.", 12, Muted), Top(5));
+        network.AddView(Label(_scanner?.LocalAddress is { } ip ? $"Redes detectadas · {ip}" : "Aguardando endereços de rede", 14, Fg, true));
+        network.AddView(Label("Busca automaticamente em Wi-Fi, Ethernet e interfaces VPN visíveis ao Android, testando a porta TCP 47801 e ouvindo anúncios UDP 47802.", 12, Muted), Top(5));
         var refresh = SmallButton("Atualizar busca");
         refresh.Click += (_, _) => _scanner?.Rescan();
         network.AddView(refresh, Top(9));
@@ -338,11 +366,11 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
     private void BuildConnections(LinearLayout body)
     {
         Title(body, "Conexões", "Escolha um caminho de rede. O app só confirma conexão depois de estabelecer uma sessão real.");
-        Section(body, "1 · Rede local", "Descoberta automática no Wi-Fi ou Ethernet compartilhada");
+        Section(body, "1 · Busca automática", "LAN, Wi-Fi, Ethernet e interfaces VPN conectadas");
         var lan = Card(body);
         _lanStatus = Label("Procurando computadores ScreenFlow…", 13, Muted);
         lan.AddView(_lanStatus);
-        var rescan = SmallButton("Buscar novamente");
+        var rescan = SmallButton("Buscar em todas as redes");
         rescan.Click += (_, _) => _scanner?.Rescan();
         lan.AddView(rescan, Top(8));
         _lanHostList = new LinearLayout(this) { Orientation = Orientation.Vertical };
@@ -360,10 +388,10 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
         watch.Click += (_, _) => Connect(_ip.Text?.Trim() ?? "", int.TryParse(_port.Text, out var p) ? p : DefaultPort, _pin.Text);
         direct.AddView(watch, Top(11));
 
-        Section(body, "3 · Radmin VPN / Tailscale", "VPN externa conectada no Android");
+        Section(body, "3 · Radmin VPN / Tailscale", "A busca automática inclui rotas VPN visíveis ao Android");
         var vpn = Card(body);
         vpn.AddView(Label("Compatível como caminho IP", 14, Fg, true));
-        vpn.AddView(Label("Conecte a VPN pelo aplicativo oficial dela e informe aqui o IP virtual do PC. O ScreenFlow usa a rota existente, mas não instala nem administra essas VPNs.", 12, Muted), Top(6));
+        vpn.AddView(Label("Com a VPN conectada, o ScreenFlow procura em todas as interfaces e rotas específicas que o Android expõe. Rotas Tailscale amplas (100.64.0.0/10) não são varridas por inteiro; se um peer não aparecer, use o IP virtual dele na conexão direta.", 12, Muted), Top(6));
 
         Section(body, "4 · ScreenFlow Network", "Rede privada nativa do ScreenFlow");
         var privateNet = Card(body);
@@ -707,6 +735,58 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
         parent.AddView(row, Top(7));
     }
 
+    private void RefreshAndroidNetworkRoutes()
+    {
+        var scanner = _scanner;
+        if (scanner is null) return;
+        scanner.ClearAndroidRoutes();
+
+        try
+        {
+            var connectivity = GetSystemService(ConnectivityService) as global::Android.Net.ConnectivityManager;
+            var networks = connectivity?.GetAllNetworks();
+            if (connectivity is null || networks is null) return;
+
+            foreach (var network in networks)
+            {
+                try
+                {
+                    var properties = connectivity.GetLinkProperties(network);
+                    if (properties is null) continue;
+                    var capabilities = connectivity.GetNetworkCapabilities(network);
+                    var isVpn = capabilities?.HasTransport(global::Android.Net.TransportType.Vpn) == true;
+                    var isWifi = capabilities?.HasTransport(global::Android.Net.TransportType.Wifi) == true;
+                    var interfaceName = properties.InterfaceName ?? "";
+                    var defaultLabel = isVpn ? "VPN" : isWifi ? "Wi-Fi" : "Ethernet";
+
+                    foreach (var route in properties.Routes)
+                    {
+                        var destination = route.Destination;
+                        var address = destination?.Address;
+                        if (address is not global::Java.Net.Inet4Address) continue;
+
+                        var addressText = address.HostAddress;
+                        if (string.IsNullOrWhiteSpace(addressText)) continue;
+                        var label = addressText.StartsWith("100.", StringComparison.Ordinal)
+                            || interfaceName.Contains("tailscale", StringComparison.OrdinalIgnoreCase)
+                            ? "Tailscale"
+                            : defaultLabel;
+
+                        scanner.AddAndroidRoute(addressText, destination!.PrefixLength, label);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    global::Android.Util.Log.Debug("ScreenFlow", $"Não foi possível ler rotas de uma rede Android: {ex.Message}");
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            global::Android.Util.Log.Debug("ScreenFlow", $"Não foi possível enumerar rotas VPN/LAN: {ex.Message}");
+        }
+    }
+
     private void StartScanner()
     {
         try
@@ -719,9 +799,24 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
         catch { }
         _scanner = new LanScanner();
         _scanner.Changed += () => RunOnUiThread(RenderHosts);
+        RefreshAndroidNetworkRoutes();
         _scanner.Start();
         var timer = new Handler(Looper.MainLooper!);
-        void Tick() { if (!IsFinishing && !IsDestroyed) RenderHosts(); timer.PostDelayed(Tick, 3000); }
+        var refreshCounter = 0;
+        void Tick()
+        {
+            if (!IsFinishing && !IsDestroyed)
+            {
+                RenderHosts();
+                if (++refreshCounter >= 10)
+                {
+                    refreshCounter = 0;
+                    RefreshAndroidNetworkRoutes();
+                    _scanner?.Rescan();
+                }
+                timer.PostDelayed(Tick, 3000);
+            }
+        }
         timer.PostDelayed(Tick, 3000);
     }
 
@@ -730,9 +825,9 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
         if (_lanHostList is null || _lanStatus is null || _scanner is null) return;
         var hosts = _scanner.Hosts;
         _lanHostList.RemoveAllViews();
-        _lanStatus.Text = _scanner.LocalAddress is null ? "Conecte o celular ao Wi-Fi da mesma rede do PC."
-            : hosts.Count == 0 ? $"Procurando em {_scanner.LocalAddress}… Inicie uma transmissão no PC."
-            : $"{hosts.Count} computador(es) encontrado(s).";
+        _lanStatus.Text = hosts.Count == 0
+            ? $"Buscando automaticamente em todas as redes: {_scanner.LocalAddress}. PCs precisam responder na porta 47801."
+            : $"{hosts.Count} computador(es) ScreenFlow encontrado(s) em LAN/VPN.";
         foreach (var host in hosts)
         {
             var row = new LinearLayout(this) { Orientation = Orientation.Horizontal };
@@ -743,7 +838,7 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
                 new LinearLayout.LayoutParams(Dp(9), Dp(9)) { RightMargin = Dp(8) });
             var texts = new LinearLayout(this) { Orientation = Orientation.Vertical };
             texts.AddView(Label(host.Name, 12, Fg, true));
-            texts.AddView(Label($"{host.Address}:{host.Port}{(host.PinRequired ? " · PIN" : "")}", 10, Muted));
+            texts.AddView(Label($"{host.Address}:{host.Port} · {host.NetworkName}{(host.PinRequired ? " · PIN" : "")}", 10, Muted));
             row.AddView(texts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1));
             var watch = SmallButton("Assistir", primary: true);
             watch.Click += (_, _) =>
@@ -824,7 +919,7 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
         Window!.AddFlags(WindowManagerFlags.KeepScreenOn | WindowManagerFlags.Fullscreen);
         _shell.Visibility = ViewStates.Gone;
         _player.Visibility = ViewStates.Visible;
-        if (_playerBar is not null) _playerBar.Visibility = ViewStates.Visible;
+        HidePlayerControls();
         UpdatePlayerUi();
         StartPlayerRefresh();
         session.Start();
@@ -851,7 +946,7 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
         heading.AddView(info, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1));
         _qualityButton = SmallButton("Qualidade");
         _qualityButton.SetMinWidth(Dp(132));
-        _qualityButton.Click += (_, _) => ShowQualityPicker();
+        _qualityButton.Click += (_, _) => { ShowPlayerControls(); ShowQualityPicker(); };
         heading.AddView(_qualityButton);
         panel.AddView(heading);
 
@@ -862,13 +957,14 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
         _playerDuration = Label("00:00", 10, global::Android.Graphics.Color.White, true);
         _playerTimelineRow.AddView(_playerPosition, new LinearLayout.LayoutParams(Dp(43), ViewGroup.LayoutParams.WrapContent));
         _skipBackButton = SmallButton("−10");
-        _skipBackButton.Click += (_, _) => _ = SkipMediaAsync(-10);
+        _skipBackButton.Click += (_, _) => { ShowPlayerControls(); _ = SkipMediaAsync(-10); };
         _playerTimelineRow.AddView(_skipBackButton, new LinearLayout.LayoutParams(Dp(48), ViewGroup.LayoutParams.WrapContent) { LeftMargin = Dp(3), RightMargin = Dp(3) });
         _mediaSeekBar = new SeekBar(this) { Max = 1000, Progress = 0 };
         _mediaSeekBar.ProgressChanged += (_, e) =>
         {
             if (e.FromUser && _playerPosition is not null && _session?.Media is { } media)
             {
+                ShowPlayerControls();
                 var end = media.SeekEndSeconds > media.SeekStartSeconds ? media.SeekEndSeconds : media.DurationSeconds;
                 var start = media.SeekStartSeconds;
                 _playerPosition.Text = FormatTime(start + (end - start) * e.Progress / 1000.0);
@@ -877,7 +973,7 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
         _mediaSeekBar.StopTrackingTouch += (_, _) => CommitMediaSeek();
         _playerTimelineRow.AddView(_mediaSeekBar, new LinearLayout.LayoutParams(0, Dp(36), 1));
         _skipForwardButton = SmallButton("+10");
-        _skipForwardButton.Click += (_, _) => _ = SkipMediaAsync(10);
+        _skipForwardButton.Click += (_, _) => { ShowPlayerControls(); _ = SkipMediaAsync(10); };
         _playerTimelineRow.AddView(_skipForwardButton, new LinearLayout.LayoutParams(Dp(48), ViewGroup.LayoutParams.WrapContent) { LeftMargin = Dp(3), RightMargin = Dp(3) });
         _playerTimelineRow.AddView(_playerDuration, new LinearLayout.LayoutParams(Dp(43), ViewGroup.LayoutParams.WrapContent));
         panel.AddView(_playerTimelineRow, Top(6));
@@ -888,12 +984,12 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
         var transport = new LinearLayout(this) { Orientation = Orientation.Horizontal };
         transport.SetGravity(GravityFlags.Center);
         _previousButton = SmallButton("⏮");
-        _previousButton.Click += (_, _) => _ = SendMediaCommandAsync(MediaCommandMessage.Previous);
+        _previousButton.Click += (_, _) => { ShowPlayerControls(); _ = SendMediaCommandAsync(MediaCommandMessage.Previous); };
         _playPauseButton = SmallButton("Ⅱ", primary: true);
         _playPauseButton.SetMinWidth(Dp(58));
-        _playPauseButton.Click += (_, _) => TogglePlayback();
+        _playPauseButton.Click += (_, _) => { ShowPlayerControls(); TogglePlayback(); };
         _nextButton = SmallButton("⏭");
-        _nextButton.Click += (_, _) => _ = SendMediaCommandAsync(MediaCommandMessage.Next);
+        _nextButton.Click += (_, _) => { ShowPlayerControls(); _ = SendMediaCommandAsync(MediaCommandMessage.Next); };
         transport.AddView(_previousButton, new LinearLayout.LayoutParams(Dp(52), ViewGroup.LayoutParams.WrapContent) { RightMargin = Dp(7) });
         transport.AddView(_playPauseButton, new LinearLayout.LayoutParams(Dp(58), ViewGroup.LayoutParams.WrapContent));
         transport.AddView(_nextButton, new LinearLayout.LayoutParams(Dp(52), ViewGroup.LayoutParams.WrapContent) { LeftMargin = Dp(7) });
@@ -916,6 +1012,7 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
         _volumeSeekBar.ProgressChanged += (_, e) =>
         {
             if (!e.FromUser || _session is null) return;
+            ShowPlayerControls();
             var volume = e.Progress / 100f;
             _session.Volume = volume;
             if (volume > 0) _lastNonZeroVolume = volume;
@@ -925,6 +1022,7 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
         _muteButton = SmallButton("🔊");
         _muteButton.Click += (_, _) =>
         {
+            ShowPlayerControls();
             if (_session is null) return;
             var next = _session.Volume > 0 ? 0f : _lastNonZeroVolume;
             if (_session.Volume > 0) _lastNonZeroVolume = _session.Volume;
@@ -936,12 +1034,40 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
         var hide = SmallButton("⌄");
         hide.Click += (_, _) =>
         {
-            if (_playerBar is not null) _playerBar.Visibility = ViewStates.Gone;
+            HidePlayerControls();
             Toast.MakeText(this, "Toque no vídeo para mostrar os controles.", ToastLength.Short)!.Show();
         };
         volumeRow.AddView(hide, new LinearLayout.LayoutParams(Dp(44), ViewGroup.LayoutParams.WrapContent) { LeftMargin = Dp(4) });
         panel.AddView(volumeRow, Top(3));
         return panel;
+    }
+
+        private void TogglePlayerControls()
+    {
+        if (_playerBar is null) return;
+        if (_playerBar.Visibility == ViewStates.Visible)
+            HidePlayerControls();
+        else
+            ShowPlayerControls();
+    }
+
+    private void ShowPlayerControls()
+    {
+        if (_playerBar is null || _player.Visibility != ViewStates.Visible) return;
+        _playerBar.Visibility = ViewStates.Visible;
+        _overlay.Visibility = ViewStates.Visible;
+        _playerHandler ??= new Handler(Looper.MainLooper!);
+        _hidePlayerControlsAction ??= HidePlayerControls;
+        _playerHandler.RemoveCallbacks(_hidePlayerControlsAction);
+        _playerHandler.PostDelayed(_hidePlayerControlsAction, 5000);
+    }
+
+    private void HidePlayerControls()
+    {
+        if (_playerBar is not null) _playerBar.Visibility = ViewStates.Gone;
+        if (_overlay is not null) _overlay.Visibility = ViewStates.Gone;
+        if (_playerHandler is not null && _hidePlayerControlsAction is not null)
+            _playerHandler.RemoveCallbacks(_hidePlayerControlsAction);
     }
 
         private void StartPlayerRefresh()
@@ -959,6 +1085,7 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
     private void StopPlayerRefresh()
     {
         if (_playerHandler is not null && _playerTick is not null) _playerHandler.RemoveCallbacks(_playerTick);
+        HidePlayerControls();
     }
 
     private static bool TryGetSeekRange(MediaStateMessage media, out double start, out double end)
