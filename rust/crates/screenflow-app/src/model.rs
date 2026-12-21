@@ -2,6 +2,7 @@
 //! seu cartão. Quem preenche é o app (com os serviços) ou os dados de demonstração das fotos.
 
 use crate::ui::avatar::{self, Status};
+use screenflow_settings::chat_columns;
 
 /// Como está a conexão de um servidor (`ServerConnection`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -108,6 +109,43 @@ pub enum HomeSection {
     Stickers,
 }
 
+/// As larguras das colunas do chat (`ChatPage.UpdateColumns`).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Columns {
+    /// A largura que a pessoa escolheu arrastando a divisa (`None`: a automática).
+    pub channels: Option<f64>,
+    pub members: Option<f64>,
+    /// Mostrar os membros: `None` segue a largura da janela; o botão das pessoas escolhe.
+    pub people: Option<bool>,
+}
+
+impl Columns {
+    /// A coluna da direita aparece numa página de `page` de largura? Numa mensagem direta ela só abre pelo botão.
+    pub fn shows_people(&self, page: f32, direct: bool) -> bool {
+        self.people.unwrap_or(page >= 1040.0 && !direct)
+    }
+
+    /// A largura dos canais e a dos membros (0 com a coluna fechada). A conversa no meio nunca fica estreita demais.
+    pub fn widths(&self, page: f32, people: bool) -> (f32, f32) {
+        let auto = |wide: f64, normal: f64, narrow: f64| if page >= 1400.0 { wide } else if page >= 1040.0 { normal } else { narrow };
+        let channels = chat_columns::clean_channels(self.channels).unwrap_or_else(|| auto(248.0, 236.0, 216.0));
+        let members = if people { chat_columns::clean_members(self.members).unwrap_or_else(|| auto(260.0, 240.0, 240.0)) } else { 0.0 };
+        let (channels, members) = chat_columns::fit(f64::from(page - crate::shell::RAIL_WIDTH), channels, members);
+        (channels as f32, members as f32)
+    }
+}
+
+/// O que está aberto no centro da janela.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Center {
+    /// O Início (amigos, pedidos e transmissões).
+    Home,
+    /// Uma mensagem direta.
+    Direct,
+    /// Um canal do servidor aberto.
+    Channel,
+}
+
 /// Tudo o que a moldura mostra.
 #[derive(Clone, Debug, Default)]
 pub struct Model {
@@ -138,6 +176,17 @@ pub struct Model {
     pub quick_mixer: crate::pages::quick_mixer::QuickMixer,
     /// A janela de Configurações (fechada até o botão da engrenagem).
     pub settings: crate::pages::settings::SettingsView,
+    pub columns: Columns,
+}
+
+impl Model {
+    pub fn center(&self) -> Center {
+        match (self.showing_direct, self.direct.iter().any(|row| row.selected)) {
+            (false, _) => Center::Channel,
+            (true, true) => Center::Direct,
+            (true, false) => Center::Home,
+        }
+    }
 }
 
 /// A conversa aberta (`ConversationCard`) e a coluna dos membros (`PeopleCard`).
@@ -149,8 +198,8 @@ pub struct ChatView {
     pub messages: Vec<Message>,
     pub composer: String,
     pub search: String,
-    /// A coluna dos membros está aberta.
-    pub show_people: bool,
+    /// A largura da coluna da direita (os membros ou o cartão da pessoa); 0 fechada. Quem decide é [`Columns`].
+    pub people_width: f32,
     pub activity: Option<Activity>,
     pub groups: Vec<MemberGroup>,
     /// A conversa é uma mensagem direta: o topo mostra a pessoa e a coluna da direita vira o cartão dela.
@@ -446,4 +495,23 @@ pub struct Home {
     pub friends: Vec<FriendRow>,
     pub streams: Vec<StreamRow>,
     pub suggestions: Vec<Suggestion>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn columns_follow_the_window_like_in_1_8_5() {
+        let auto = Columns::default();
+        assert_eq!(auto.widths(1320.0, true), (236.0, 240.0));
+        assert_eq!(auto.widths(1920.0, true), (248.0, 260.0));
+        assert_eq!(auto.widths(1000.0, false), (216.0, 0.0));
+        assert!(auto.shows_people(1320.0, false) && !auto.shows_people(1000.0, false) && !auto.shows_people(1320.0, true));
+        let chosen = Columns { channels: Some(420.0), members: Some(440.0), people: Some(true) };
+        assert!(chosen.shows_people(1000.0, true));
+        assert_eq!(chosen.widths(1920.0, true), (420.0, 440.0));
+        // Sem espaço, encolhem primeiro os membros e depois os canais; a conversa fica com pelo menos 380.
+        assert_eq!(chosen.widths(1000.0, true), (348.0, 200.0));
+    }
 }

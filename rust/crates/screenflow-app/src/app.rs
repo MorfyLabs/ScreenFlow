@@ -3,7 +3,7 @@
 
 use crate::channels::ChannelAction;
 use crate::demo;
-use crate::model::{ChatView, Message, Model};
+use crate::model::{Center, ChatView, Columns, Message, Model};
 use crate::pages::chat::ChatAction;
 use crate::pages::notices::NoticeAction;
 use crate::pages::quick_mixer::QuickMixerAction;
@@ -86,6 +86,7 @@ impl App {
         let mut model = demo::model();
         model.version = format!("v{}", current_version().display());
         model.me.name = store.current.device_name.clone();
+        model.columns = Columns { channels: store.current.chat_channels_width, members: store.current.chat_members_width, people: None };
         let center = Arc::new(NotificationCenter::default());
         let persistence = open_history(&setup.data, &mut store, &center);
         let wake = ctx.clone();
@@ -131,8 +132,8 @@ impl App {
         let ctx = ui.ctx().clone();
         resize_borders(&ctx);
         self.shell.show(ui, &mut self.model, |ui, theme, gradients, model| {
-            let direct_open = model.direct.iter().any(|row| row.selected);
-            if model.showing_direct && !direct_open {
+            let place = model.center();
+            if place == Center::Home {
                 for action in crate::pages::home::show(ui, theme, gradients, &mut model.home) {
                     if let crate::pages::home::HomeAction::Tab(tab) = action {
                         crate::pages::home::select_tab(&mut model.home, &mut model.home_section, tab);
@@ -140,7 +141,7 @@ impl App {
                 }
             } else {
                 let me = model.me.clone();
-                let chat = if model.showing_direct { &mut model.direct_chat } else { &mut model.chat };
+                let chat = if place == Center::Direct { &mut model.direct_chat } else { &mut model.chat };
                 for action in crate::pages::chat::show(ui, theme, gradients, chat) {
                     match action {
                         ChatAction::Send(text) => push_local(chat, &me, text),
@@ -151,6 +152,7 @@ impl App {
                                 model.stickers.open_at(ui.ctx(), at);
                             }
                         }
+                        ChatAction::TogglePeople => model.columns.people = Some(chat.people_width == 0.0),
                         _ => {}
                     }
                 }
@@ -489,9 +491,7 @@ impl App {
                 if let Some(row) = self.model.direct.iter_mut().find(|row| row.id == id) {
                     row.unread = 0;
                     let row = row.clone();
-                    let show_people = self.model.direct_chat.show_people;
                     self.model.direct_chat = demo::direct_chat(&row, &self.model.me);
-                    self.model.direct_chat.show_people = show_people;
                 }
             }
             Action::OpenServer(id) => {
@@ -511,6 +511,12 @@ impl App {
                 }
             }
             Action::OpenSettings => self.open_settings(Nav::Stream),
+            Action::SaveColumns => {
+                let columns = self.model.columns;
+                self.store.current.chat_channels_width = columns.channels;
+                self.store.current.chat_members_width = columns.members;
+                self.save("a largura das colunas");
+            }
             Action::ToggleMute => self.model.me.muted = !self.model.me.muted,
             Action::ToggleDeafen => self.model.me.deafened = !self.model.me.deafened,
             Action::Channel(ChannelAction::OpenText(id)) => {
@@ -843,11 +849,40 @@ mod tests {
     }
 
     #[test]
+    fn dragging_a_column_keeps_the_width() {
+        let mut bench = Bench::new(false, |store| store.current.check_updates_on_start = false);
+        bench.frame(vec![]);
+        bench.app.shell_action(&bench.ctx.clone(), Action::OpenServer("s1".into()));
+        bench.frame(vec![]);
+        // Com 1320 de largura: canais 236 e membros 240, como na 1.8.5.
+        assert_eq!(bench.app.model.chat.people_width, 240.0);
+        let button = |at, pressed| Event::PointerButton { pos: at, button: PointerButton::Primary, pressed, modifiers: Default::default() };
+        let mut drag = |from: Pos2, to: Pos2| {
+            bench.frame(vec![Event::PointerMoved(from)]);
+            bench.frame(vec![button(from, true)]);
+            bench.frame(vec![Event::PointerMoved(from + (to - from) / 2.0)]);
+            bench.frame(vec![Event::PointerMoved(to)]);
+            bench.frame(vec![button(to, false)]);
+            bench.frame(vec![]);
+            (bench.saved().current.chat_channels_width, bench.saved().current.chat_members_width)
+        };
+        // Pega 2 px à direita da linha: a divisa anda junto, sem pular.
+        assert_eq!(drag(pos2(72.0 + 236.0 + 2.0, 300.0), pos2(72.0 + 300.0 + 2.0, 320.0)), (Some(300.0), None));
+        assert_eq!(drag(pos2(1320.0 - 240.0, 300.0), pos2(1320.0 - 330.0, 300.0)), (Some(300.0), Some(330.0)));
+        assert_eq!(drag(pos2(72.0 + 300.0, 300.0), pos2(80.0, 300.0)), (Some(180.0), Some(330.0)), "não passa do mínimo");
+        // Dois cliques voltam à automática.
+        bench.click(pos2(72.0 + 180.0, 300.0));
+        bench.click(pos2(72.0 + 180.0, 300.0));
+        assert_eq!(bench.saved().current.chat_channels_width, None);
+        assert_eq!(bench.app.model.columns.members, Some(330.0));
+    }
+
+    #[test]
     fn the_gear_opens_the_settings_and_escape_closes_them() {
         let mut bench = Bench::new(false, |store| store.current.check_updates_on_start = false);
         bench.frame(vec![]);
         // A engrenagem: o último botão do cartão embaixo da coluna da esquerda.
-        bench.click(pos2(72.0 + 244.0 - 8.0 - 15.0, 860.0 - 8.0 - 18.0));
+        bench.click(pos2(72.0 + 236.0 - 8.0 - 15.0, 860.0 - 8.0 - 18.0));
         assert!(bench.app.model.settings.open);
         assert_eq!(bench.app.model.settings.addresses.len(), 2, "as redes vêm do PC");
         let escape = Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() };

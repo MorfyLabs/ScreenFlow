@@ -145,7 +145,7 @@ fn photograph(scene: &Scene, props: &Props) -> egui::ColorImage {
                 row.unread = 0;
                 let row = row.clone();
                 model.direct_chat = demo::direct_chat(&row, &model.me);
-                model.direct_chat.show_people = scene.center == Center::DirectProfile;
+                model.columns.people = Some(scene.center == Center::DirectProfile);
             }
         }
     }

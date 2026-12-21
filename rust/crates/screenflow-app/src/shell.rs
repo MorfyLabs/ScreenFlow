@@ -3,7 +3,7 @@
 //! abrem as telas.
 
 use crate::channels::{self, ChannelAction, DockAction};
-use crate::model::{HomeSection, Model, unread_text};
+use crate::model::{Center, HomeSection, Model, unread_text};
 use crate::theme::{Mode, Theme, tokens};
 use crate::ui::avatar::{self, Avatar};
 use crate::ui::fonts::{Weight, font, icon};
@@ -11,12 +11,11 @@ use crate::ui::logo::Logos;
 use crate::ui::paint::{Gradients, color, fade};
 use crate::ui::widgets::{self, glyph, solid};
 use crate::ui::{self, fonts};
-use egui::{Align2, Color32, Context, CornerRadius, Rect, Sense, Stroke, Ui, UiBuilder, ViewportCommand, pos2, vec2};
+use egui::{Align2, Color32, Context, CornerRadius, CursorIcon, Rangef, Rect, Sense, Stroke, Ui, UiBuilder, ViewportCommand, pos2, vec2};
+use screenflow_settings::chat_columns;
 
-/// Largura da coluna dos servidores, da coluna da esquerda e da coluna das pessoas.
+/// Largura da coluna dos servidores.
 pub const RAIL_WIDTH: f32 = 72.0;
-pub const LEFT_WIDTH: f32 = 244.0;
-pub const PEOPLE_WIDTH: f32 = 250.0;
 
 /// O que o usuário pediu na moldura neste quadro (o app decide o que fazer).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -37,6 +36,8 @@ pub enum Action {
     EditProfile,
     Channel(ChannelAction),
     Dock(DockAction),
+    /// A pessoa terminou de arrastar uma divisa das colunas: guardar `Model::columns`.
+    SaveColumns,
 }
 
 /// O estado do desenho: tema, texturas e o que está aberto.
@@ -78,7 +79,11 @@ impl Shell {
             let body = Rect::from_min_max(pos2(full.min.x, title.max.y), full.max);
             let rail = Rect::from_min_size(body.min, vec2(RAIL_WIDTH, body.height()));
             self.rail(ui, rail, model);
-            let left = Rect::from_min_size(pos2(rail.max.x, body.min.y), vec2(LEFT_WIDTH, body.height()));
+            let place = model.center();
+            let people = place != Center::Home && model.columns.shows_people(body.width(), place == Center::Direct);
+            let (left_width, people_width) = model.columns.widths(body.width(), people);
+            (model.chat.people_width, model.direct_chat.people_width) = (people_width, people_width);
+            let left = Rect::from_min_size(pos2(rail.max.x, body.min.y), vec2(left_width, body.height()));
             self.left_column(ui, left, model);
             let middle = Rect::from_min_max(pos2(left.max.x, body.min.y), body.max);
             let theme = &self.theme;
@@ -87,6 +92,26 @@ impl Shell {
                 ui.set_clip_rect(middle);
                 center(ui, theme, gradients, model);
             });
+            // As divisas por cima das colunas: arrastar muda a largura, dois cliques voltam à automática.
+            let columns = &mut model.columns;
+            let mut done = false;
+            match grip(ui, theme, "divisa dos canais", left.max.x, left.y_range()) {
+                Grip::Dragged(x) => columns.channels = chat_columns::clean_channels(Some(f64::from(x - left.min.x))),
+                Grip::Reset => (columns.channels, done) = (None, true),
+                Grip::Released => done = true,
+                Grip::Still => {}
+            }
+            if people_width > 0.0 {
+                match grip(ui, theme, "divisa dos membros", middle.max.x - people_width, middle.y_range()) {
+                    Grip::Dragged(x) => columns.members = chat_columns::clean_members(Some(f64::from(middle.max.x - x))),
+                    Grip::Reset => (columns.members, done) = (None, true),
+                    Grip::Released => done = true,
+                    Grip::Still => {}
+                }
+            }
+            if done {
+                self.actions.push(Action::SaveColumns);
+            }
         });
     }
 
@@ -461,6 +486,47 @@ impl Shell {
     pub fn mode(&self) -> Mode {
         self.theme.mode
     }
+}
+
+/// O que aconteceu com a divisa de uma coluna.
+enum Grip {
+    Still,
+    /// Arrastando: a divisa vai para este x.
+    Dragged(f32),
+    Released,
+    /// Dois cliques: volta à largura automática.
+    Reset,
+}
+
+/// A divisa de uma coluna (`ColumnGrip`): uma faixa de 8 px em cima da linha, que acende com o mouse.
+fn grip(ui: &Ui, theme: &Theme, name: &str, x: f32, y: Rangef) -> Grip {
+    let rect = Rect::from_x_y_ranges(x - 4.0..=x + 4.0, y);
+    let id = ui.scope_id().with(name);
+    let response = ui.interact(rect, id, Sense::click_and_drag()).on_hover_cursor(CursorIcon::ResizeHorizontal);
+    let dragging = response.dragged();
+    if dragging || response.hovered() {
+        let line = Rect::from_x_y_ranges(x - 1.0..=x + 1.0, y);
+        ui.painter().rect_filled(line, 0.0, solid(theme, "Accent").gamma_multiply(if dragging { 1.0 } else { 0.55 }));
+    }
+    let pointer = response.interact_pointer_pos();
+    if response.double_clicked() {
+        return Grip::Reset;
+    }
+    if response.drag_started()
+        && let Some(at) = ui.input(|i| i.pointer.press_origin())
+    {
+        // A divisa não pula para o mouse: ela guarda onde foi pega.
+        ui.data_mut(|d| d.insert_temp(id, at.x - x));
+    }
+    if response.drag_stopped() {
+        return Grip::Released;
+    }
+    if !dragging {
+        response.on_hover_text("Arraste para mudar a largura (duplo clique volta ao padrão)");
+        return Grip::Still;
+    }
+    let offset = ui.data(|d| d.get_temp::<f32>(id)).unwrap_or(0.0);
+    pointer.map_or(Grip::Still, |at| Grip::Dragged(at.x - offset))
 }
 
 /// A marca à esquerda de um item da coluna dos servidores: pequena com novidades, média com o mouse, grande se aberto.

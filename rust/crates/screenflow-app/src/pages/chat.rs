@@ -3,7 +3,6 @@
 //! as pessoas agrupadas pelo cargo.
 
 use crate::model::{Activity, ChatView, Delivery, DirectPerson, MemberRow, Message};
-use crate::shell::PEOPLE_WIDTH;
 use crate::theme::{Theme, tokens};
 use crate::ui::avatar::{self, Avatar};
 use crate::ui::fonts::{Weight, font, icon};
@@ -53,7 +52,7 @@ mod g {
 pub fn show(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, chat: &mut ChatView) -> Vec<ChatAction> {
     let mut actions = Vec::new();
     let full = ui.max_rect();
-    let people = chat.show_people.then(|| Rect::from_min_max(pos2(full.max.x - PEOPLE_WIDTH, full.min.y), full.max));
+    let people = (chat.people_width > 0.0).then(|| Rect::from_min_max(pos2(full.max.x - chat.people_width, full.min.y), full.max));
     let card = Rect::from_min_max(full.min, pos2(people.map_or(full.max.x, |p| p.min.x), full.max.y));
     ui.painter().rect_filled(card, 0.0, solid(theme, "ChatGlass"));
 
@@ -79,14 +78,14 @@ pub fn show(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, chat: &mut Ch
 // ───────────────────────── Topo ─────────────────────────
 
 /// O botão que abre e fecha a coluna da direita, aceso enquanto ela está aberta.
-fn people_toggle(ui: &mut Ui, theme: &Theme, toggle: Rect, chat: &mut ChatView, tooltip: &str, actions: &mut Vec<ChatAction>) {
-    if chat.show_people {
+fn people_toggle(ui: &mut Ui, theme: &Theme, toggle: Rect, chat: &ChatView, tooltip: &str, actions: &mut Vec<ChatAction>) {
+    let open = chat.people_width > 0.0;
+    if open {
         ui.painter().rect_filled(toggle, 10.0, solid(theme, "AccentSoft"));
         ui.painter().rect_stroke(toggle, 10.0, Stroke::new(1.0, solid(theme, "AccentBorder")), egui::StrokeKind::Inside);
     }
-    let toggle_ink = chat.show_people.then(|| solid(theme, "AccentText"));
+    let toggle_ink = open.then(|| solid(theme, "AccentText"));
     if widgets::icon_button_ink(ui, theme, toggle, glyph::PEOPLE, 14.0, tooltip, toggle_ink).clicked() {
-        chat.show_people = !chat.show_people;
         actions.push(ChatAction::TogglePeople);
     }
 }
@@ -127,7 +126,7 @@ fn header(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect, cha
     let cy = inner.center().y;
     // A direita: fixadas, conversas, avisos, membros e a busca.
     let search = Rect::from_min_size(pos2(inner.max.x - 170.0, cy - 15.0), vec2(170.0, 30.0));
-    widgets::text_box(ui, theme, search, &mut chat.search, "Buscar no servidor", 12.5, vec2(12.0, 4.0));
+    widgets::text_box(ui, theme, search, &mut chat.search, "🔍 Buscar no servidor", 12.5, vec2(12.0, 4.0));
     let mut right = search.min.x - 8.0;
     let mut button = |w: f32| {
         right -= w;
@@ -256,7 +255,8 @@ fn message_row(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect
     if let Some((_, _, h)) = reply {
         height += h;
     }
-    let body = (!message.body.is_empty()).then(|| layout(ui, &message.body, font(tokens::FONT_SIZE_BODY, Weight::Regular), text, width));
+    // O texto começa 2 px depois do nome (a caixa de texto selecionável da 1.8.5 tem essa margem).
+    let body = (!message.body.is_empty()).then(|| layout(ui, &message.body, font(tokens::FONT_SIZE_BODY, Weight::Regular), text, width - 2.0));
     if let Some(galley) = &body {
         height += galley.size().y + 2.0;
     }
@@ -313,7 +313,7 @@ fn message_row(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect
     }
     if let Some(galley) = body {
         let h = galley.size().y;
-        ui.painter().galley(pos2(left, y), galley, text);
+        ui.painter().galley(pos2(left + 2.0, y), galley, text);
         y += h + 2.0;
     }
     if let Some((w, h)) = message.image {

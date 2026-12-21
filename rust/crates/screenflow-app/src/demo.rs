@@ -54,6 +54,7 @@ pub fn model() -> Model {
         stickers: Default::default(),
         notices: Default::default(),
         quick_mixer: Default::default(),
+        columns: Default::default(),
     }
 }
 
@@ -96,7 +97,6 @@ pub fn chat() -> ChatView {
             picture,
             message("m8", "Carla-PC", 5, "20:07", "Já estou assistindo, ficou ótimo", true),
         ],
-        show_people: true,
         activity: Some(Activity { id: "ana".into(), name: "Ana Lu".into(), text: "Transmitindo agora".into(), button: "Assistir".into(), ..Default::default() }),
         groups: vec![MemberGroup {
             title: "ONLINE — 5".into(),
