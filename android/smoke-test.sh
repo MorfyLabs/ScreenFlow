@@ -36,7 +36,8 @@ adb shell am start -W -n $pkg/$pkg.MainActivity
 sleep 25
 alive "ao abrir"
 shot 0-boas-vindas
-tap "Começar"
+# O Android mostra os botões de diálogo em maiúsculas.
+tap "(Começar|COMEÇAR)"
 for tab in Computadores Rede Sala Mais Início; do
   tap "$tab"
   alive "na aba $tab"
