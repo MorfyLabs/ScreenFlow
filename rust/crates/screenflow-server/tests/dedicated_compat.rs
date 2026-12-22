@@ -81,6 +81,13 @@ fn command_line_matches_csharp() {
     assert!(checked > 2000);
 }
 
+/// A ajuda da 1.8.5, com a versão de agora: só o número muda.
+fn help() -> String {
+    let text = first("help");
+    assert!(text.starts_with("Servidor ScreenFlow 1.8.5:"));
+    text.replacen("1.8.5", options::DISPLAY_VERSION, 1)
+}
+
 #[test]
 fn defaults_and_help_match_csharp() {
     let home = first("home");
@@ -89,7 +96,7 @@ fn defaults_and_help_match_csharp() {
         let root = std::env::temp_dir().join("screenflow-defdir").display().to_string();
         let local = |k: &str| (k == "LOCALAPPDATA").then(|| root.clone());
         assert_eq!(options::default_data_directory(local), format!("{root}\\ScreenFlow\\servidor"));
-        assert_eq!(options::help_text(), first("help"));
+        assert_eq!(options::help_text(), help());
         return;
     }
     for f in lines(VECTORS, "defdir") {
@@ -99,7 +106,7 @@ fn defaults_and_help_match_csharp() {
         }
         assert_eq!(s(Some(&options::default_data_directory(|k| env.get(k).cloned()))), f[1], "{env:?}");
     }
-    assert_eq!(options::help_text(), first("help"));
+    assert_eq!(options::help_text(), help());
     assert_eq!(options::machine_name(), first("machine"));
 }
 

@@ -11,8 +11,10 @@ fn double(text: &str) -> f64 {
     f64::from_bits(u64::from_str_radix(text, 16).unwrap())
 }
 
+/// O mesmo número, a menos do arredondamento da última casa: o `pow` vem da biblioteca do C, e a que vai dentro do
+/// ScreenFlow.exe (crt-static) não é a mesma que o .NET usa. As cores que saem das contas são comparadas exatas.
 fn same(a: f64, b: f64) -> bool {
-    a.to_bits() == b.to_bits() || (a.is_nan() && b.is_nan())
+    a.to_bits() == b.to_bits() || (a.is_nan() && b.is_nan()) || (a - b).abs() <= 4.0 * f64::EPSILON * a.abs().max(b.abs())
 }
 
 fn theme(accent: u32) -> ColorTheme {
