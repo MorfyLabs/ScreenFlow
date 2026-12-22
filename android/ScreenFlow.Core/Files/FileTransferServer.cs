@@ -1,3 +1,4 @@
+using ScreenFlow.Core.Security;
 using System.Buffers;
 using System.Buffers.Binary;
 using System.Net;
@@ -184,7 +185,7 @@ public sealed class FileTransferServer : IDisposable
                 await file.ReadExactlyAsync(plain.AsMemory(0, length), stop).ConfigureAwait(false);
                 BinaryPrimitives.WriteInt32BigEndian(frame, length);
                 FileTransferProtocol.WriteNonce(index, nonce);
-                aes.Encrypt(nonce, plain.AsSpan(0, length), frame.AsSpan(FileTransferProtocol.FrameHeaderBytes, length),
+                aes.Seal(nonce, plain.AsSpan(0, length), frame.AsSpan(FileTransferProtocol.FrameHeaderBytes, length),
                     frame.AsSpan(FileTransferProtocol.FrameHeaderBytes + length, FileTransferProtocol.TagBytes));
                 // Quem baixa tem até 30 segundos para aceitar cada bloco (a rede pode estar lenta, não parada).
                 watchdog.CancelAfter(StallTimeout);

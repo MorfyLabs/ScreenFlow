@@ -38,6 +38,7 @@ public sealed class ScreenFlowApp(IntPtr handle, JniHandleOwnership ownership) :
     {
         base.OnCreate();
         Instance = this;
+        Crash.Install(FilesDir!.AbsolutePath);
         _main = new Handler(Looper.MainLooper!);
         SecretProtection.Register(new KeystoreProtector());
         AudioDevices.OpenMicrophone = () => new MicrophoneInput();
@@ -59,6 +60,8 @@ public sealed class ScreenFlowApp(IntPtr handle, JniHandleOwnership ownership) :
     /// <summary>Liga a rede do app (salas, descoberta). Chamado quando uma tela ou o serviço abre.</summary>
     public void Connect()
     {
+        // Depois de uma queda, só liga a rede quando a pessoa fechar o aviso.
+        if (Crash.Pending is not null) return;
         if (_watcher is null)
         {
             var wifi = (WifiManager)GetSystemService(WifiService)!;

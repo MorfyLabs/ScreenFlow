@@ -10,3 +10,9 @@ O app do celular deixa de ser só um visualizador.
 Antes de atualizar: se o app instalado foi assinado com outra chave (um APK de teste), o Android exige desinstalar, e isso apaga os dados locais.
 
 Limitações conhecidas em [MOBILE_CHECKLIST.md](MOBILE_CHECKLIST.md).
+
+## 2.0.1
+
+- Corrigido: o app fechava ao trocar mensagens privadas (e voltava a fechar a cada abertura).
+- Corrigido: a tela Rede mostrava um texto técnico no estado do servidor.
+- Se o app fechar por um erro, na próxima abertura ele oferece copiar o relatório.

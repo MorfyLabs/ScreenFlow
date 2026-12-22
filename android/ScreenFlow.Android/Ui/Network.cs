@@ -44,7 +44,7 @@ public sealed class NetworkPage : ScrollPage
         K.Section(column, "Servidor ScreenFlow");
         var server = Core.Settings.ServerAddress;
         var status = string.IsNullOrEmpty(server) ? "Não usado. Toque para informar o endereço do seu servidor."
-            : Core.ServerProblem ?? (Core.Local.ServerStatus is { } state ? state.ToString() : Core.ServerControl is not null ? "Endereço encontrado" : "Procurando…");
+            : Core.ServerProblem ?? (Core.Local.ServerStatus is { } state ? state.Text : Core.ServerControl is not null ? "Endereço encontrado" : "Procurando…");
         K.Item(column, K.IconTile(Resource.Drawable.ic_network, K.P.AccentGradient), string.IsNullOrEmpty(server) ? "Configurar servidor" : server, status, click: async () =>
         {
             var answer = await K.Form("Servidor ScreenFlow", "Deixe o endereço vazio para não usar.", "Salvar",

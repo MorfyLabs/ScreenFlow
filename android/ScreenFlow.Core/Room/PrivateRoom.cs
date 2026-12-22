@@ -1,3 +1,4 @@
+using ScreenFlow.Core.Security;
 using System.Buffers.Binary;
 using System.Security.Cryptography;
 using System.Text;
@@ -160,7 +161,7 @@ public static class RoomSeal
         var nonce = output.AsSpan(PrefixBytes, NonceBytes);
         RandomNumberGenerator.Fill(nonce);
         using var aes = new AesGcm(key, TagBytes);
-        aes.Encrypt(nonce, packet, output.AsSpan(PrefixBytes + NonceBytes, packet.Length), output.AsSpan(output.Length - TagBytes), output.AsSpan(0, PrefixBytes));
+        aes.Seal(nonce, packet, output.AsSpan(PrefixBytes + NonceBytes, packet.Length), output.AsSpan(output.Length - TagBytes), output.AsSpan(0, PrefixBytes));
         return output;
     }
 
@@ -186,7 +187,7 @@ public static class RoomSeal
         try
         {
             using var aes = new AesGcm(key, TagBytes);
-            aes.Decrypt(data.Slice(PrefixBytes, NonceBytes), data.Slice(PrefixBytes + NonceBytes, plain.Length), data[^TagBytes..], plain, data[..PrefixBytes]);
+            aes.Open(data.Slice(PrefixBytes, NonceBytes), data.Slice(PrefixBytes + NonceBytes, plain.Length), data[^TagBytes..], plain, data[..PrefixBytes]);
         }
         catch (CryptographicException) { return null; }
         if (!RoomPacket.TryReadHeader(plain, out var type, out var inner) || inner != sender || type == RoomPacketType.Sealed) return null;
@@ -306,7 +307,7 @@ public sealed class RoomKeyExchange : IDisposable
         var nonce = output.AsSpan(0, RoomSeal.NonceBytes);
         RandomNumberGenerator.Fill(nonce);
         using var aes = new AesGcm(key, RoomSeal.TagBytes);
-        aes.Encrypt(nonce, secret, output.AsSpan(RoomSeal.NonceBytes, secret.Length), output.AsSpan(output.Length - RoomSeal.TagBytes), Associated(recipient, epoch));
+        aes.Seal(nonce, secret, output.AsSpan(RoomSeal.NonceBytes, secret.Length), output.AsSpan(output.Length - RoomSeal.TagBytes), Associated(recipient, epoch));
         return output;
     }
 
@@ -319,7 +320,7 @@ public sealed class RoomKeyExchange : IDisposable
             var key = SharedKey(senderPublicKey);
             var secret = new byte[RoomKeys.SecretBytes];
             using var aes = new AesGcm(key, RoomSeal.TagBytes);
-            aes.Decrypt(wrapped[..RoomSeal.NonceBytes], wrapped.Slice(RoomSeal.NonceBytes, RoomKeys.SecretBytes), wrapped[^RoomSeal.TagBytes..], secret, Associated(self, epoch));
+            aes.Open(wrapped[..RoomSeal.NonceBytes], wrapped.Slice(RoomSeal.NonceBytes, RoomKeys.SecretBytes), wrapped[^RoomSeal.TagBytes..], secret, Associated(self, epoch));
             return secret;
         }
         catch (Exception exception) when (exception is CryptographicException or PlatformNotSupportedException or FormatException or ArgumentException) { return null; }

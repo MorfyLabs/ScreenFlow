@@ -124,7 +124,7 @@ public sealed class EncryptedLog
         var nonce = output.AsSpan(4, NonceBytes);
         RandomNumberGenerator.Fill(nonce);
         using var aes = new AesGcm(_key, TagBytes);
-        aes.Encrypt(nonce, plain, output.AsSpan(4 + NonceBytes, plain.Length), output.AsSpan(output.Length - TagBytes), Magic);
+        aes.Seal(nonce, plain, output.AsSpan(4 + NonceBytes, plain.Length), output.AsSpan(output.Length - TagBytes), Magic);
         return output;
     }
 
@@ -134,7 +134,7 @@ public sealed class EncryptedLog
         try
         {
             using var aes = new AesGcm(_key, TagBytes);
-            aes.Decrypt(data[..NonceBytes], data.Slice(NonceBytes, plain.Length), data[^TagBytes..], plain, Magic);
+            aes.Open(data[..NonceBytes], data.Slice(NonceBytes, plain.Length), data[^TagBytes..], plain, Magic);
             return plain;
         }
         catch (CryptographicException) { return null; }

@@ -47,7 +47,17 @@ public sealed class MainActivity : Activity
         Rebuild();
         if (Core.Player is not null) Push(new PlayerPage());
         if (!Core.Settings.Welcomed) Welcome();
+        if (Crash.Pending is not null) ShowCrash();
         Handle(Intent);
+    }
+
+    private async void ShowCrash()
+    {
+        var report = Crash.Pending!;
+        var copy = await Kit.Confirm("O ScreenFlow fechou da última vez", "Copie o relatório e mande para quem cuida do app.\n\n" + report[..Math.Min(report.Length, 1200)], "Copiar relatório", "Continuar");
+        if (copy) Copy("Relatório", report);
+        Crash.Clear();
+        ScreenFlowApp.Instance.Connect();
     }
 
     private async void Welcome()

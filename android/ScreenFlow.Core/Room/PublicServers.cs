@@ -1,3 +1,4 @@
+using ScreenFlow.Core.Security;
 using System.Buffers.Binary;
 using System.Security.Cryptography;
 using System.Text;
@@ -163,7 +164,7 @@ public static class PublicServerPackets
         var nonce = RandomNumberGenerator.GetBytes(NonceBytes);
         var cipher = new byte[plain.Length];
         var aeadTag = new byte[AeadTagBytes];
-        using (var aes = new AesGcm(key, AeadTagBytes)) aes.Encrypt(nonce, plain, cipher, aeadTag, Associated(tag, requester, requesterKey, ownerKey));
+        using (var aes = new AesGcm(key, AeadTagBytes)) aes.Seal(nonce, plain, cipher, aeadTag, Associated(tag, requester, requesterKey, ownerKey));
         var body = new byte[1 + RoomKeys.TagBytes + 16 + EphemeralBytes * 2 + 8 + NonceBytes + 2 + cipher.Length + AeadTagBytes];
         var offset = 0;
         body[offset++] = Format;
@@ -217,7 +218,7 @@ public static class PublicServerPackets
         {
             var key = Agree(requesterPrivate, ownerKey);
             var plain = new byte[cipherLength];
-            using (var aes = new AesGcm(key, AeadTagBytes)) aes.Decrypt(nonce, cipher, aeadTag, plain, Associated(tag, self, mineKey, ownerKey));
+            using (var aes = new AesGcm(key, AeadTagBytes)) aes.Open(nonce, cipher, aeadTag, plain, Associated(tag, self, mineKey, ownerKey));
             code = new UTF8Encoding(false, true).GetString(plain);
         }
         catch (Exception exception) when (exception is CryptographicException or PlatformNotSupportedException or DecoderFallbackException or ArgumentException) { return false; }
