@@ -1,0 +1,30 @@
+[package]
+name = "screenflow-winaudio"
+description = "O som do Windows (WASAPI) por trás da captura do som do PC, da mistura por app e do volume: porta das partes do NAudio que a versão em C# usa"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+
+# Fora do Windows o crate é vazio.
+[target.'cfg(windows)'.dependencies]
+screenflow-media = { path = "../screenflow-media" }
+screenflow-room = { path = "../screenflow-room" }
+screenflow-session = { path = "../screenflow-session" }
+windows = { version = "0.62", features = [
+    "Wdk_System_SystemServices",
+    "Win32_Devices_FunctionDiscovery",
+    "Win32_Foundation",
+    "Win32_Media_Audio",
+    "Win32_Security",
+    "Win32_Media_Audio_Endpoints",
+    "Win32_Media_KernelStreaming",
+    "Win32_Media_Multimedia",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+    "Win32_System_Variant",
+    "Win32_UI_Shell_PropertiesSystem",
+] }
+windows-core = "0.62"

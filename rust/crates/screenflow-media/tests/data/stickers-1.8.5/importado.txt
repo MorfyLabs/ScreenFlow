@@ -1,0 +1,6 @@
+2 0 0 false
+pack 159a736c-18a7-4a48-8b51-7f6cdd08d55b "Memes da turma 😀" cover="88e693bed9f35b6aa7e4839b4c24fd66" created=2026-12-17T15:04:05.1234567-03:00 creator="Kayky Ação" creatorId=8d1f6a2e-0b3c-4d5e-9f10-112233445566 imported=true stickers=45c362a819269160f5ce77c6ce5efdac,88e693bed9f35b6aa7e4839b4c24fd66
+  sticker 45c362a819269160f5ce77c6ce5efdac "Joinha 👍" tags=ok,legal,árvore size=116 256x256 animated=false audio=0 mine=false added=2026-12-18T15:04:05.1234567-03:00 "Estática"
+  sticker 88e693bed9f35b6aa7e4839b4c24fd66 "Pulo do gato" tags= size=2285 320x240 animated=true audio=1200 mine=false added=2026-12-18T15:04:05.1234567-03:00 "Animada · com som (0:01)"
+favorites=
+recents=

@@ -1,35 +1,26 @@
-# Servidor independente: distribuição pausada
+# Servidor ScreenFlow
 
-**Status: arquivado para desenvolvimento futuro.**
+Com um servidor, o chat, a voz, os arquivos e as transmissões passam por um PC (ou uma VPS) onde todos entram. Quem
+transmite manda uma cópia só. Se o servidor não responder, a sala volta a falar direto, pelo Radmin VPN, Tailscale ou
+rede local.
 
-A distribuição do **servidor independente** para Windows e Linux está pausada nesta linha do ScreenFlow.
+## Ligar o servidor
 
-O código e os workflows anteriores foram preservados na branch
-[`archive/standalone-server-1.6.0`](https://github.com/KaykyFerro/ScreenFlow/tree/archive/standalone-server-1.6.0).
-Eles não fazem parte do build do desktop, não são compilados pelos workflows ativos e não são anexados às releases.
+- **Neste PC:** no app, Configurações › Servidor ScreenFlow › **Este PC é o servidor**.
+- **Numa máquina só para isso (Linux ou Windows):** compile e rode o programa dedicado.
 
-## Como usar o ScreenFlow nesta linha
+```bash
+cd rust
+cargo build --locked --release -p screenflow-server
+./target/release/screenflow-servidor --nome "Meu servidor" --senha "uma senha forte"
+```
 
-O caminho recomendado é conectar os PCs diretamente:
+`--ajuda` mostra todas as opções. No Linux, `deploy/linux/screenflow-servidor.service` é um serviço do systemd pronto e
+`deploy/vps/migrate-to-rust-2.0.0.sh` troca uma instalação antiga (1.8.x) pela atual.
 
-1. Instale o [Radmin VPN](https://www.radmin-vpn.com/) ou o [Tailscale](https://tailscale.com/) nos PCs.
-2. Coloque todos os participantes na mesma rede lógica.
-3. Abra o ScreenFlow no Windows em cada PC.
-4. No host, abra **Transmitir** e inicie a transmissão.
-5. No viewer, abra **Assistir** e selecione a transmissão encontrada ou informe o IP da VPN.
+Portas: **47810/TCP**, **47811/UDP** e **47812/UDP**.
 
-No modo ponto a ponto, a mídia vai diretamente do host para cada viewer. O aplicativo não depende de um servidor Linux nem de um executável de servidor separado.
+## Entrar
 
-## O que foi pausado
-
-- Publicação do programa independente para Windows x64.
-- Publicação do programa independente para Linux x64 e ARM64.
-- Instalador de serviço Linux/systemd.
-- Workflows dedicados de build, smoke test e publicação desses pacotes.
-- Inclusão dos arquivos `ScreenFlow-Servidor-*` nas releases.
-
-O suporte a Radmin VPN e Tailscale no aplicativo desktop continua ativo. O modo de relay incorporado ao aplicativo permanece no código por compatibilidade, mas não é necessário para a conexão direta recomendada nesta etapa.
-
-## Retomada futura
-
-Para retomar o servidor independente, consulte a branch arquivada e traga o projeto de volta em uma mudança isolada, com CI e release próprios. Não copie os workflows antigos diretamente para a linha desktop sem revisar dependências, portas, segurança e os testes de instalação.
+Configurações › Servidor ScreenFlow › **Entrar num servidor**, com o endereço e a senha. A senha vale para todos; não
+há contas. Use uma senha forte, principalmente se o servidor estiver aberto na internet.

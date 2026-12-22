@@ -1,0 +1,300 @@
+drive	0		perfil	perfil|perfil/Meu Drive|perfil/My Drive|perfil/Google Drive|perfil/Mon Drive|perfil/Documentos	perfil/Meu Drive
+drive	1		perfil	perfil|perfil/Meu Drive|perfil/Google Drive|perfil/Il mio Drive	perfil/Meu Drive
+drive	2	d0=476F6F676C65204472697665	perfil	d0/Meu Drive|d0/shared drives|d0/System Volume Information|d0/Outra|d0|perfil|perfil/Meu Drive|perfil/Google Drive|perfil/google drive|perfil/Mon Drive	d0/Meu Drive
+drive	3		-		-
+drive	4	d0=-	perfil	d0/Mi unidad|d0/meu drive|d0/Meu Drive*|d0|perfil|perfil/google drive|perfil/Documentos	-
+drive	5	d0=446973636F206C6F63616C;d1=474F4F474C45204452495645;d2=474F4F474C45204452495645	perfil	d0/.shortcut-targets-by-id|d0/shared drives|d0/arquivo.txt*|d0|d1/Drives compartilhados|d1/System Volume Information|d1/Outra|d1/arquivo.txt*|d1|perfil|perfil/Meu Drive	d1/Outra
+drive	6		perfil	perfil|perfil/Google Drive|perfil/Mon Drive	perfil/Mon Drive
+drive	7	d0=676F6F676C65206472697665;d1=476F6F676C654472697665	-	d0/My Drive|d0|d1/My Drive|d1/Mi unidad|d1/Drives compartilhados|d1/System Volume Information|d1/arquivo.txt*|d1/Meu Drive*|d1	d0/My Drive
+drive	8		perfil	perfil|perfil/Meu Drive|perfil/My Drive|perfil/google drive|perfil/Il mio Drive	perfil/Meu Drive
+drive	9	d0=-;d1=476F6F676C654472697665	perfil	d0/Meu Drive|d0/meu drive|d0/.shortcut-targets-by-id|d0/Drives compartilhados|d0/shared drives|d0/arquivo.txt*|d0|d1/My Drive|d1/.shortcut-targets-by-id|d1/Drives compartilhados|d1/$RECYCLE.BIN|d1/arquivo.txt*|d1|perfil|perfil/My Drive|perfil/google drive|perfil/Il mio Drive|perfil/Documentos	perfil/My Drive
+drive	10	d0=474F4F474C45204452495645;d1=476F6F676C65204472697665;d2=446973636F206C6F63616C	perfil	d0/Meine Ablage|d0/.shortcut-targets-by-id|d0/shared drives|d0/Outra|d0|d1/My Drive|d1/Mi unidad|d1/meu drive|d1/Outra|d1|d2/My Drive|d2/Mi unidad|d2/meu drive|d2/Drives compartilhados|d2/Computadores|d2/arquivo.txt*|d2|perfil|perfil/Meu Drive|perfil/Google Drive|perfil/google drive|perfil/Documentos	d0/Meine Ablage
+drive	11		perfil	perfil|perfil/Documentos	-
+drive	12		perfil	perfil|perfil/Meu Drive|perfil/Mon Drive	perfil/Meu Drive
+drive	13	d0=676F6F676C65206472697665;d1=;d2=4D657520476F6F676C65204472697665	perfil	d0/Mi unidad|d0/meu drive|d0|d1/meu drive|d1/.shortcut-targets-by-id|d1/Drives compartilhados|d1|d2/My Drive|d2/Meine Ablage|d2/.shortcut-targets-by-id|d2/Drives compartilhados|d2/shared drives|d2/Meu Drive*|d2|perfil|perfil/Documentos	d0/Mi unidad
+drive	14	d0=-;d1=676F6F676C65206472697665	perfil	d0/Meu Drive|d0/Meine Ablage|d0|d1/.shortcut-targets-by-id|d1/Drives compartilhados|d1/Meu Drive*|d1|perfil|perfil/Meu Drive|perfil/Google Drive	perfil/Meu Drive
+drive	15	d0=474F4F474C45204452495645	perfil	d0/Mi unidad|d0/Meine Ablage|d0|perfil|perfil/google drive|perfil/Il mio Drive|perfil/Documentos|perfil/Meu Drive*	d0/Mi unidad
+drive	16	d0=	perfil	d0/meu drive|d0/Drives compartilhados|d0/shared drives|d0/System Volume Information|d0/Outra|d0|perfil	-
+drive	17	d0=446973636F206C6F63616C	-		-
+drive	18	d0=476F6F676C6520204472697665;d1=476F6F676C6520204472697665;d2=676F6F676C65206472697665	perfil	d0/My Drive|d0/Meine Ablage|d0/Computadores|d0|d1/Meu Drive|d1/My Drive|d1/.shortcut-targets-by-id|d1/Computadores|d1|d2/Meine Ablage|d2|perfil|perfil/Meu Drive|perfil/My Drive|perfil/Mon Drive|perfil/Documentos	d2/Meine Ablage
+drive	19	d0=476F6F676C654472697665;d1=676F6F676C65206472697665;d2=476F6F676C65204472697665	perfil	d0/Meu Drive|d0/shared drives|d0/$RECYCLE.BIN|d0|d2/My Drive|d2/Drives compartilhados|d2/System Volume Information|d2|perfil|perfil/Google Drive|perfil/Mon Drive|perfil/Il mio Drive|perfil/Documentos	d2/My Drive
+drive	20	d0=474F4F474C45204452495645;d1=476F6F676C654472697665;d2=446973636F206C6F63616C	perfil	d0/Meu Drive|d0/My Drive|d0/meu drive|d0/Meine Ablage|d0/Drives compartilhados|d0/Outra|d0|d1/Computadores|d1/$RECYCLE.BIN|d1|d2/Meine Ablage|d2/$RECYCLE.BIN|d2|perfil|perfil/My Drive|perfil/Il mio Drive	d0/Meu Drive
+drive	21		""	perfil|perfil/Meu Drive|perfil/Google Drive|perfil/Mon Drive|perfil/Il mio Drive	-
+drive	22		perfil	perfil|perfil/My Drive|perfil/Mon Drive	perfil/My Drive
+drive	23		-		-
+drive	24	d0=;d1=	perfil	d0/Meu Drive|d0/Drives compartilhados|d0|d1/My Drive|d1/Mi unidad|d1/.shortcut-targets-by-id|d1|perfil|perfil/Meu Drive	perfil/Meu Drive
+drive	25	d0=	-	d0/Meine Ablage|d0/Computadores|d0/$RECYCLE.BIN|d0	-
+drive	26		perfil	perfil|perfil/Meu Drive|perfil/google drive	perfil/Meu Drive
+drive	27		""	perfil|perfil/Google Drive|perfil/google drive|perfil/Il mio Drive|perfil/Meu Drive*	-
+drive	28	d0=446973636F206C6F63616C	-		-
+drive	29	d0=676F6F676C65206472697665	perfil	d0/Mi unidad|d0/shared drives|d0/System Volume Information|d0/Meu Drive*|d0|perfil|perfil/My Drive|perfil/Google Drive|perfil/Il mio Drive	d0/Mi unidad
+drive	30	d0=-;d1=4D657520476F6F676C65204472697665	perfil	d0/meu drive|d0/Drives compartilhados|d0|d1/Meu Drive|d1/meu drive|d1/Meine Ablage|d1/.shortcut-targets-by-id|d1/$RECYCLE.BIN|d1/Outra|d1|perfil|perfil/Documentos|perfil/Meu Drive*	d1/Meu Drive
+drive	31		perfil	perfil|perfil/Meu Drive|perfil/My Drive|perfil/Google Drive|perfil/Mon Drive|perfil/Il mio Drive	perfil/Meu Drive
+drive	32	d0=676F6F676C65206472697665	perfil	d0/Meu Drive|d0/Computadores|d0|perfil|perfil/google drive|perfil/Mon Drive	d0/Meu Drive
+drive	33		perfil	perfil|perfil/Mon Drive|perfil/Documentos	perfil/Mon Drive
+drive	34	d0=;d1=474F4F474C45204452495645	perfil	d0/Meu Drive|d0/Computadores|d0/System Volume Information|d0/Outra|d0/arquivo.txt*|d0|perfil|perfil/google drive	-
+drive	35		perfil	perfil|perfil/My Drive	perfil/My Drive
+drive	36		perfil	perfil|perfil/Documentos	-
+drive	37		-		-
+drive	38	d0=676F6F676C65206472697665;d1=-;d2=446973636F206C6F63616C	perfil	d0/$RECYCLE.BIN|d0|d1/.shortcut-targets-by-id|d1|d2/Outra|d2|perfil|perfil/google drive	-
+drive	39		perfil	perfil|perfil/Google Drive|perfil/Il mio Drive	perfil/Il mio Drive
+drive	40	d0=446973636F206C6F63616C	perfil	d0/Meu Drive|d0/My Drive|d0/arquivo.txt*|d0|perfil	-
+drive	41	d0=4D657520476F6F676C65204472697665;d1=476F6F676C654472697665;d2=476F6F676C65204472697665	perfil	d0/My Drive|d0/meu drive|d0/Meine Ablage|d0/$RECYCLE.BIN|d0/Meu Drive*|d0|d1/meu drive|d1/.shortcut-targets-by-id|d1/Meu Drive*|d1|d2/$RECYCLE.BIN|d2/arquivo.txt*|d2/Meu Drive*|d2|perfil	d0/My Drive
+drive	42	d0=474F4F474C45204452495645;d1=4D657520476F6F676C65204472697665	perfil	d0/Mi unidad|d0/Meine Ablage|d0/Drives compartilhados|d0/$RECYCLE.BIN|d0/System Volume Information|d0|d1/Meu Drive|d1/My Drive|d1/Mi unidad|d1/meu drive|d1/shared drives|d1/Computadores|d1/Outra|d1|perfil|perfil/google drive|perfil/Mon Drive|perfil/Il mio Drive|perfil/Documentos	d0/Mi unidad
+drive	43	d0=476F6F676C65204472697665	""	d0/Meine Ablage|d0/shared drives|d0/$RECYCLE.BIN|d0|perfil	d0/Meine Ablage
+drive	44	d0=476F6F676C6520204472697665	perfil	d0/Meine Ablage|d0/Drives compartilhados|d0/Outra|d0|perfil|perfil/Meu Drive*	-
+drive	45	d0=	perfil	d0/My Drive|d0/Drives compartilhados|d0/shared drives|d0|perfil|perfil/My Drive|perfil/Il mio Drive|perfil/Documentos	perfil/My Drive
+drive	46	d0=476F6F676C65204472697665;d1=446973636F206C6F63616C	perfil	d0/Meu Drive|d0/Mi unidad|d0/.shortcut-targets-by-id|d0/arquivo.txt*|d0|d1/Mi unidad|d1/meu drive|d1/System Volume Information|d1|perfil|perfil/My Drive|perfil/Documentos|perfil/Meu Drive*	d0/Meu Drive
+drive	47	d0=676F6F676C65206472697665;d1=-;d2=	perfil	d1/Meu Drive|d1/My Drive|d1|d2/My Drive|d2/Drives compartilhados|d2/Computadores|d2/System Volume Information|d2|perfil|perfil/Meu Drive|perfil/My Drive|perfil/google drive|perfil/Mon Drive	perfil/Meu Drive
+drive	48		perfil	perfil|perfil/My Drive|perfil/Google Drive|perfil/Meu Drive*	perfil/My Drive
+drive	49	d0=474F4F474C45204452495645	perfil	d0/Meu Drive|d0/meu drive|d0/Drives compartilhados|d0/$RECYCLE.BIN|d0|perfil|perfil/Google Drive|perfil/google drive|perfil/Mon Drive|perfil/Il mio Drive|perfil/Meu Drive*	d0/Meu Drive
+drive	50	d0=476F6F676C6520204472697665	perfil	perfil|perfil/Meu Drive	perfil/Meu Drive
+drive	51	d0=476F6F676C65204472697665	-	d0	-
+drive	52	d0=676F6F676C65206472697665;d1=676F6F676C65206472697665;d2=476F6F676C6520204472697665	perfil	d0/My Drive|d0/$RECYCLE.BIN|d0/System Volume Information|d0/Outra|d0|d1/shared drives|d1/Computadores|d1/Outra|d1|d2/Meine Ablage|d2|perfil|perfil/Meu Drive|perfil/Il mio Drive	d0/My Drive
+drive	53	d0=476F6F676C654472697665;d1=	""	d0/Mi unidad|d0/meu drive|d0/Drives compartilhados|d0/Outra|d0/Meu Drive*|d0|d1/shared drives|d1|perfil|perfil/Il mio Drive	-
+drive	54	d0=4D657520476F6F676C65204472697665;d1=	perfil	d0/Meine Ablage|d0/shared drives|d0/Computadores|d0/Outra|d0|d1/My Drive|d1/Mi unidad|d1/shared drives|d1/System Volume Information|d1|perfil|perfil/google drive	d0/Meine Ablage
+drive	55	d0=476F6F676C65204472697665	perfil	perfil|perfil/Meu Drive|perfil/My Drive|perfil/Google Drive|perfil/google drive|perfil/Mon Drive|perfil/Il mio Drive	perfil/Meu Drive
+drive	56		perfil	perfil|perfil/My Drive|perfil/Google Drive|perfil/google drive	perfil/My Drive
+drive	57	d0=4D657520476F6F676C65204472697665;d1=-	perfil	d0/Mi unidad|d0/Computadores|d0/System Volume Information|d0|d1/Meine Ablage|d1/.shortcut-targets-by-id|d1/Drives compartilhados|d1/Computadores|d1/Outra|d1/Meu Drive*|d1|perfil|perfil/My Drive|perfil/Google Drive|perfil/google drive|perfil/Mon Drive|perfil/Documentos|perfil/Meu Drive*	d0/Mi unidad
+drive	58	d0=476F6F676C65204472697665;d1=	perfil	d0/My Drive|d0|d1/Meu Drive|d1|perfil|perfil/My Drive|perfil/Google Drive|perfil/Documentos	d0/My Drive
+drive	59	d0=474F4F474C45204452495645	perfil	d0/.shortcut-targets-by-id|d0/System Volume Information|d0/Meu Drive*|d0|perfil|perfil/Meu Drive|perfil/Google Drive|perfil/Mon Drive|perfil/Il mio Drive	perfil/Meu Drive
+drive	60	d0=476F6F676C65204472697665;d1=474F4F474C45204452495645;d2=676F6F676C65206472697665	perfil	d1/My Drive|d1/meu drive|d1|d2/Meu Drive|d2/.shortcut-targets-by-id|d2|perfil|perfil/My Drive|perfil/Google Drive|perfil/Il mio Drive|perfil/Meu Drive*	d1/My Drive
+drive	61	d0=-;d1=476F6F676C65204472697665	perfil	d0/Drives compartilhados|d0/arquivo.txt*|d0|d1/Mi unidad|d1/Drives compartilhados|d1/Computadores|d1/$RECYCLE.BIN|d1/Outra|d1|perfil|perfil/My Drive|perfil/google drive|perfil/Documentos|perfil/Meu Drive*	d1/Mi unidad
+drive	62		perfil	perfil|perfil/Meu Drive*	-
+drive	63	d0=4D657520476F6F676C65204472697665;d1=476F6F676C6520204472697665;d2=	perfil	d0/Drives compartilhados|d0/shared drives|d0/$RECYCLE.BIN|d0/System Volume Information|d0|perfil|perfil/Documentos	-
+drive	64	d0=676F6F676C65206472697665;d1=-;d2=474F4F474C45204452495645	perfil	d0/Meu Drive|d0/My Drive|d0/$RECYCLE.BIN|d0/System Volume Information|d0/Outra|d0|d2/Mi unidad|d2/Drives compartilhados|d2/System Volume Information|d2/arquivo.txt*|d2/Meu Drive*|d2|perfil|perfil/Meu Drive|perfil/Google Drive|perfil/Mon Drive	d0/Meu Drive
+drive	65	d0=446973636F206C6F63616C;d1=;d2=4D657520476F6F676C65204472697665	perfil	d0/My Drive|d0/Mi unidad|d0/Drives compartilhados|d0|d1/My Drive|d1/Mi unidad|d1/.shortcut-targets-by-id|d1/Computadores|d1|d2/Meu Drive|d2/.shortcut-targets-by-id|d2/Computadores|d2/Outra|d2/arquivo.txt*|d2|perfil|perfil/My Drive|perfil/Documentos	d2/Meu Drive
+drive	66	d0=676F6F676C65206472697665	perfil	d0/Meu Drive|d0/.shortcut-targets-by-id|d0/shared drives|d0/Computadores|d0/arquivo.txt*|d0|perfil|perfil/Meu Drive|perfil/My Drive|perfil/google drive	d0/Meu Drive
+drive	67		""		-
+drive	68	d0=;d1=	perfil	d0/$RECYCLE.BIN|d0/Meu Drive*|d0|d1/meu drive|d1/Drives compartilhados|d1/shared drives|d1/arquivo.txt*|d1|perfil|perfil/Google Drive|perfil/Mon Drive|perfil/Documentos	perfil/Mon Drive
+drive	69		perfil	perfil|perfil/Meu Drive*	-
+drive	70	d0=476F6F676C654472697665;d1=-	-	d0|d1/Meine Ablage|d1/.shortcut-targets-by-id|d1/Computadores|d1/System Volume Information|d1	-
+drive	71	d0=4D657520476F6F676C65204472697665;d1=476F6F676C654472697665;d2=474F4F474C45204452495645	perfil	d1/Meine Ablage|d1/shared drives|d1/Computadores|d1/System Volume Information|d1/Outra|d1/Meu Drive*|d1|d2/Meu Drive|d2/$RECYCLE.BIN|d2/System Volume Information|d2/Outra|d2|perfil	d2/Meu Drive
+drive	72	d0=	-	d0/Meu Drive|d0/meu drive|d0/Drives compartilhados|d0/arquivo.txt*|d0	-
+drive	73	d0=476F6F676C65204472697665	perfil	d0/My Drive|d0/meu drive|d0/shared drives|d0|perfil|perfil/google drive	d0/My Drive
+drive	74	d0=-;d1=476F6F676C65204472697665;d2=	perfil	d0/Drives compartilhados|d0/$RECYCLE.BIN|d0/arquivo.txt*|d0|d1/Meu Drive|d1|d2/My Drive|d2/meu drive|d2/Computadores|d2/System Volume Information|d2/arquivo.txt*|d2|perfil|perfil/Google Drive|perfil/google drive|perfil/Meu Drive*	d1/Meu Drive
+drive	75	d0=4D657520476F6F676C65204472697665	perfil	d0/Meu Drive|d0|perfil|perfil/Meu Drive|perfil/My Drive|perfil/google drive|perfil/Il mio Drive|perfil/Documentos	d0/Meu Drive
+drive	76	d0=446973636F206C6F63616C	""	d0/Meu Drive|d0/Mi unidad|d0/System Volume Information|d0/Outra|d0|perfil|perfil/Meu Drive|perfil/Google Drive	-
+drive	77	d0=-;d1=476F6F676C6520204472697665;d2=474F4F474C45204452495645	perfil	d0/Meine Ablage|d0/shared drives|d0/Outra|d0/Meu Drive*|d0|d1|d2/Drives compartilhados|d2/System Volume Information|d2|perfil|perfil/Meu Drive|perfil/Mon Drive	perfil/Meu Drive
+drive	78		perfil	perfil|perfil/google drive|perfil/Il mio Drive|perfil/Documentos|perfil/Meu Drive*	perfil/Il mio Drive
+drive	79	d0=4D657520476F6F676C65204472697665;d1=;d2=476F6F676C6520204472697665	""	d1/Drives compartilhados|d1/arquivo.txt*|d1|d2/Meu Drive|d2/My Drive|d2/Mi unidad|d2/Meine Ablage|d2/System Volume Information|d2|perfil|perfil/My Drive|perfil/Il mio Drive|perfil/Meu Drive*	-
+drive	80	d0=476F6F676C6520204472697665	perfil	d0/meu drive|d0/Meine Ablage|d0/Drives compartilhados|d0/Computadores|d0|perfil|perfil/Meu Drive|perfil/google drive|perfil/Documentos	perfil/Meu Drive
+drive	81	d0=;d1=4D657520476F6F676C65204472697665;d2=474F4F474C45204452495645	-	d0/Meu Drive|d0/Mi unidad|d0/Meine Ablage|d0/Computadores|d0/$RECYCLE.BIN|d0|d1/Mi unidad|d1/meu drive|d1/Meine Ablage|d1/System Volume Information|d1|d2/Meu Drive|d2/Drives compartilhados|d2/$RECYCLE.BIN|d2/System Volume Information|d2	d1/Mi unidad
+drive	82	d0=446973636F206C6F63616C;d1=476F6F676C6520204472697665	perfil	d0/My Drive|d0/Meine Ablage|d0|d1/Drives compartilhados|d1/arquivo.txt*|d1|perfil|perfil/My Drive|perfil/Google Drive|perfil/Documentos	perfil/My Drive
+drive	83	d0=446973636F206C6F63616C	perfil	d0/Meu Drive|d0/meu drive|d0|perfil|perfil/Google Drive|perfil/google drive|perfil/Documentos	perfil/Google Drive
+drive	84	d0=474F4F474C45204452495645;d1=4D657520476F6F676C65204472697665	-	d0/Mi unidad|d0/meu drive|d0/shared drives|d0/$RECYCLE.BIN|d0/System Volume Information|d0/arquivo.txt*|d0/Meu Drive*|d0|d1/My Drive|d1/Mi unidad|d1/meu drive|d1/.shortcut-targets-by-id|d1/Computadores|d1/arquivo.txt*|d1	d0/Mi unidad
+drive	85		perfil	perfil|perfil/Meu Drive|perfil/Mon Drive	perfil/Meu Drive
+drive	86	d0=4D657520476F6F676C65204472697665;d1=446973636F206C6F63616C	-	d0/meu drive|d0/.shortcut-targets-by-id|d0/Outra|d0/Meu Drive*|d0|d1/Meu Drive|d1/shared drives|d1	d0/Outra
+drive	87	d0=476F6F676C6520204472697665;d1=4D657520476F6F676C65204472697665	perfil	d0/Meine Ablage|d0/shared drives|d0/Outra|d0|d1/Drives compartilhados|d1/shared drives|d1|perfil|perfil/Meu Drive|perfil/My Drive	perfil/Meu Drive
+drive	88	d0=446973636F206C6F63616C;d1=676F6F676C65206472697665;d2=446973636F206C6F63616C	-	d0/meu drive|d0/Drives compartilhados|d0/shared drives|d0|d1/Drives compartilhados|d1/shared drives|d1/Computadores|d1/$RECYCLE.BIN|d1|d2/My Drive|d2/shared drives|d2/Computadores|d2/Outra|d2	-
+drive	89	d0=474F4F474C45204452495645;d1=476F6F676C654472697665	-	d0/My Drive|d0/.shortcut-targets-by-id|d0/Computadores|d0/$RECYCLE.BIN|d0/Meu Drive*|d0|d1/Meu Drive|d1/shared drives|d1/Computadores|d1/System Volume Information|d1/Outra|d1	d0/My Drive
+drive	90	d0=476F6F676C6520204472697665;d1=474F4F474C45204452495645;d2=476F6F676C65204472697665	perfil	d0/Meu Drive|d0/My Drive|d0/shared drives|d0/Outra|d0|d1/Mi unidad|d1/Meine Ablage|d1/Computadores|d1/System Volume Information|d1/Outra|d1|d2/meu drive|d2/Meine Ablage|d2/.shortcut-targets-by-id|d2/Outra|d2/arquivo.txt*|d2|perfil|perfil/Mon Drive|perfil/Meu Drive*	d1/Mi unidad
+drive	91		-		-
+drive	92	d0=476F6F676C65204472697665	perfil	d0/.shortcut-targets-by-id|d0|perfil|perfil/Meu Drive	perfil/Meu Drive
+drive	93	d0=474F4F474C45204452495645	""	d0/My Drive|d0/Mi unidad|d0/shared drives|d0/arquivo.txt*|d0	d0/My Drive
+drive	94		perfil	perfil|perfil/My Drive|perfil/Google Drive	perfil/My Drive
+drive	95		perfil	perfil|perfil/My Drive|perfil/Google Drive|perfil/Mon Drive|perfil/Documentos	perfil/My Drive
+drive	96	d0=476F6F676C654472697665	-	d0/Meu Drive|d0/Mi unidad|d0/shared drives|d0/$RECYCLE.BIN|d0/Outra|d0	-
+drive	97		perfil	perfil|perfil/Mon Drive|perfil/Il mio Drive	perfil/Mon Drive
+drive	98	d0=676F6F676C65206472697665	perfil	d0/shared drives|d0|perfil|perfil/Google Drive|perfil/google drive|perfil/Il mio Drive|perfil/Documentos|perfil/Meu Drive*	perfil/Il mio Drive
+drive	99	d0=676F6F676C65206472697665;d1=476F6F676C65204472697665;d2=676F6F676C65206472697665	-	d0/meu drive|d0/Computadores|d0/Outra|d0/Meu Drive*|d0|d1/Meu Drive|d1/arquivo.txt*|d1|d2/Mi unidad|d2/meu drive|d2	d0/Outra
+drive	100	d0=4D657520476F6F676C65204472697665;d1=4D657520476F6F676C65204472697665;d2=446973636F206C6F63616C	perfil	d0/.shortcut-targets-by-id|d0/Drives compartilhados|d0/Computadores|d0/System Volume Information|d0|d1/Meu Drive|d1/Drives compartilhados|d1/arquivo.txt*|d1|perfil|perfil/Meu Drive|perfil/My Drive|perfil/Google Drive	d1/Meu Drive
+drive	101	d0=446973636F206C6F63616C	perfil	d0|perfil|perfil/My Drive|perfil/google drive	perfil/My Drive
+drive	102	d0=476F6F676C654472697665;d1=446973636F206C6F63616C;d2=474F4F474C45204452495645	perfil	d0/Meine Ablage|d0/shared drives|d0/Meu Drive*|d0|d1/Mi unidad|d1/Drives compartilhados|d1/$RECYCLE.BIN|d1/arquivo.txt*|d1|d2/Mi unidad|d2/meu drive|d2/Meine Ablage|d2/Meu Drive*|d2|perfil|perfil/My Drive|perfil/google drive|perfil/Meu Drive*	d2/Mi unidad
+drive	103	d0=476F6F676C654472697665;d1=-;d2=476F6F676C654472697665	-	d0/Meu Drive|d0/meu drive|d0/Meine Ablage|d0/Drives compartilhados|d0/$RECYCLE.BIN|d0/Outra|d0|d1/System Volume Information|d1/Meu Drive*|d1|d2/Mi unidad|d2/meu drive|d2/Drives compartilhados|d2/$RECYCLE.BIN|d2/Outra|d2	-
+drive	104	d0=;d1=446973636F206C6F63616C;d2=4D657520476F6F676C65204472697665	perfil	d1/My Drive|d1/Meine Ablage|d1/shared drives|d1/Computadores|d1/System Volume Information|d1/Meu Drive*|d1|d2/.shortcut-targets-by-id|d2/Drives compartilhados|d2|perfil|perfil/My Drive|perfil/Mon Drive	perfil/My Drive
+drive	105		perfil	perfil|perfil/My Drive|perfil/Mon Drive	perfil/My Drive
+drive	106		perfil	perfil|perfil/My Drive	perfil/My Drive
+drive	107	d0=676F6F676C65206472697665;d1=476F6F676C654472697665;d2=476F6F676C6520204472697665	-	d0/Mi unidad|d0/.shortcut-targets-by-id|d0/shared drives|d0/$RECYCLE.BIN|d0/arquivo.txt*|d0/Meu Drive*|d0|d1/Drives compartilhados|d1|d2/Meu Drive|d2/Meine Ablage|d2/.shortcut-targets-by-id|d2/Drives compartilhados|d2/shared drives|d2/Computadores|d2/arquivo.txt*|d2	d0/Mi unidad
+drive	108	d0=	perfil	d0/Meu Drive|d0/meu drive|d0|perfil|perfil/My Drive|perfil/Google Drive|perfil/Mon Drive|perfil/Il mio Drive	perfil/My Drive
+drive	109	d0=-;d1=-;d2=-	perfil	d0/Meu Drive|d0/My Drive|d0|d1/.shortcut-targets-by-id|d1/Meu Drive*|d1|d2/.shortcut-targets-by-id|d2/shared drives|d2/Computadores|d2|perfil|perfil/Google Drive|perfil/google drive|perfil/Documentos	perfil/Google Drive
+drive	110		perfil	perfil|perfil/My Drive|perfil/Il mio Drive|perfil/Documentos|perfil/Meu Drive*	perfil/My Drive
+drive	111	d0=476F6F676C6520204472697665	-	d0/Mi unidad|d0/shared drives|d0/Outra|d0/Meu Drive*|d0	-
+drive	112		perfil	perfil|perfil/Il mio Drive|perfil/Meu Drive*	perfil/Il mio Drive
+drive	113	d0=-;d1=676F6F676C65206472697665	perfil	d0/Meu Drive|d0/My Drive|d0/Computadores|d0/Outra|d0|d1/shared drives|d1/Outra|d1|perfil|perfil/Meu Drive|perfil/Google Drive|perfil/Il mio Drive|perfil/Documentos	d1/Outra
+drive	114	d0=476F6F676C6520204472697665;d1=676F6F676C65206472697665;d2=4D657520476F6F676C65204472697665	perfil	d0/meu drive|d0/.shortcut-targets-by-id|d0/shared drives|d0/$RECYCLE.BIN|d0|d1/Mi unidad|d1/Meine Ablage|d1/System Volume Information|d1/Meu Drive*|d1|d2/.shortcut-targets-by-id|d2|perfil|perfil/Meu Drive|perfil/Google Drive|perfil/Il mio Drive|perfil/Documentos	d1/Mi unidad
+drive	115	d0=476F6F676C65204472697665;d1=676F6F676C65206472697665	perfil	d1/Mi unidad|d1/Meine Ablage|d1/$RECYCLE.BIN|d1|perfil|perfil/My Drive|perfil/google drive|perfil/Mon Drive|perfil/Documentos	d1/Mi unidad
+drive	116	d0=476F6F676C65204472697665;d1=4D657520476F6F676C65204472697665	perfil	d1/Mi unidad|d1/meu drive|d1/.shortcut-targets-by-id|d1/Computadores|d1/$RECYCLE.BIN|d1|perfil|perfil/My Drive|perfil/Google Drive|perfil/google drive|perfil/Meu Drive*	d1/Mi unidad
+drive	117	d0=476F6F676C65204472697665;d1=476F6F676C654472697665	perfil	d0/My Drive|d0/Mi unidad|d0|d1/meu drive|d1/.shortcut-targets-by-id|d1/Computadores|d1|perfil|perfil/Meu Drive	d0/My Drive
+drive	118	d0=476F6F676C6520204472697665;d1=474F4F474C45204452495645	perfil	d0/Meu Drive|d0/Mi unidad|d0/meu drive|d0/.shortcut-targets-by-id|d0/shared drives|d0|d1/Meine Ablage|d1/.shortcut-targets-by-id|d1/arquivo.txt*|d1/Meu Drive*|d1|perfil|perfil/Google Drive	d1/Meine Ablage
+drive	119	d0=676F6F676C65206472697665	perfil	d0/Meu Drive|d0/Mi unidad|d0/Outra|d0|perfil|perfil/google drive	d0/Meu Drive
+drive	120		perfil	perfil|perfil/Meu Drive|perfil/Google Drive|perfil/google drive|perfil/Il mio Drive	perfil/Meu Drive
+drive	121	d0=676F6F676C65206472697665	perfil	d0/Mi unidad|d0/.shortcut-targets-by-id|d0/Computadores|d0|perfil|perfil/Meu Drive|perfil/Mon Drive|perfil/Il mio Drive	d0/Mi unidad
+drive	122		perfil	perfil|perfil/Meu Drive|perfil/My Drive|perfil/Mon Drive|perfil/Documentos	perfil/Meu Drive
+drive	123	d0=476F6F676C65204472697665	-	d0/Mi unidad|d0/meu drive|d0/Computadores|d0/$RECYCLE.BIN|d0/Meu Drive*|d0	d0/Mi unidad
+drive	124	d0=-	perfil	d0/My Drive|d0/Mi unidad|d0/meu drive|d0/.shortcut-targets-by-id|d0/Computadores|d0/$RECYCLE.BIN|d0/Outra|d0/arquivo.txt*|d0/Meu Drive*|d0|perfil|perfil/Google Drive|perfil/Mon Drive	perfil/Mon Drive
+drive	125	d0=446973636F206C6F63616C;d1=476F6F676C654472697665;d2=474F4F474C45204452495645	perfil	d0/meu drive|d0/Meine Ablage|d0/Computadores|d0|d1/My Drive|d1/Drives compartilhados|d1/Computadores|d1|d2/Mi unidad|d2/$RECYCLE.BIN|d2/System Volume Information|d2|perfil|perfil/Meu Drive|perfil/My Drive|perfil/Google Drive|perfil/Mon Drive	d2/Mi unidad
+drive	126	d0=476F6F676C6520204472697665	perfil	d0/My Drive|d0|perfil|perfil/Google Drive|perfil/google drive|perfil/Il mio Drive|perfil/Meu Drive*	perfil/Il mio Drive
+drive	127	d0=476F6F676C6520204472697665;d1=4D657520476F6F676C65204472697665	-	d0/meu drive|d0/.shortcut-targets-by-id|d0/Drives compartilhados|d0/Computadores|d0/System Volume Information|d0	-
+drive	128	d0=476F6F676C654472697665;d1=474F4F474C45204452495645	perfil	d0/shared drives|d0/Outra|d0|d1/.shortcut-targets-by-id|d1/arquivo.txt*|d1|perfil|perfil/Meu Drive|perfil/My Drive|perfil/google drive|perfil/Documentos	perfil/Meu Drive
+drive	129	d0=;d1=676F6F676C65206472697665;d2=	-	d0/Computadores|d0|d1/Meine Ablage|d1/shared drives|d1/$RECYCLE.BIN|d1|d2/Mi unidad|d2/meu drive|d2/Drives compartilhados|d2/Computadores|d2/System Volume Information|d2/arquivo.txt*|d2	d1/Meine Ablage
+drive	130	d0=446973636F206C6F63616C;d1=-	-	d0/Meu Drive|d0/My Drive|d0/meu drive|d0/.shortcut-targets-by-id|d0|d1/Drives compartilhados|d1/shared drives|d1/Computadores|d1/arquivo.txt*|d1/Meu Drive*|d1	-
+drive	131	d0=476F6F676C6520204472697665;d1=476F6F676C65204472697665;d2=476F6F676C65204472697665	perfil	d0/.shortcut-targets-by-id|d0/shared drives|d0/Meu Drive*|d0|d1/Meu Drive|d1/My Drive|d1/System Volume Information|d1/Outra|d1|perfil|perfil/My Drive|perfil/Mon Drive	d1/Meu Drive
+drive	132		perfil	perfil|perfil/Meu Drive|perfil/Google Drive|perfil/Mon Drive|perfil/Documentos	perfil/Meu Drive
+drive	133	d0=446973636F206C6F63616C	perfil	d0/Meu Drive|d0/My Drive|d0/Computadores|d0/Outra|d0|perfil|perfil/Meu Drive|perfil/google drive|perfil/Il mio Drive	perfil/Meu Drive
+drive	134		perfil	perfil	-
+drive	135	d0=676F6F676C65206472697665;d1=-;d2=676F6F676C65206472697665	perfil	d0/Drives compartilhados|d0/System Volume Information|d0/arquivo.txt*|d0/Meu Drive*|d0|d1/Drives compartilhados|d1/Computadores|d1|d2/Meu Drive|d2/$RECYCLE.BIN|d2/Outra|d2|perfil	d2/Meu Drive
+drive	136	d0=476F6F676C6520204472697665;d1=474F4F474C45204452495645;d2=676F6F676C65206472697665	-	d0/Meine Ablage|d0/shared drives|d0/arquivo.txt*|d0|d1/shared drives|d1/$RECYCLE.BIN|d1/System Volume Information|d1/Meu Drive*|d1|d2/Meu Drive|d2/My Drive|d2/shared drives|d2/System Volume Information|d2	d2/Meu Drive
+drive	137	d0=476F6F676C65204472697665	""	d0/Meine Ablage|d0/.shortcut-targets-by-id|d0/shared drives|d0/System Volume Information|d0/Meu Drive*|d0|perfil|perfil/Meu Drive|perfil/My Drive|perfil/Mon Drive	d0/Meine Ablage
+drive	138		perfil	perfil|perfil/Il mio Drive	perfil/Il mio Drive
+drive	139	d0=476F6F676C65204472697665	perfil	d0/My Drive|d0/Mi unidad|d0/Meine Ablage|d0/shared drives|d0/Computadores|d0/$RECYCLE.BIN|d0/arquivo.txt*|d0|perfil|perfil/Google Drive|perfil/Mon Drive	d0/My Drive
+drive	140	d0=476F6F676C6520204472697665;d1=-	perfil	d0/Drives compartilhados|d0/Computadores|d0/System Volume Information|d0|d1/Meu Drive|d1/Drives compartilhados|d1/arquivo.txt*|d1|perfil|perfil/My Drive|perfil/Il mio Drive	perfil/My Drive
+drive	141		perfil	perfil|perfil/My Drive|perfil/Documentos	perfil/My Drive
+drive	142	d0=476F6F676C6520204472697665	perfil	d0/.shortcut-targets-by-id|d0/Drives compartilhados|d0/Computadores|d0/System Volume Information|d0/Meu Drive*|d0|perfil|perfil/My Drive|perfil/google drive|perfil/Il mio Drive	perfil/My Drive
+drive	143		-		-
+drive	144	d0=4D657520476F6F676C65204472697665;d1=476F6F676C654472697665;d2=476F6F676C65204472697665	-	d0/Meu Drive|d0/My Drive|d0/Drives compartilhados|d0/Outra|d0|d1/meu drive|d1/$RECYCLE.BIN|d1|d2/My Drive|d2/Outra|d2/arquivo.txt*|d2	d0/Meu Drive
+drive	145	d0=4D657520476F6F676C65204472697665;d1=476F6F676C6520204472697665	-	d0/Meu Drive|d0/My Drive|d0/.shortcut-targets-by-id|d0/Computadores|d0/$RECYCLE.BIN|d0/Outra|d0/arquivo.txt*|d0|d1/Meu Drive|d1/Mi unidad|d1/System Volume Information|d1	d0/Meu Drive
+drive	146	d0=	perfil	d0/My Drive|d0/meu drive|d0/Meu Drive*|d0|perfil|perfil/google drive|perfil/Mon Drive|perfil/Il mio Drive|perfil/Documentos	perfil/Mon Drive
+drive	147		-		-
+drive	148	d0=4D657520476F6F676C65204472697665	perfil	perfil|perfil/Mon Drive	perfil/Mon Drive
+drive	149		perfil	perfil|perfil/Mon Drive|perfil/Meu Drive*	perfil/Mon Drive
+drive	150	d0=474F4F474C45204452495645	perfil	d0/meu drive|d0/Meine Ablage|d0/Drives compartilhados|d0/shared drives|d0/Outra|d0|perfil|perfil/Meu Drive*	d0/Meine Ablage
+drive	151		perfil	perfil|perfil/Meu Drive|perfil/Google Drive|perfil/Il mio Drive	perfil/Meu Drive
+drive	152	d0=476F6F676C6520204472697665	""	d0/shared drives|d0	-
+drive	153	d0=476F6F676C654472697665	perfil	d0/Meu Drive|d0/My Drive|d0/$RECYCLE.BIN|d0/System Volume Information|d0|perfil|perfil/Google Drive|perfil/Il mio Drive|perfil/Meu Drive*	perfil/Il mio Drive
+drive	154		-		-
+drive	155		perfil	perfil|perfil/Meu Drive|perfil/My Drive	perfil/Meu Drive
+drive	156		perfil	perfil|perfil/Meu Drive|perfil/google drive|perfil/Mon Drive|perfil/Documentos	perfil/Meu Drive
+drive	157		perfil	perfil|perfil/Google Drive|perfil/Mon Drive|perfil/Documentos|perfil/Meu Drive*	perfil/Mon Drive
+drive	158	d0=476F6F676C65204472697665	perfil	d0/My Drive|d0/shared drives|d0|perfil|perfil/Meu Drive|perfil/Il mio Drive	d0/My Drive
+drive	159	d0=4D657520476F6F676C65204472697665;d1=	perfil	d0/My Drive|d0/Meine Ablage|d0/Computadores|d0/$RECYCLE.BIN|d0/System Volume Information|d0/Meu Drive*|d0|d1/My Drive|d1/Mi unidad|d1/Outra|d1|perfil|perfil/Meu Drive|perfil/My Drive|perfil/google drive|perfil/Documentos	d0/My Drive
+drive	160	d0=476F6F676C6520204472697665	-		-
+drive	161	d0=446973636F206C6F63616C	-	d0/Mi unidad|d0/meu drive|d0/Drives compartilhados|d0/System Volume Information|d0	-
+drive	162	d0=4D657520476F6F676C65204472697665;d1=446973636F206C6F63616C;d2=476F6F676C65204472697665	perfil	d0/Mi unidad|d0|d1/Mi unidad|d1/$RECYCLE.BIN|d1|d2/Computadores|d2|perfil|perfil/Meu Drive|perfil/Il mio Drive|perfil/Documentos	d0/Mi unidad
+drive	163	d0=4D657520476F6F676C65204472697665;d1=676F6F676C65206472697665;d2=-	perfil	d0/Drives compartilhados|d0/System Volume Information|d0/arquivo.txt*|d0|d1/meu drive|d1/$RECYCLE.BIN|d1|d2/My Drive|d2/Mi unidad|d2/meu drive|d2/System Volume Information|d2/Meu Drive*|d2|perfil|perfil/Meu Drive|perfil/Il mio Drive	d1/meu drive
+drive	164	d0=476F6F676C65204472697665;d1=;d2=676F6F676C65206472697665	perfil	d0/meu drive|d0/shared drives|d0/$RECYCLE.BIN|d0/Outra|d0/Meu Drive*|d0|d1/Meu Drive|d1/Meine Ablage|d1/Drives compartilhados|d1/System Volume Information|d1/arquivo.txt*|d1|d2/Meu Drive|d2/Mi unidad|d2/Meine Ablage|d2|perfil|perfil/Google Drive|perfil/Meu Drive*	d0/Outra
+drive	165	d0=4D657520476F6F676C65204472697665	perfil	d0/Meu Drive|d0/Computadores|d0/System Volume Information|d0|perfil|perfil/Meu Drive|perfil/Google Drive	d0/Meu Drive
+drive	166	d0=4D657520476F6F676C65204472697665	perfil	perfil|perfil/Meu Drive|perfil/google drive	perfil/Meu Drive
+drive	167	d0=476F6F676C654472697665;d1=474F4F474C45204452495645	perfil	d0/Mi unidad|d0/.shortcut-targets-by-id|d0/Drives compartilhados|d0|d1/My Drive|d1/Drives compartilhados|d1/shared drives|d1|perfil|perfil/Meu Drive|perfil/Google Drive|perfil/Documentos	d1/My Drive
+drive	168	d0=446973636F206C6F63616C;d1=476F6F676C6520204472697665	-	d0/My Drive|d0/meu drive|d0/System Volume Information|d0/Meu Drive*|d0|d1/meu drive|d1/arquivo.txt*|d1	-
+drive	169	d0=446973636F206C6F63616C;d1=676F6F676C65206472697665;d2=476F6F676C65204472697665	perfil	d0/Meine Ablage|d0/Drives compartilhados|d0/System Volume Information|d0|d1/.shortcut-targets-by-id|d1/shared drives|d1/Computadores|d1/arquivo.txt*|d1|d2/.shortcut-targets-by-id|d2|perfil|perfil/Documentos	-
+drive	170	d0=676F6F676C65206472697665	perfil	perfil|perfil/Meu Drive*	-
+drive	171	d0=474F4F474C45204452495645	perfil	perfil|perfil/Google Drive|perfil/Mon Drive|perfil/Meu Drive*	perfil/Mon Drive
+drive	172	d0=474F4F474C45204452495645;d1=474F4F474C45204452495645;d2=4D657520476F6F676C65204472697665	perfil	d0|d1/meu drive|d1/Drives compartilhados|d1/Computadores|d1|d2/Meu Drive|d2/My Drive|d2/.shortcut-targets-by-id|d2/Computadores|d2/arquivo.txt*|d2|perfil|perfil/My Drive|perfil/Mon Drive|perfil/Documentos|perfil/Meu Drive*	d1/meu drive
+drive	173	d0=4D657520476F6F676C65204472697665	perfil	d0/Mi unidad|d0/meu drive|d0/.shortcut-targets-by-id|d0/$RECYCLE.BIN|d0/Meu Drive*|d0|perfil|perfil/google drive	d0/Mi unidad
+drive	174		-		-
+drive	175		perfil	perfil	-
+drive	176	d0=476F6F676C65204472697665	-	d0/Meu Drive|d0/Meine Ablage|d0/System Volume Information|d0	d0/Meu Drive
+drive	177	d0=476F6F676C654472697665	""	d0/Meu Drive|d0/Outra|d0|perfil|perfil/Meu Drive|perfil/My Drive|perfil/Google Drive|perfil/Mon Drive|perfil/Il mio Drive	-
+drive	178		-		-
+drive	179	d0=476F6F676C65204472697665	perfil	d0/.shortcut-targets-by-id|d0/Outra|d0|perfil|perfil/My Drive	d0/Outra
+drive	180		-		-
+drive	181	d0=476F6F676C6520204472697665;d1=676F6F676C65206472697665;d2=676F6F676C65206472697665	perfil	d0/Mi unidad|d0/meu drive|d0/Meine Ablage|d0/shared drives|d0/arquivo.txt*|d0/Meu Drive*|d0|d1/.shortcut-targets-by-id|d1/Computadores|d1/$RECYCLE.BIN|d1/Outra|d1|d2/.shortcut-targets-by-id|d2/arquivo.txt*|d2|perfil|perfil/google drive|perfil/Mon Drive	d1/Outra
+drive	182	d0=676F6F676C65206472697665;d1=476F6F676C65204472697665;d2=476F6F676C65204472697665	""	d0/Meu Drive|d0/My Drive|d0/Meine Ablage|d0/Outra|d0|d1/Meu Drive|d1/My Drive|d1/Computadores|d1|d2/My Drive|d2/Meine Ablage|d2/Drives compartilhados|d2/Outra|d2/arquivo.txt*|d2	d0/Meu Drive
+drive	183	d0=474F4F474C45204452495645	perfil	d0/Meu Drive|d0/Mi unidad|d0/meu drive|d0/Outra|d0|perfil|perfil/Meu Drive|perfil/My Drive|perfil/google drive|perfil/Mon Drive|perfil/Il mio Drive	d0/Meu Drive
+drive	184	d0=4D657520476F6F676C65204472697665;d1=-	-	d0/Meine Ablage|d0/shared drives|d0/System Volume Information|d0|d1/meu drive|d1/.shortcut-targets-by-id|d1/Drives compartilhados|d1/$RECYCLE.BIN|d1	d0/Meine Ablage
+drive	185	d0=476F6F676C65204472697665;d1=-	perfil	d0/Mi unidad|d0/Drives compartilhados|d0/Computadores|d0|d1/My Drive|d1/Mi unidad|d1|perfil|perfil/My Drive|perfil/Google Drive|perfil/Il mio Drive|perfil/Meu Drive*	d0/Mi unidad
+drive	186		perfil	perfil|perfil/My Drive|perfil/Mon Drive	perfil/My Drive
+drive	187	d0=;d1=446973636F206C6F63616C;d2=476F6F676C6520204472697665	perfil	d0/Meu Drive|d0/My Drive|d0/$RECYCLE.BIN|d0/System Volume Information|d0|d1/My Drive|d1/Computadores|d1/$RECYCLE.BIN|d1/System Volume Information|d1/Outra|d1|d2/Meu Drive|d2/$RECYCLE.BIN|d2/Outra|d2|perfil|perfil/My Drive|perfil/Google Drive|perfil/google drive|perfil/Mon Drive|perfil/Il mio Drive|perfil/Meu Drive*	perfil/My Drive
+drive	188	d0=476F6F676C654472697665;d1=476F6F676C654472697665;d2=476F6F676C654472697665	perfil	d0/Meine Ablage|d0/System Volume Information|d0|d1/Computadores|d1/$RECYCLE.BIN|d1/Outra|d1/Meu Drive*|d1|d2/Drives compartilhados|d2/Outra|d2|perfil|perfil/My Drive|perfil/Mon Drive|perfil/Meu Drive*	perfil/My Drive
+drive	189	d0=446973636F206C6F63616C	-	d0/Meine Ablage|d0/Computadores|d0/Meu Drive*|d0	-
+drive	190		perfil	perfil|perfil/My Drive|perfil/Il mio Drive|perfil/Documentos|perfil/Meu Drive*	perfil/My Drive
+drive	191	d0=476F6F676C654472697665;d1=474F4F474C45204452495645	perfil	d0/Meu Drive|d0/Mi unidad|d0/Drives compartilhados|d0/shared drives|d0/Computadores|d0/Outra|d0|d1/Meu Drive|d1/My Drive|d1/Drives compartilhados|d1/Computadores|d1/System Volume Information|d1|perfil|perfil/Meu Drive|perfil/google drive|perfil/Il mio Drive|perfil/Documentos	d1/Meu Drive
+drive	192		perfil	perfil|perfil/Meu Drive|perfil/My Drive|perfil/Google Drive|perfil/Il mio Drive|perfil/Documentos	perfil/Meu Drive
+drive	193	d0=476F6F676C6520204472697665;d1=476F6F676C65204472697665;d2=446973636F206C6F63616C	perfil	d0/My Drive|d0/System Volume Information|d0/arquivo.txt*|d0|d1/Meu Drive|d1/shared drives|d1/Computadores|d1|d2/My Drive|d2/Mi unidad|d2/.shortcut-targets-by-id|d2|perfil|perfil/google drive|perfil/Mon Drive|perfil/Documentos	d1/Meu Drive
+drive	194	d0=446973636F206C6F63616C;d1=476F6F676C654472697665;d2=476F6F676C6520204472697665	perfil	d0/Mi unidad|d0/Meine Ablage|d0/Drives compartilhados|d0/Computadores|d0/$RECYCLE.BIN|d0/System Volume Information|d0|d1/My Drive|d1/Meine Ablage|d1/Drives compartilhados|d1/Outra|d1/Meu Drive*|d1|d2/meu drive|d2/System Volume Information|d2/Outra|d2|perfil|perfil/Meu Drive|perfil/My Drive|perfil/google drive|perfil/Mon Drive|perfil/Il mio Drive	perfil/Meu Drive
+drive	195	d0=;d1=476F6F676C6520204472697665	perfil	d0/meu drive|d0/Drives compartilhados|d0/shared drives|d0/Computadores|d0/$RECYCLE.BIN|d0/System Volume Information|d0|d1/Computadores|d1/arquivo.txt*|d1|perfil|perfil/Meu Drive	perfil/Meu Drive
+drive	196	d0=;d1=	""	d0/Mi unidad|d0/meu drive|d0/.shortcut-targets-by-id|d0/Drives compartilhados|d0/Computadores|d0/$RECYCLE.BIN|d0/System Volume Information|d0|d1/Drives compartilhados|d1/$RECYCLE.BIN|d1/System Volume Information|d1|perfil|perfil/Google Drive|perfil/Il mio Drive	-
+drive	197	d0=676F6F676C65206472697665;d1=;d2=-	perfil	d0/Meu Drive|d0/$RECYCLE.BIN|d0/System Volume Information|d0/Outra|d0|d1/My Drive|d1/meu drive|d1/shared drives|d1/Outra|d1|d2/meu drive|d2/Drives compartilhados|d2/System Volume Information|d2/Outra|d2|perfil|perfil/My Drive|perfil/google drive|perfil/Il mio Drive	d0/Meu Drive
+drive	198		""		-
+drive	199	d0=-;d1=-	perfil	d0/meu drive|d0/Computadores|d0|d1/My Drive|d1/System Volume Information|d1|perfil|perfil/Google Drive|perfil/google drive|perfil/Mon Drive|perfil/Meu Drive*	perfil/Mon Drive
+drive	200	d0=446973636F206C6F63616C;d1=	perfil	d0/Meu Drive|d0/My Drive|d0/$RECYCLE.BIN|d0|d1/Mi unidad|d1/meu drive|d1/.shortcut-targets-by-id|d1/Computadores|d1|perfil|perfil/My Drive	perfil/My Drive
+drive	201	d0=-;d1=	""	d0/Meu Drive|d0/Mi unidad|d0/Meine Ablage|d0/Computadores|d0/System Volume Information|d0|d1/.shortcut-targets-by-id|d1/shared drives|d1|perfil|perfil/My Drive|perfil/Il mio Drive|perfil/Meu Drive*	-
+drive	202	d0=474F4F474C45204452495645	-	d0/Mi unidad|d0/Drives compartilhados|d0/arquivo.txt*|d0/Meu Drive*|d0	d0/Mi unidad
+drive	203		perfil	perfil|perfil/Mon Drive|perfil/Meu Drive*	perfil/Mon Drive
+drive	204	d0=474F4F474C45204452495645;d1=;d2=446973636F206C6F63616C	perfil	d0/meu drive|d0/Drives compartilhados|d0/System Volume Information|d0/Outra|d0/arquivo.txt*|d0|d1/Meu Drive|d1/My Drive|d1/Outra|d1|d2/Meu Drive|d2/shared drives|d2/$RECYCLE.BIN|d2/arquivo.txt*|d2|perfil|perfil/Meu Drive|perfil/google drive|perfil/Mon Drive	d0/Outra
+drive	205	d0=476F6F676C6520204472697665;d1=4D657520476F6F676C65204472697665	-	d0/Meine Ablage|d0/.shortcut-targets-by-id|d0/shared drives|d0/arquivo.txt*|d0	-
+drive	206	d0=676F6F676C65206472697665;d1=476F6F676C65204472697665	perfil	d0/meu drive|d0|d1/meu drive|d1/Meine Ablage|d1/shared drives|d1|perfil|perfil/My Drive	d0/meu drive
+drive	207	d0=474F4F474C45204452495645;d1=474F4F474C45204452495645;d2=476F6F676C65204472697665	perfil	d0/arquivo.txt*|d0|d1/Computadores|d1/$RECYCLE.BIN|d1|d2/Mi unidad|d2/.shortcut-targets-by-id|d2|perfil|perfil/google drive	d2/Mi unidad
+drive	208	d0=-	perfil	d0/Meu Drive|d0/Meine Ablage|d0/$RECYCLE.BIN|d0/System Volume Information|d0|perfil|perfil/Google Drive|perfil/Il mio Drive|perfil/Documentos|perfil/Meu Drive*	perfil/Il mio Drive
+drive	209	d0=676F6F676C65206472697665	-	d0/meu drive|d0	d0/meu drive
+drive	210		perfil	perfil|perfil/Google Drive|perfil/Mon Drive|perfil/Il mio Drive	perfil/Mon Drive
+drive	211	d0=476F6F676C654472697665;d1=476F6F676C654472697665	perfil	d0/My Drive|d0|perfil|perfil/Meu Drive|perfil/My Drive|perfil/Mon Drive	perfil/Meu Drive
+drive	212	d0=476F6F676C654472697665;d1=446973636F206C6F63616C	perfil	d0/meu drive|d0/$RECYCLE.BIN|d0/System Volume Information|d0|d1/meu drive|d1/$RECYCLE.BIN|d1|perfil|perfil/Meu Drive|perfil/My Drive|perfil/google drive	perfil/Meu Drive
+drive	213		perfil	perfil|perfil/Il mio Drive|perfil/Meu Drive*	perfil/Il mio Drive
+drive	214	d0=476F6F676C65204472697665	-	d0/Mi unidad|d0/meu drive|d0/Meine Ablage|d0/Drives compartilhados|d0/System Volume Information|d0/Outra|d0	d0/Mi unidad
+drive	215		perfil	perfil|perfil/My Drive	perfil/My Drive
+drive	216		perfil	perfil|perfil/google drive|perfil/Il mio Drive	perfil/Il mio Drive
+drive	217	d0=446973636F206C6F63616C;d1=-	perfil	d0/System Volume Information|d0|d1/Mi unidad|d1/meu drive|d1/Meine Ablage|d1/.shortcut-targets-by-id|d1/Drives compartilhados|d1/Computadores|d1/Meu Drive*|d1|perfil|perfil/My Drive|perfil/Google Drive|perfil/Il mio Drive	perfil/My Drive
+drive	218	d0=474F4F474C45204452495645;d1=-	perfil	d0/Mi unidad|d0/meu drive|d0/Drives compartilhados|d0|d1/.shortcut-targets-by-id|d1/shared drives|d1/Computadores|d1/Meu Drive*|d1|perfil|perfil/My Drive|perfil/Google Drive|perfil/Il mio Drive	d0/Mi unidad
+drive	219	d0=476F6F676C6520204472697665;d1=476F6F676C6520204472697665	perfil	d0/Drives compartilhados|d0/System Volume Information|d0|d1/My Drive|d1/Outra|d1|perfil|perfil/My Drive|perfil/google drive	perfil/My Drive
+drive	220	d0=476F6F676C65204472697665;d1=476F6F676C65204472697665	perfil	d0/meu drive|d0/Meine Ablage|d0/$RECYCLE.BIN|d0/Meu Drive*|d0|d1/$RECYCLE.BIN|d1/System Volume Information|d1|perfil|perfil/Meu Drive|perfil/My Drive|perfil/Mon Drive|perfil/Documentos	d0/Meine Ablage
+drive	221	d0=474F4F474C45204452495645	-	d0/Mi unidad|d0/meu drive|d0/arquivo.txt*|d0/Meu Drive*|d0	d0/Mi unidad
+drive	222	d0=-	perfil	d0/meu drive|d0/Computadores|d0/$RECYCLE.BIN|d0/System Volume Information|d0|perfil|perfil/Meu Drive|perfil/Il mio Drive	perfil/Meu Drive
+drive	223		""	perfil|perfil/Il mio Drive|perfil/Meu Drive*	-
+drive	224	d0=474F4F474C45204452495645;d1=476F6F676C654472697665	perfil	d0/$RECYCLE.BIN|d0/Outra|d0|d1|perfil|perfil/Meu Drive|perfil/My Drive|perfil/google drive|perfil/Mon Drive|perfil/Il mio Drive	d0/Outra
+drive	225	d0=474F4F474C45204452495645;d1=676F6F676C65206472697665	perfil	d0/Meine Ablage|d0/$RECYCLE.BIN|d0/arquivo.txt*|d0|d1/Meu Drive|d1/$RECYCLE.BIN|d1/System Volume Information|d1|perfil|perfil/Mon Drive|perfil/Meu Drive*	d0/Meine Ablage
+drive	226	d0=474F4F474C45204452495645;d1=476F6F676C6520204472697665	perfil	d0/My Drive|d0/meu drive|d0/.shortcut-targets-by-id|d0/shared drives|d0/Outra|d0/arquivo.txt*|d0/Meu Drive*|d0|d1/My Drive|d1/meu drive|d1/shared drives|d1/Computadores|d1/Meu Drive*|d1|perfil|perfil/Google Drive|perfil/google drive|perfil/Mon Drive|perfil/Documentos|perfil/Meu Drive*	d0/My Drive
+drive	227		perfil	perfil|perfil/Meu Drive|perfil/google drive|perfil/Documentos	perfil/Meu Drive
+drive	228	d0=676F6F676C65206472697665;d1=	perfil	d1/Outra|d1|perfil|perfil/Meu Drive|perfil/My Drive	perfil/Meu Drive
+drive	229		-		-
+drive	230	d0=;d1=4D657520476F6F676C65204472697665	-	d0/Meu Drive|d0/My Drive|d0/Meine Ablage|d0/Drives compartilhados|d0/shared drives|d0/Computadores|d0/arquivo.txt*|d0|d1/Mi unidad|d1/meu drive|d1/Drives compartilhados|d1/shared drives|d1/Outra|d1	d1/Mi unidad
+drive	231		perfil	perfil|perfil/My Drive|perfil/Google Drive|perfil/google drive|perfil/Mon Drive|perfil/Il mio Drive	perfil/My Drive
+drive	232	d0=-;d1=446973636F206C6F63616C;d2=-	perfil	d0/meu drive|d0/Meine Ablage|d0/.shortcut-targets-by-id|d0/$RECYCLE.BIN|d0/System Volume Information|d0/Outra|d0|d1/arquivo.txt*|d1|d2/Meu Drive|d2/Mi unidad|d2/meu drive|d2/Meine Ablage|d2/Drives compartilhados|d2/shared drives|d2/System Volume Information|d2|perfil|perfil/Meu Drive|perfil/My Drive|perfil/Google Drive	perfil/Meu Drive
+drive	233	d0=476F6F676C65204472697665;d1=476F6F676C654472697665	perfil	d0/Mi unidad|d0/meu drive|d0/.shortcut-targets-by-id|d0/$RECYCLE.BIN|d0/arquivo.txt*|d0/Meu Drive*|d0|d1/Drives compartilhados|d1/shared drives|d1/$RECYCLE.BIN|d1|perfil|perfil/My Drive|perfil/google drive|perfil/Documentos	d0/Mi unidad
+drive	234		perfil	perfil|perfil/Il mio Drive|perfil/Documentos	perfil/Il mio Drive
+drive	235	d0=;d1=-;d2=676F6F676C65206472697665	""	d0/.shortcut-targets-by-id|d0|d1/Meu Drive|d1/Mi unidad|d1/shared drives|d1/Computadores|d1/Outra|d1|d2/My Drive|d2/Outra|d2|perfil|perfil/Google Drive|perfil/google drive	d2/My Drive
+drive	236		perfil	perfil|perfil/My Drive	perfil/My Drive
+drive	237	d0=;d1=476F6F676C6520204472697665;d2=676F6F676C65206472697665	-	d0/Mi unidad|d0/$RECYCLE.BIN|d0|d1/$RECYCLE.BIN|d1/System Volume Information|d1/Outra|d1|d2/Meu Drive|d2/Outra|d2	d2/Meu Drive
+drive	238	d0=476F6F676C654472697665;d1=476F6F676C6520204472697665;d2=476F6F676C6520204472697665	-	d0/Meu Drive|d0/meu drive|d0/Meine Ablage|d0/shared drives|d0/$RECYCLE.BIN|d0|d1/Mi unidad|d1/Drives compartilhados|d1/$RECYCLE.BIN|d1/System Volume Information|d1/arquivo.txt*|d1|d2/My Drive|d2/meu drive|d2/.shortcut-targets-by-id|d2/Drives compartilhados|d2/Meu Drive*|d2	-
+drive	239	d0=476F6F676C65204472697665	-	d0/My Drive|d0/System Volume Information|d0/arquivo.txt*|d0	d0/My Drive
+drive	240	d0=446973636F206C6F63616C;d1=476F6F676C654472697665	perfil	d0/Meu Drive|d0/.shortcut-targets-by-id|d0/shared drives|d0/System Volume Information|d0|d1/$RECYCLE.BIN|d1|perfil|perfil/My Drive|perfil/Google Drive|perfil/google drive	perfil/My Drive
+drive	241	d0=476F6F676C6520204472697665	""	d0/Meu Drive|d0/meu drive|d0/Drives compartilhados|d0/shared drives|d0/$RECYCLE.BIN|d0|perfil|perfil/Google Drive|perfil/Mon Drive	-
+drive	242		perfil	perfil|perfil/google drive|perfil/Mon Drive|perfil/Il mio Drive|perfil/Meu Drive*	perfil/Mon Drive
+drive	243		-		-
+drive	244		-		-
+drive	245	d0=476F6F676C6520204472697665	-	d0/shared drives|d0/System Volume Information|d0/Outra|d0/arquivo.txt*|d0/Meu Drive*|d0	-
+drive	246		""	perfil|perfil/Google Drive|perfil/Mon Drive	-
+drive	247		perfil	perfil|perfil/My Drive|perfil/Mon Drive|perfil/Il mio Drive	perfil/My Drive
+drive	248		-		-
+drive	249		perfil	perfil|perfil/google drive|perfil/Il mio Drive|perfil/Meu Drive*	perfil/Il mio Drive
+drive	250	d0=476F6F676C654472697665;d1=446973636F206C6F63616C;d2=	perfil	d0/My Drive|d0/Computadores|d0|d1/My Drive|d1/System Volume Information|d1/Meu Drive*|d1|d2/shared drives|d2|perfil|perfil/Meu Drive|perfil/Mon Drive|perfil/Il mio Drive	perfil/Meu Drive
+drive	251	d0=676F6F676C65206472697665	-	d0/Meu Drive|d0/meu drive|d0/Meine Ablage|d0/.shortcut-targets-by-id|d0/System Volume Information|d0	d0/Meu Drive
+drive	252	d0=;d1=-;d2=676F6F676C65206472697665	-	d0/Meu Drive|d0/Mi unidad|d0/$RECYCLE.BIN|d0/System Volume Information|d0/Outra|d0/arquivo.txt*|d0|d1/shared drives|d1/System Volume Information|d1/Outra|d1/arquivo.txt*|d1/Meu Drive*|d1|d2/Meu Drive|d2/Drives compartilhados|d2/shared drives|d2	d2/Meu Drive
+drive	253	d0=-	perfil	d0/meu drive|d0|perfil|perfil/Meu Drive|perfil/Google Drive|perfil/google drive	perfil/Meu Drive
+drive	254	d0=476F6F676C654472697665;d1=474F4F474C45204452495645;d2=-	perfil	d0/$RECYCLE.BIN|d0/Meu Drive*|d0|d1/shared drives|d1/arquivo.txt*|d1|perfil|perfil/Google Drive|perfil/Mon Drive|perfil/Documentos	perfil/Mon Drive
+drive	255		perfil	perfil|perfil/Google Drive	perfil/Google Drive
+drive	256	d0=-;d1=676F6F676C65206472697665;d2=476F6F676C65204472697665	""	d0/shared drives|d0/Meu Drive*|d0|d1/.shortcut-targets-by-id|d1/Drives compartilhados|d1|perfil|perfil/My Drive|perfil/Mon Drive	-
+drive	257	d0=476F6F676C6520204472697665	-	d0/meu drive|d0/Drives compartilhados|d0/shared drives|d0/Computadores|d0/Meu Drive*|d0	-
+drive	258	d0=4D657520476F6F676C65204472697665	perfil	d0/shared drives|d0/Computadores|d0|perfil|perfil/My Drive|perfil/google drive|perfil/Mon Drive|perfil/Documentos|perfil/Meu Drive*	perfil/My Drive
+drive	259		-		-
+drive	260	d0=476F6F676C654472697665;d1=446973636F206C6F63616C;d2=476F6F676C6520204472697665	""	d0/Mi unidad|d0/Meine Ablage|d0|d1/meu drive|d1/Computadores|d1|d2/My Drive|d2/meu drive|d2/Outra|d2/Meu Drive*|d2|perfil|perfil/Mon Drive|perfil/Il mio Drive	-
+drive	261		perfil	perfil|perfil/Meu Drive|perfil/My Drive|perfil/google drive|perfil/Il mio Drive	perfil/Meu Drive
+drive	262		perfil	perfil|perfil/Google Drive|perfil/google drive|perfil/Meu Drive*	perfil/Google Drive
+drive	263	d0=476F6F676C654472697665	perfil	d0/My Drive|d0/$RECYCLE.BIN|d0/Outra|d0/Meu Drive*|d0|perfil|perfil/Il mio Drive|perfil/Documentos	perfil/Il mio Drive
+drive	264	d0=676F6F676C65206472697665	perfil	d0/Meine Ablage|d0/.shortcut-targets-by-id|d0/Drives compartilhados|d0/Outra|d0|perfil|perfil/Google Drive	d0/Meine Ablage
+drive	265	d0=;d1=446973636F206C6F63616C	perfil	d0/Meu Drive|d0/System Volume Information|d0/Outra|d0|d1/Meine Ablage|d1/.shortcut-targets-by-id|d1/shared drives|d1|perfil|perfil/google drive|perfil/Mon Drive	perfil/Mon Drive
+drive	266		perfil	perfil|perfil/Mon Drive|perfil/Il mio Drive	perfil/Mon Drive
+drive	267	d0=446973636F206C6F63616C;d1=474F4F474C45204452495645;d2=446973636F206C6F63616C	perfil	d0/arquivo.txt*|d0|d1/Meu Drive|d1/.shortcut-targets-by-id|d1/$RECYCLE.BIN|d1/Outra|d1/arquivo.txt*|d1|d2/meu drive|d2/Drives compartilhados|d2/$RECYCLE.BIN|d2|perfil|perfil/Meu Drive	d1/Meu Drive
+drive	268		perfil	perfil|perfil/Meu Drive|perfil/My Drive|perfil/Google Drive|perfil/Mon Drive	perfil/Meu Drive
+drive	269	d0=476F6F676C6520204472697665;d1=676F6F676C65206472697665	-	d0/My Drive|d0/.shortcut-targets-by-id|d0/shared drives|d0/arquivo.txt*|d0|d1/Meu Drive|d1/Mi unidad|d1/Meine Ablage|d1/System Volume Information|d1	d1/Meu Drive
+drive	270	d0=476F6F676C65204472697665;d1=4D657520476F6F676C65204472697665;d2=-	""	d0/shared drives|d0/Computadores|d0/Meu Drive*|d0|d1/Meu Drive|d1/meu drive|d1/Meine Ablage|d1/shared drives|d1/$RECYCLE.BIN|d1/arquivo.txt*|d1|d2/Meu Drive|d2/My Drive|d2/meu drive|d2/.shortcut-targets-by-id|d2/Drives compartilhados|d2/arquivo.txt*|d2	d1/Meu Drive
+drive	271	d0=-;d1=476F6F676C6520204472697665	-	d1/meu drive|d1	-
+drive	272		perfil	perfil|perfil/Meu Drive|perfil/My Drive|perfil/Mon Drive|perfil/Documentos	perfil/Meu Drive
+drive	273		-		-
+drive	274	d0=476F6F676C6520204472697665;d1=476F6F676C65204472697665;d2=476F6F676C65204472697665	perfil	d0/meu drive|d0/Meine Ablage|d0/Drives compartilhados|d0/System Volume Information|d0|d1/My Drive|d1/Meine Ablage|d1/.shortcut-targets-by-id|d1/shared drives|d1/$RECYCLE.BIN|d1|d2|perfil|perfil/Meu Drive|perfil/My Drive|perfil/Documentos	d1/My Drive
+drive	275	d0=476F6F676C6520204472697665;d1=-	perfil	d0/shared drives|d0/arquivo.txt*|d0|d1/Meu Drive|d1/.shortcut-targets-by-id|d1/shared drives|d1/Outra|d1|perfil|perfil/google drive|perfil/Il mio Drive|perfil/Meu Drive*	perfil/Il mio Drive
+drive	276		perfil	perfil|perfil/Meu Drive|perfil/My Drive|perfil/Google Drive|perfil/Mon Drive	perfil/Meu Drive
+drive	277	d0=474F4F474C45204452495645;d1=676F6F676C65206472697665	""	d0/Meu Drive|d0/Mi unidad|d0/meu drive|d0/Computadores|d0/Outra|d0/arquivo.txt*|d0|d1/Drives compartilhados|d1/shared drives|d1/Computadores|d1/$RECYCLE.BIN|d1/System Volume Information|d1/Outra|d1|perfil|perfil/Mon Drive	d0/Meu Drive
+drive	278	d0=676F6F676C65206472697665	""	d0/Meine Ablage|d0|perfil|perfil/Google Drive|perfil/Mon Drive|perfil/Documentos	d0/Meine Ablage
+drive	279		perfil	perfil|perfil/Meu Drive|perfil/Google Drive|perfil/google drive|perfil/Documentos	perfil/Meu Drive
+drive	280	d0=476F6F676C654472697665;d1=-	perfil	d0/My Drive|d0/Meine Ablage|d0/Outra|d0|d1/My Drive|d1/Meine Ablage|d1/Drives compartilhados|d1|perfil|perfil/Google Drive|perfil/Documentos|perfil/Meu Drive*	perfil/Google Drive
+drive	281	d0=476F6F676C65204472697665	perfil	perfil|perfil/Google Drive|perfil/google drive|perfil/Il mio Drive	perfil/Il mio Drive
+drive	282	d0=446973636F206C6F63616C;d1=476F6F676C65204472697665	""	d0/System Volume Information|d0/arquivo.txt*|d0/Meu Drive*|d0|d1/Meu Drive*|d1|perfil|perfil/google drive|perfil/Il mio Drive|perfil/Documentos	-
+drive	283	d0=476F6F676C6520204472697665;d1=474F4F474C45204452495645;d2=676F6F676C65206472697665	perfil	d0/Meu Drive|d0/.shortcut-targets-by-id|d0/shared drives|d0/Computadores|d0/Outra|d0|d2/Drives compartilhados|d2|perfil|perfil/Meu Drive|perfil/My Drive|perfil/Google Drive|perfil/Il mio Drive|perfil/Documentos	perfil/Meu Drive
+drive	284	d0=474F4F474C45204452495645	-	d0/Computadores|d0/Outra|d0/arquivo.txt*|d0	d0/Outra
+drive	285	d0=476F6F676C6520204472697665	-	d0/Meu Drive|d0/My Drive|d0/Meine Ablage|d0/Drives compartilhados|d0/Computadores|d0	-
+drive	286	d0=;d1=474F4F474C45204452495645;d2=476F6F676C654472697665	""	d0/Meu Drive|d0/shared drives|d0/System Volume Information|d0|d1/Meu Drive|d1/Meine Ablage|d1/shared drives|d1/Outra|d1/arquivo.txt*|d1|d2/Meu Drive|d2/Meine Ablage|d2|perfil|perfil/Meu Drive	d1/Meu Drive
+drive	287	d0=474F4F474C45204452495645	perfil	d0/Meine Ablage|d0/shared drives|d0|perfil|perfil/My Drive|perfil/Google Drive|perfil/google drive	d0/Meine Ablage
+drive	288	d0=476F6F676C654472697665;d1=476F6F676C6520204472697665	perfil	d0/Meu Drive|d0/Mi unidad|d0/Outra|d0|d1/Meu Drive|d1/My Drive|d1/Mi unidad|d1/Drives compartilhados|d1/Computadores|d1|perfil|perfil/Mon Drive|perfil/Meu Drive*	perfil/Mon Drive
+drive	289	d0=476F6F676C65204472697665;d1=446973636F206C6F63616C;d2=-	perfil	d0/My Drive|d0/meu drive|d0/.shortcut-targets-by-id|d0/shared drives|d0/Computadores|d0|d1/Mi unidad|d1/.shortcut-targets-by-id|d1/shared drives|d1/System Volume Information|d1|d2/Meu Drive|d2/Mi unidad|d2/.shortcut-targets-by-id|d2/shared drives|d2/System Volume Information|d2/arquivo.txt*|d2|perfil|perfil/My Drive|perfil/google drive|perfil/Documentos|perfil/Meu Drive*	d0/My Drive
+drive	290	d0=-;d1=4D657520476F6F676C65204472697665;d2=4D657520476F6F676C65204472697665	-	d0/Meine Ablage|d0/Computadores|d0/System Volume Information|d0|d1/My Drive|d1/Meine Ablage|d1/System Volume Information|d1	d1/My Drive
+drive	291	d0=676F6F676C65206472697665	perfil	d0/My Drive|d0/Meine Ablage|d0/.shortcut-targets-by-id|d0/Drives compartilhados|d0/arquivo.txt*|d0/Meu Drive*|d0|perfil|perfil/google drive|perfil/Mon Drive	d0/My Drive
+drive	292	d0=4D657520476F6F676C65204472697665	perfil	perfil|perfil/My Drive|perfil/Google Drive|perfil/google drive|perfil/Il mio Drive	perfil/My Drive
+drive	293	d0=446973636F206C6F63616C;d1=476F6F676C65204472697665;d2=	perfil	d0/Meu Drive|d0/shared drives|d0/Outra|d0|d1/Meu Drive|d1/Drives compartilhados|d1|d2/Meu Drive|d2/Drives compartilhados|d2/shared drives|d2/System Volume Information|d2|perfil|perfil/Meu Drive|perfil/Google Drive|perfil/google drive	d1/Meu Drive
+drive	294	d0=476F6F676C654472697665	perfil	d0/Meu Drive|d0/My Drive|d0/Meine Ablage|d0/Outra|d0|perfil|perfil/Meu Drive|perfil/Documentos	perfil/Meu Drive
+drive	295		""	perfil|perfil/My Drive|perfil/Documentos|perfil/Meu Drive*	-
+drive	296		perfil	perfil|perfil/My Drive|perfil/Google Drive|perfil/Mon Drive	perfil/My Drive
+drive	297	d0=476F6F676C654472697665;d1=676F6F676C65206472697665;d2=476F6F676C6520204472697665	perfil	d0/Meu Drive|d0/meu drive|d0/Drives compartilhados|d0|d1/Meu Drive|d1/Mi unidad|d1/meu drive|d1/Meine Ablage|d1/$RECYCLE.BIN|d1/arquivo.txt*|d1|d2/meu drive|d2/System Volume Information|d2/Outra|d2/arquivo.txt*|d2|perfil|perfil/My Drive|perfil/Documentos	d1/Meu Drive
+drive	298	d0=;d1=476F6F676C654472697665;d2=476F6F676C6520204472697665	perfil	d0/meu drive|d0/Meine Ablage|d0/Computadores|d0/arquivo.txt*|d0|d1/Meine Ablage|d1/Computadores|d1/$RECYCLE.BIN|d1/Outra|d1|d2/Meu Drive|d2/meu drive|d2/.shortcut-targets-by-id|d2|perfil|perfil/Google Drive	perfil/Google Drive
+drive	299	d0=474F4F474C45204452495645;d1=4D657520476F6F676C65204472697665	perfil	d1/Mi unidad|d1|perfil|perfil/Meu Drive	d1/Mi unidad

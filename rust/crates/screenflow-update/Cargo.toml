@@ -1,0 +1,25 @@
+[package]
+name = "screenflow-update"
+description = "Atualização pelo app: leitura do último release do GitHub e as regras de segurança do download (compatíveis com a versão em C#), e o instalador conferido do driver do controle virtual"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+
+[dependencies]
+screenflow-media = { path = "../screenflow-media" }
+screenflow-net = { path = "../screenflow-net" }
+screenflow-room = { path = "../screenflow-room" }
+sha2 = "0.10"
+
+# No Windows o HTTPS é o do próprio sistema (SChannel, os certificados e o proxy do Windows), como o HttpClient da
+# versão em C#; fora dele (só nos testes), o rustls.
+[target.'cfg(windows)'.dependencies]
+ureq = { version = "3", default-features = false, features = ["native-tls-no-default"] }
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Security_Cryptography", "Win32_Security_WinTrust", "Win32_System_Registry", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+
+[target.'cfg(not(windows))'.dependencies]
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+ureq = { version = "3", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
+
+[dev-dependencies]
+base64 = "0.22"

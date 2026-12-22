@@ -1,0 +1,82 @@
+[package]
+name = "screenflow-app"
+description = "O aplicativo ScreenFlow em Rust (interface egui com o visual da 1.8.5)"
+edition.workspace = true
+# A versão do programa (a da atualização pelo GitHub): a primeira em Rust vem depois da 1.8.5 em C#.
+version = "2.0.0"
+publish.workspace = true
+
+[[bin]]
+name = "ScreenFlow"
+path = "src/main.rs"
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1.34"
+
+[dependencies]
+base64 = "0.22"
+chrono = "0.4.46"
+serde_json = "1"
+egui = { version = "0.38", default-features = false, features = ["default_fonts"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "bmp", "gif", "webp", "tiff"] }
+tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd"] }
+screenflow-control = { path = "../screenflow-control" }
+screenflow-ffmpeg = { path = "../screenflow-ffmpeg" }
+screenflow-media = { path = "../screenflow-media" }
+screenflow-room = { path = "../screenflow-room" }
+screenflow-settings = { path = "../screenflow-settings" }
+screenflow-net = { path = "../screenflow-net" }
+screenflow-netroom = { path = "../screenflow-netroom" }
+screenflow-protocol = { path = "../screenflow-protocol" }
+screenflow-security = { path = "../screenflow-security" }
+screenflow-session = { path = "../screenflow-session" }
+screenflow-server = { path = "../screenflow-server" }
+screenflow-update = { path = "../screenflow-update" }
+uuid = "1"
+zeroize = "1"
+rand_core = { version = "0.6", features = ["getrandom"] }
+
+[target.'cfg(windows)'.dependencies]
+eframe = { version = "0.38", default-features = false, features = ["wgpu", "default_fonts", "clipboard"] }
+raw-window-handle = "0.6"
+screenflow-winaudio = { path = "../screenflow-winaudio" }
+screenflow-segment = { path = "../screenflow-segment" }
+screenflow-wincontrol = { path = "../screenflow-wincontrol" }
+screenflow-wincapture = { path = "../screenflow-wincapture" }
+screenflow-windows = { path = "../screenflow-windows" }
+webview2-com = "0.39"
+windows = { version = "0.62", features = [
+    "Data_Xml_Dom",
+    "Foundation",
+    "Media",
+    "Storage_Streams",
+    "UI_Notifications",
+    "Win32_Foundation",
+    "Win32_Globalization",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Gdi",
+    "Win32_Media_MediaFoundation",
+    "Win32_NetworkManagement_IpHelper",
+    "Win32_NetworkManagement_Ndis",
+    "Win32_Networking_WinSock",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_DataExchange",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Memory",
+    "Win32_System_Ole",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+    "Win32_System_Variant",
+    "Win32_System_WinRT",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Input_XboxController",
+    "Win32_UI_Shell",
+    "Win32_UI_Shell_Common",
+    "Win32_UI_Shell_PropertiesSystem",
+    "Win32_UI_WindowsAndMessaging",
+] }
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_Registry", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }

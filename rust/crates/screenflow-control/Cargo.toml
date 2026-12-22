@@ -1,0 +1,15 @@
+[package]
+name = "screenflow-control"
+description = "Controle remoto do ScreenFlow: eventos de entrada, porta de entrada por pessoa, área do mouse, pedidos e o lado de quem transmite (compatível com a versão em C#)"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+
+[dependencies]
+screenflow-media = { path = "../screenflow-media" }
+screenflow-room = { path = "../screenflow-room" }
+uuid = { version = "1", features = ["v4"] }
+
+[dev-dependencies]
+screenflow-net = { path = "../screenflow-net" }
+screenflow-security = { path = "../screenflow-security" }

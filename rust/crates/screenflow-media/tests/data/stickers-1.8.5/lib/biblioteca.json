@@ -1,0 +1,108 @@
+﻿{
+  "version": 1,
+  "stickers": [
+    {
+      "id": "45c362a819269160f5ce77c6ce5efdac",
+      "name": "Joinha \uD83D\uDC4D",
+      "tags": [
+        "ok",
+        "legal",
+        "\u00E1rvore"
+      ],
+      "size": 116,
+      "width": 256,
+      "height": 256,
+      "animated": false,
+      "audioMs": 0,
+      "mine": true,
+      "added": "2026-12-17T15:06:05.1234567-03:00"
+    },
+    {
+      "id": "88e693bed9f35b6aa7e4839b4c24fd66",
+      "name": "Pulo do gato",
+      "tags": [],
+      "size": 2285,
+      "width": 320,
+      "height": 240,
+      "animated": true,
+      "audioMs": 1200,
+      "mine": true,
+      "added": "2026-12-17T15:07:05.1234567-03:00"
+    },
+    {
+      "id": "6ad40a48900c3a2ae07464373e6c1b07",
+      "name": "Cora\u00E7\u00E3o",
+      "tags": [
+        "amor"
+      ],
+      "size": 117,
+      "width": 256,
+      "height": 256,
+      "animated": false,
+      "audioMs": 0,
+      "mine": false,
+      "added": "2026-12-17T15:08:05.1234567-03:00"
+    },
+    {
+      "id": "d62db8195dcce8b10e02f5487a4f0205",
+      "name": "Longa",
+      "tags": [],
+      "size": 45165,
+      "width": 320,
+      "height": 240,
+      "animated": true,
+      "audioMs": 28000,
+      "mine": false,
+      "added": "2026-12-17T15:09:05.1234567-03:00"
+    },
+    {
+      "id": "3b5f47ce6e715e44370bf08aeb9d11fc",
+      "name": "S\u00F3 favorita",
+      "tags": [],
+      "size": 118,
+      "width": 256,
+      "height": 256,
+      "animated": false,
+      "audioMs": 0,
+      "mine": false,
+      "added": "2026-12-17T15:10:05.1234567-03:00"
+    }
+  ],
+  "packs": [
+    {
+      "id": "159a736c-18a7-4a48-8b51-7f6cdd08d55b",
+      "name": "Memes da turma \uD83D\uDE00",
+      "cover": "88e693bed9f35b6aa7e4839b4c24fd66",
+      "created": "2026-12-17T15:04:05.1234567-03:00",
+      "creator": "Kayky A\u00E7\u00E3o",
+      "creatorId": "8d1f6a2e-0b3c-4d5e-9f10-112233445566",
+      "imported": false,
+      "stickers": [
+        "45c362a819269160f5ce77c6ce5efdac",
+        "88e693bed9f35b6aa7e4839b4c24fd66"
+      ]
+    },
+    {
+      "id": "6b845afe-7cd0-4a5d-96a1-e7be3c72f79d",
+      "name": "Rea\u00E7\u00F5es",
+      "created": "2026-12-17T15:05:05.1234567-03:00",
+      "creator": "Ana",
+      "creatorId": "00000000-0000-0000-0000-000000000000",
+      "imported": false,
+      "stickers": [
+        "45c362a819269160f5ce77c6ce5efdac",
+        "6ad40a48900c3a2ae07464373e6c1b07",
+        "d62db8195dcce8b10e02f5487a4f0205"
+      ]
+    }
+  ],
+  "favorites": [
+    "3b5f47ce6e715e44370bf08aeb9d11fc",
+    "45c362a819269160f5ce77c6ce5efdac",
+    "6ad40a48900c3a2ae07464373e6c1b07"
+  ],
+  "recents": [
+    "6ad40a48900c3a2ae07464373e6c1b07",
+    "88e693bed9f35b6aa7e4839b4c24fd66"
+  ]
+}

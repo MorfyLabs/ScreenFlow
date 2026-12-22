@@ -1,0 +1,23 @@
+[package]
+name = "screenflow-session"
+description = "As sessões de quem transmite e de quem assiste (HostSession e ViewerSession da versão em C#), sobre o protocolo e a segurança conferidos com a 1.8.5"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+
+[dependencies]
+screenflow-control = { path = "../screenflow-control" }
+screenflow-ffmpeg = { path = "../screenflow-ffmpeg" }
+screenflow-media = { path = "../screenflow-media" }
+screenflow-net = { path = "../screenflow-net" }
+screenflow-protocol = { path = "../screenflow-protocol" }
+screenflow-room = { path = "../screenflow-room" }
+screenflow-security = { path = "../screenflow-security" }
+screenflow-settings = { path = "../screenflow-settings" }
+base64 = "0.22"
+libloading = "0.8"
+socket2 = "0.5"
+rand_core = { version = "0.6", features = ["getrandom"] }
+subtle = "2"
+uuid = { version = "1", features = ["v4"] }
+zeroize = "1"

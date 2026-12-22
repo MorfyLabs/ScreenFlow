@@ -1,0 +1,24 @@
+[package]
+name = "screenflow-netroom"
+description = "A sala da rede em funcionamento (NetworkRoom da versão em C#): presença, chat, sala privada e arquivos pela porta UDP da sala"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+
+[dependencies]
+screenflow-media = { path = "../screenflow-media" }
+screenflow-net = { path = "../screenflow-net" }
+screenflow-protocol = { path = "../screenflow-protocol" }
+screenflow-room = { path = "../screenflow-room" }
+screenflow-security = { path = "../screenflow-security" }
+screenflow-session = { path = "../screenflow-session" }
+socket2 = "0.5"
+rand_core = { version = "0.6", features = ["getrandom"] }
+uuid = { version = "1", features = ["v4"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_Networking_WinSock"] }
+
+[dev-dependencies]
+screenflow-server = { path = "../screenflow-server" }
+screenflow-ffmpeg = { path = "../screenflow-ffmpeg" }

@@ -95,8 +95,9 @@ recurso: pede o controle (o pedido já diz ao host se há um controle de jogo li
 lado mostra o que foi liberado e o mesmo botão liga a captura. Sai com **Ctrl+Alt+Home**, pelo botão, ao tirar o
 player da frente, ao trocar de tela no ScreenFlow ou quando o host corta. Só o que foi liberado é capturado: com só o
 controle de jogo, o teclado e o mouse continuam do PC de quem assiste. Enquanto controla, o teclado e os cliques sobre
-o vídeo não chegam ao PC de quem assiste; a barra do player só aparece com o mouse perto da borda de baixo, e o clique
-nela fica com quem assiste. Só um player controla por vez (na grade, começar em um para o outro).
+o vídeo não chegam ao PC de quem assiste. Na versão em Rust (2.0.0), a barra do player fica escondida enquanto controla e
+só aparece com **Ctrl+Alt+M** (a tecla não vai para o host); some de novo com o mesmo comando ou depois de alguns
+segundos sem o mouse perto dela, e o clique nela fica com quem assiste. Só um player controla por vez (na grade, começar em um para o outro).
 
 Os ganchos do teclado e do mouse rodam numa thread própria e só leem a posição do player, que a interface atualiza a
 cada 100 ms: assim o mouse do PC não trava enquanto o vídeo é desenhado, e o Windows não desliga o gancho por demora.

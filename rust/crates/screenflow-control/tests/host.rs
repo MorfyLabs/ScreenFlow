@@ -1,0 +1,147 @@
+//! Os limites do lado de quem transmite que os vetores sorteados quase nunca acertam em cheio: a tolerância para
+//! devolver o ponteiro real, o tempo máximo segurando um botão e os controles virtuais (limite e espaçamento).
+
+use screenflow_control::event::{GamepadState, RemoteInputEvent, RemoteInputKind};
+use screenflow_control::gate::RemoteControlScope;
+use screenflow_control::host::{
+    GrantOutcome, InputInjector, MAX_HOLD_MS, MAX_VIRTUAL_PADS, PAD_CREATE_SPACING_MS, RemoteControlHost, VirtualPad, VirtualPadFactory,
+};
+use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use uuid::Uuid;
+
+#[derive(Clone, Default)]
+struct Injector {
+    log: Arc<Mutex<Vec<RemoteInputEvent>>>,
+    cursor: Arc<Mutex<Option<(u16, u16)>>>,
+}
+
+impl InputInjector for Injector {
+    fn inject(&self, e: &RemoteInputEvent) -> Result<(), String> {
+        self.log.lock().unwrap().push(*e);
+        Ok(())
+    }
+
+    fn cursor_position(&self) -> Result<Option<(u16, u16)>, String> {
+        Ok(*self.cursor.lock().unwrap())
+    }
+}
+
+struct Pad(Arc<Mutex<Vec<GamepadState>>>, Arc<AtomicUsize>);
+
+impl VirtualPad for Pad {
+    fn submit(&mut self, state: GamepadState) -> Result<(), String> {
+        self.0.lock().unwrap().push(state);
+        Ok(())
+    }
+}
+
+impl Drop for Pad {
+    fn drop(&mut self) {
+        self.1.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+#[derive(Clone, Default)]
+struct Pads {
+    created: Arc<AtomicUsize>,
+    alive: Arc<AtomicUsize>,
+    states: Arc<Mutex<Vec<GamepadState>>>,
+}
+
+impl VirtualPadFactory for Pads {
+    fn driver_available(&self) -> bool {
+        true
+    }
+
+    fn create(&self) -> Option<Box<dyn VirtualPad>> {
+        self.created.fetch_add(1, Ordering::SeqCst);
+        self.alive.fetch_add(1, Ordering::SeqCst);
+        Some(Box::new(Pad(self.states.clone(), self.alive.clone())))
+    }
+}
+
+fn id(i: u128) -> Uuid {
+    Uuid::from_u128(i)
+}
+
+/// Clica e solta com o ponteiro real de quem transmite em (1000, 1000) e a seta em (30000, 30000), mexendo o ponteiro
+/// real `moved` unidades durante o clique. Devolve se ele voltou para (1000, 1000).
+fn gives_back(moved: u16) -> bool {
+    let injector = Injector::default();
+    *injector.cursor.lock().unwrap() = Some((1000, 1000));
+    let host = RemoteControlHost::new(Box::new(injector.clone()), Box::new(Pads::default()), None, None);
+    host.grant(id(1), "Ana", RemoteControlScope::MOUSE, None, None);
+    host.apply(id(1), &[RemoteInputEvent::mouse_move(30000, 30000), RemoteInputEvent::mouse_button(0, true)], 10, None);
+    *injector.cursor.lock().unwrap() = Some((30000 + moved, 30000));
+    injector.log.lock().unwrap().clear();
+    host.apply(id(1), &[RemoteInputEvent::mouse_button(0, false)], 20, None);
+    let log = injector.log.lock().unwrap();
+    log.iter().any(|e| e.virtual_desk && e.x == 1000 && e.y == 1000)
+}
+
+#[test]
+fn real_cursor_returns_only_within_tolerance() {
+    assert!(gives_back(0));
+    assert!(gives_back(160));
+    assert!(!gives_back(161));
+}
+
+#[test]
+fn hold_is_released_exactly_at_max_hold() {
+    let injector = Injector::default();
+    let host = RemoteControlHost::new(Box::new(injector.clone()), Box::new(Pads::default()), None, None);
+    host.grant(id(1), "Ana", RemoteControlScope::MOUSE, None, None);
+    host.apply(id(1), &[RemoteInputEvent::mouse_move(5, 5), RemoteInputEvent::mouse_button(0, true)], 0, None);
+    // Mexendo o mouse o tempo todo (não é a regra do botão parado): só o tempo máximo solta.
+    for t in (1_000..MAX_HOLD_MS).step_by(1_000) {
+        host.apply(id(1), &[RemoteInputEvent::mouse_move(6, 6)], t, None);
+        host.tick(t);
+    }
+    assert!(host.pointers()[0].holding);
+    injector.log.lock().unwrap().clear();
+    host.tick(MAX_HOLD_MS);
+    assert!(!host.pointers()[0].holding);
+    let log = injector.log.lock().unwrap();
+    assert!(log.iter().any(|e| e.kind == RemoteInputKind::MouseButton && !e.down && e.button == 0));
+}
+
+#[test]
+fn virtual_pads_are_limited_and_spaced() {
+    let pads = Pads::default();
+    let clock = Arc::new(AtomicI64::new(1_000_000));
+    let time = clock.clone();
+    let host =
+        RemoteControlHost::new(Box::new(Injector::default()), Box::new(pads.clone()), None, None).with_clock(move || time.load(Ordering::SeqCst));
+    let press = GamepadState { buttons: 0x1000 | 0x0400, ..GamepadState::NEUTRAL };
+    for i in 0..6u128 {
+        assert_eq!(host.set_gamepad(id(i), &format!("P{i}"), true, None), GrantOutcome::Granted);
+    }
+    // Dentro do espaçamento só o primeiro sai.
+    for i in 0..6u128 {
+        host.apply(id(i), &[RemoteInputEvent::gamepad(press)], 1, None);
+    }
+    assert_eq!(pads.created.load(Ordering::SeqCst), 1);
+    // O botão Xbox não passa para quem só tem o controle de jogo.
+    assert_eq!(pads.states.lock().unwrap()[0].buttons, 0x1000);
+    for round in 1..12 {
+        clock.fetch_add(PAD_CREATE_SPACING_MS.max(5_000), Ordering::SeqCst);
+        for i in 0..6u128 {
+            let state = GamepadState { left_trigger: round, ..press };
+            host.apply(id(i), &[RemoteInputEvent::gamepad(state)], 1 + round as i64, None);
+        }
+    }
+    assert_eq!(pads.alive.load(Ordering::SeqCst), MAX_VIRTUAL_PADS);
+    // Quem também tem mouse ou teclado passa na frente do limite.
+    host.grant(id(5), "P5", RemoteControlScope::KEYBOARD | RemoteControlScope::GAMEPAD, None, None);
+    clock.fetch_add(10_000, Ordering::SeqCst);
+    host.apply(id(5), &[RemoteInputEvent::gamepad(press)], 100, None);
+    assert_eq!(pads.alive.load(Ordering::SeqCst), MAX_VIRTUAL_PADS + 1);
+    // Desligar o controle de jogo tira o controle virtual (parado antes de sair); cortar tudo tira os outros.
+    host.set_gamepad(id(5), "P5", false, None);
+    assert_eq!(pads.alive.load(Ordering::SeqCst), MAX_VIRTUAL_PADS);
+    assert!(pads.states.lock().unwrap().last().unwrap().is_neutral());
+    host.revoke_all();
+    assert_eq!(pads.alive.load(Ordering::SeqCst), 0);
+    assert!(host.all_grants().is_empty());
+}

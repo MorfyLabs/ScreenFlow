@@ -1,0 +1,16 @@
+[package]
+name = "screenflow-wincontrol"
+description = "O controle remoto no Windows: a área onde o mouse pode andar, o SendInput, a tecla de pânico e o controle virtual pelo ViGEmBus (ScreenFlow.Infrastructure/Control da versão em C#)"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+
+[dependencies]
+screenflow-control = { path = "../screenflow-control" }
+screenflow-media = { path = "../screenflow-media" }
+screenflow-room = { path = "../screenflow-room" }
+
+[target.'cfg(windows)'.dependencies]
+# Cliente do ViGEmBus em Rust puro (fala com o driver pelos mesmos IOCTLs do cliente .NET da Nefarius usado na 1.8.5).
+vigem-client = "0.1.4"
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_System_Threading", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }

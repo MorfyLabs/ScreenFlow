@@ -1,0 +1,15 @@
+[package]
+name = "screenflow-settings"
+description = "Configurações do ScreenFlow (settings.json), temas de cor e opções do instalador (compatíveis com a versão em C#)"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+
+[dependencies]
+chrono = "0.4.46"
+regex = "1"
+screenflow-media = { path = "../screenflow-media" }
+screenflow-net = { path = "../screenflow-net" }
+screenflow-room = { path = "../screenflow-room" }
+screenflow-security = { path = "../screenflow-security" }
+uuid = { version = "1", features = ["v4"] }

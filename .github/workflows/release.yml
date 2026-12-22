@@ -18,11 +18,11 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # O instalador tem o mesmo nome do da 1.8.5: o atualizador dela o acha, confere e abre, e ele troca uma pela outra.
+  # O número da versão no código precisa ser o da tag (o pack-rust.ps1 confere).
   release:
     runs-on: windows-latest
-    outputs:
-      version: ${{ steps.version.outputs.value }}
-      skip: ${{ steps.version.outputs.skip }}
+    timeout-minutes: 60
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       TAG: ${{ github.ref_name }}
@@ -49,39 +49,41 @@ jobs:
       - name: Checkout
         if: steps.version.outputs.skip != 'true'
         uses: actions/checkout@v4
-      - name: Install .NET 10 SDK
+      - name: Rust stable
         if: steps.version.outputs.skip != 'true'
-        uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: 10.0.x
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
       - name: Download FFmpeg (LGPL)
         if: steps.version.outputs.skip != 'true'
         shell: pwsh
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: ./scripts/fetch-ffmpeg.ps1
-      # A rede privada precisa da wintun.dll (hash e assinatura conferidos) e do serviço dentro da pasta "rede" do instalador.
-      - name: Download Wintun (pinned hash and signature)
+      - name: Download RNNoise and ONNX Runtime (pinned hashes)
         if: steps.version.outputs.skip != 'true'
         shell: pwsh
-        run: ./scripts/fetch-wintun.ps1
+        run: ./scripts/fetch-native.ps1
       - name: Test
         if: steps.version.outputs.skip != 'true'
-        run: dotnet test tests/ScreenFlow.Tests --configuration Release
-      - name: Publish
+        working-directory: rust
+        env:
+          SCREENFLOW_FFMPEG_DIR: ${{ github.workspace }}\third_party\ffmpeg\bin
+          SCREENFLOW_RNNOISE_DIR: ${{ github.workspace }}\third_party\native
+          SCREENFLOW_ONNXRUNTIME_DIR: ${{ github.workspace }}\third_party\native
+        run: cargo test --workspace --release --no-fail-fast
+      - name: Build
         if: steps.version.outputs.skip != 'true'
-        run: dotnet publish src/ScreenFlow.App/ScreenFlow.App.csproj --configuration Release --runtime win-x64 --self-contained true --output artifacts/publish -p:Version=${{ steps.version.outputs.value }}
-      - name: Publish the private network service (single file)
-        if: steps.version.outputs.skip != 'true'
-        run: dotnet publish src/ScreenFlow.NetworkService/ScreenFlow.NetworkService.csproj --configuration Release --runtime win-x64 --self-contained true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true --output artifacts/publish/rede -p:Version=${{ steps.version.outputs.value }}
-      # Sem estes arquivos o instalador sairia sem a rede privada ("Ativar" falharia): melhor reprovar aqui do que lançar assim.
-      - name: Check the installer payload (app, service and Wintun)
+        working-directory: rust
+        # Otimização entre os módulos só no que vai para o instalador: o programa fica uns 19% menor. Os testes compilam sem ela.
+        env:
+          CARGO_PROFILE_RELEASE_LTO: thin
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "1"
+        run: cargo build -p screenflow-app --release
+      - name: Pack
         if: steps.version.outputs.skip != 'true'
         shell: pwsh
-        run: |
-          foreach ($file in @("ScreenFlow.exe", "wintun/wintun.dll", "wintun/LICENSE.txt", "rede/ScreenFlow.NetworkService.exe", "rede/wintun/wintun.dll", "rede/wintun/LICENSE.txt")) {
-            if (-not (Test-Path (Join-Path artifacts/publish $file))) { throw "Faltou artifacts/publish/$file no que vai para o instalador." }
-          }
+        run: ./scripts/pack-rust.ps1 -Version ${{ steps.version.outputs.value }}
       - name: Install Inno Setup
         if: steps.version.outputs.skip != 'true'
         run: choco install innosetup --yes --no-progress

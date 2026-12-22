@@ -17,9 +17,8 @@
     <JsonSerializerIsReflectionEnabledByDefault>true</JsonSerializerIsReflectionEnabledByDefault>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="..\..\src\ScreenFlow.Core\ScreenFlow.Core.csproj" />
+    <ProjectReference Include="..\ScreenFlow.Core\ScreenFlow.Core.csproj" />
     <PackageReference Include="Concentus" Version="2.2.2" />
     <TrimmerRootAssembly Include="ScreenFlow.Core" RootMode="All" />
-    <Compile Include="..\..\src\ScreenFlow.Infrastructure\Session\ViewerSession.cs" Link="Linked\ViewerSession.cs" />
   </ItemGroup>
 </Project>

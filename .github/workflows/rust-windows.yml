@@ -1,0 +1,122 @@
+name: Rust (Windows)
+
+# A parte em Rust da migração (rust/): compila, linka e roda os testes no Windows de verdade. O contêiner onde o código é
+# escrito só confere os tipos para o Windows (clippy); aqui é onde a ligação com o Windows e as DLLs carregadas em tempo de
+# execução são testadas.
+
+concurrency:
+  group: rust-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+on:
+  push:
+    branches: [main]
+    paths: ["rust/**", "installer/**", "scripts/**", ".github/workflows/rust-windows.yml"]
+  pull_request:
+    branches: [main]
+    paths: ["rust/**", "installer/**", "scripts/**", ".github/workflows/rust-windows.yml"]
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: rust
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Rust stable
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy
+          rustup default stable
+          rustc --version
+          cargo --version
+      - name: Download FFmpeg (LGPL, build compartilhada LGPL)
+        shell: pwsh
+        working-directory: .
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: ./scripts/fetch-ffmpeg.ps1
+      - name: Download RNNoise and ONNX Runtime (pinned hashes)
+        shell: pwsh
+        working-directory: .
+        run: ./scripts/fetch-native.ps1
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --release -- -D warnings
+      - name: Build
+        run: cargo build --workspace --release --all-targets
+      # A versão de teste para baixar na página desta execução (Actions > Rust (Windows) > Artifacts): é só descompactar e
+      # abrir o ScreenFlow.exe. Não é uma versão publicada.
+      - name: Montar a versão de teste
+        shell: pwsh
+        working-directory: .
+        run: |
+          ./scripts/pack-rust.ps1 -Version ([regex]::Match((Get-Content rust/crates/screenflow-app/Cargo.toml -Raw), '(?m)^version = "([^"]+)"').Groups[1].Value)
+      - name: Guardar a versão de teste
+        uses: actions/upload-artifact@v4
+        with:
+          name: ScreenFlow-teste
+          path: artifacts/publish/
+          if-no-files-found: error
+      # O instalador. Só para conferir que ele monta: não é publicado em lugar nenhum.
+      - name: Montar o instalador
+        shell: pwsh
+        working-directory: .
+        run: |
+          choco install innosetup --yes --no-progress
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" installer\ScreenFlow.iss
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed with exit code $LASTEXITCODE" }
+      - name: Guardar o instalador
+        uses: actions/upload-artifact@v4
+        with:
+          name: ScreenFlow-instalador-teste
+          path: artifacts/ScreenFlow-Setup-win-x64.exe
+          if-no-files-found: error
+      # Os testes que precisam do FFmpeg o acham por esta variável (no app, a pasta "ffmpeg" ao lado do .exe).
+      - name: Tests
+        timeout-minutes: 30
+        env:
+          SCREENFLOW_FFMPEG_DIR: ${{ github.workspace }}\third_party\ffmpeg\bin
+          SCREENFLOW_RNNOISE_DIR: ${{ github.workspace }}\third_party\native
+          SCREENFLOW_ONNXRUNTIME_DIR: ${{ github.workspace }}\third_party\native
+        run: cargo test --workspace --release --no-fail-fast
+      # O que a captura da tela achou no Windows do CI (placa ou WARP, o Video Processor), com a saída dos testes à mostra.
+      - name: Captura da tela (detalhes)
+        timeout-minutes: 5
+        env:
+          SCREENFLOW_FFMPEG_DIR: ${{ github.workspace }}\third_party\ffmpeg\bin
+        run: cargo test -p screenflow-wincapture --release --test windows -- --nocapture --test-threads=1
+      # O fundo da câmera com o modelo de verdade no ONNX Runtime fixado, com a saída à mostra.
+      - name: Fundo da câmera (detalhes)
+        timeout-minutes: 5
+        env:
+          SCREENFLOW_ONNXRUNTIME_DIR: ${{ github.workspace }}\third_party\native
+        run: cargo test -p screenflow-segment --release --test csharp_effect the_real_model -- --nocapture
+      # As telas do app (modo --capturas, desenhadas sem placa de vídeo, com a fonte de ícones do
+      # Windows). Também vão para o log em JPEG.
+      - name: Fotos das telas
+        if: github.event_name == 'workflow_dispatch'
+        timeout-minutes: 10
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          cargo build -p screenflow-app --release
+          $out = Join-Path "${{ github.workspace }}" "capturas-rust"
+          $p = Start-Process -FilePath target/release/ScreenFlow.exe -ArgumentList @("--capturas", "`"$out`"") -PassThru -Wait -NoNewWindow
+          Write-Output "capturas: código $($p.ExitCode)"
+          Add-Type -AssemblyName System.Drawing
+          $codec = [System.Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object { $_.MimeType -eq "image/jpeg" }
+          $params = New-Object System.Drawing.Imaging.EncoderParameters 1
+          $params.Param[0] = New-Object System.Drawing.Imaging.EncoderParameter ([System.Drawing.Imaging.Encoder]::Quality), 80L
+          foreach ($f in Get-ChildItem $out -Filter *.png | Sort-Object Name) {
+            $img = [System.Drawing.Image]::FromFile($f.FullName)
+            $small = New-Object System.Drawing.Bitmap $img, ([int]($img.Width / 2)), ([int]($img.Height / 2))
+            $ms = New-Object System.IO.MemoryStream
+            $small.Save($ms, $codec, $params)
+            Write-Output "FOTO-INICIO rust-$($f.BaseName)"
+            Write-Output ([Convert]::ToBase64String($ms.ToArray()))
+            Write-Output "FOTO-FIM"
+            $small.Dispose(); $img.Dispose()
+          }

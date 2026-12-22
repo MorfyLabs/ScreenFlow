@@ -1,0 +1,11 @@
+[package]
+name = "screenflow-ffmpeg"
+description = "FFmpeg 7.1 do ScreenFlow carregado em tempo de execução (as mesmas DLLs da versão em C#): vídeo, Opus, reamostragem e WebP"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+
+[dependencies]
+libloading = "0.8"
+screenflow-media = { path = "../screenflow-media" }
+screenflow-room = { path = "../screenflow-room" }

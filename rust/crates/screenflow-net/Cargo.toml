@@ -1,0 +1,17 @@
+[package]
+name = "screenflow-net"
+description = "Sockets e envio de mídia do ScreenFlow (compatível com a versão em C#)"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+
+[dependencies]
+regex = "1"
+screenflow-protocol = { path = "../screenflow-protocol" }
+screenflow-room = { path = "../screenflow-room" }
+screenflow-security = { path = "../screenflow-security" }
+socket2 = "0.5"
+if-addrs = "0.13"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_Networking_WinSock", "Win32_System_IO"] }

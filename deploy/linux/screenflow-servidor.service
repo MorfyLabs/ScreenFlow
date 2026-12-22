@@ -1,8 +1,8 @@
-# Servidor ScreenFlow (1.6.0) como serviço do systemd. O install-server.sh instala este arquivo em
-# /etc/systemd/system/. A configuração (nome, senha, porta) fica em /etc/screenflow-servidor.env, legível só pelo root.
+# Servidor ScreenFlow como serviço do systemd: copie para /etc/systemd/system/ e o programa para /opt/screenflow-servidor/.
+# Nome, senha e porta ficam em /etc/screenflow-servidor.env, que deve ser legível só pelo root.
 [Unit]
 Description=Servidor ScreenFlow (tela, chat e voz para todo mundo)
-Documentation=https://github.com/KaykyFerro/ScreenFlow/blob/main/docs/SERVIDOR.md
+Documentation=https://github.com/Morfy3D/ScreenFlow/blob/main/docs/SERVIDOR.md
 Wants=network-online.target
 After=network-online.target tailscaled.service
 
@@ -39,8 +39,6 @@ SystemCallArchitectures=native
 CapabilityBoundingSet=
 AmbientCapabilities=
 LimitNOFILE=65536
-# O .NET compila código na hora (precisa de memória que escreve e executa): MemoryDenyWriteExecute fica desligado.
-Environment=DOTNET_CLI_TELEMETRY_OPTOUT=1
 
 [Install]
 WantedBy=multi-user.target

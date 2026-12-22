@@ -1,0 +1,373 @@
+A ready 0 1 True 0 False 050c5d1f
+A nack 1 [4,6]
+A ready 1 1374 False 16667 False 15f74464
+A ready 2 2747 False 33334 False aedc2734
+A nack 3 [9,15]
+A ready 3 4120 False 50001 False 4e318425
+A nack 4 [8,10,16,17,27]
+A ready 4 5493 False 66668 False ab20ac9f
+A ready 5 866 False 83335 False 012a136c
+A nack 6 [0]
+A ready 6 2239 False 100002 False e8c3a720
+A nack 7 [5,10,12]
+A nack 8 [13]
+A nack 7 [12]
+A ready 7 3612 False 116669 False d0ef0401
+A nack 8 [13]
+A ready 8 4985 False 133336 False e7192aff
+A ready 9 358 False 150003 False 6e8be6d4
+A nack 10 [1,3]
+A ready 10 1731 False 166670 False 0b56efbc
+A nack 11 [5,13,14]
+A nack 12 [10,11]
+A nack 11 [13]
+A ready 11 3104 False 183337 False 7f5efb05
+A ready 12 4477 False 200004 False fdc4a44f
+A nack 13 [0,8,15,16,23]
+A nack 13 [8,16]
+A ready 13 5850 False 216671 False 2ba2d11c
+A ready 14 1223 False 233338 False d768e678
+A nack 15 [0,4,6]
+A nack 16 [10,18,19]
+A nack 15 [6]
+A ready 15 2596 False 250005 False 2b5ba931
+A nack 16 [18,19]
+A ready 16 3969 False 266672 False 6561c2cf
+A ready 17 5342 False 283339 False 840c4444
+A ready 18 715 False 300006 False 284f6be4
+A nack 19 [5,8]
+A ready 19 2088 False 316673 False e75d4405
+A ready 20 3461 True 333340 False c58a053f
+A nack 21 [14]
+A ready 21 4834 False 350007 False 3db79c8c
+A ready 22 207 False 366674 False d7644050
+A nack 23 [4]
+A ready 23 1580 False 383341 False 1ef95181
+A ready 24 2953 False 400008 False d69db91f
+A ready 25 4326 False 416675 False aa8f13b4
+A nack 26 [6,7,20,22]
+A ready 26 5699 False 433342 False b749a04c
+A nack 27 [3,5]
+A nack 28 [12]
+A nack 27 [3,5]
+A ready 27 1072 False 450009 False 06a00845
+A ready 28 2445 False 466676 False b5982f6f
+A ready 29 3818 False 483343 False 4fe8e5bc
+A nack 30 [10,15]
+A ready 30 5191 False 500010 False 72805ae8
+A nack 31 [0,1]
+A ready 31 564 False 516677 False da970431
+A nack 32 [5,7]
+A ready 32 1937 False 533344 False fd3e936f
+A ready 33 3310 False 550011 False d499dcc4
+A nack 34 [9,10]
+A ready 34 4683 False 566678 False 93c241b4
+A ready 35 56 False 583345 False 0fd424e5
+A ready 36 1429 False 600012 False cadbf85f
+A ready 37 2802 False 616679 False 013b9dec
+A nack 38 [4,6,14]
+A ready 38 4175 False 633346 False bdb4ae20
+A nack 39 [1,14,15,21,23]
+A ready 39 5548 False 650013 False d14ee681
+A nack 40 [1,2]
+A ready 40 921 True 666680 False 909cdcff
+A nack 41 [2,11]
+A ready 41 2294 False 683347 False f84f16f4
+A nack 42 [16]
+A ready 42 3667 False 700014 False 8565f67c
+A nack 43 [7]
+A nack 43 [7]
+A nack 45 [3,6]
+A nack 46 [8,11]
+A ready 44 413 False 733348 True 6026558f
+A ready 45 1786 False 750015 False 888a0a5c
+A ready 46 3159 False 766682 False 4aefd438
+A dropped 1
+A nack 47 [10]
+A ready 47 4532 False 783349 False eee090f1
+A nack 48 [6,7,12,13,14,17,19]
+A ready 48 5905 False 800016 False 151ed59f
+A nack 49 [3,5]
+A ready 49 1278 False 816683 False 1e597f84
+A nack 3050 [0,2,4]
+A ready 3050 2651 False 833350 True f76103e4
+A nack 3051 [4,10,14,16]
+A ready 3051 4024 False 850017 False 289bedc5
+A nack 3052 [4,7]
+A ready 3052 5397 False 866684 False 64e3c90f
+A nack 3053 [0,2,3]
+A ready 3053 770 False 883351 False aaf919cc
+A ready 3054 2143 False 900018 False 45249190
+A nack 3055 [3,7,17]
+A ready 3055 3516 False 916685 False 9e137881
+A nack 3056 [1,5,6]
+A ready 3056 4889 False 933352 False d667bbaf
+A ready 3057 262 False 950019 False 077cda74
+A nack 3058 [4,5]
+A nack 3059 [7,15]
+A nack 3058 [4]
+A nack 3060 [8,11,12,14,17,18,19]
+A ready 3060 4381 True 1000020 False dab9f0bf
+A nack 3061 [3,4,7,28]
+A ready 3061 5754 False 1016687 False 75899d7c
+A ready 3062 1127 False 1033354 False 2b5aecc8
+A ready 3063 2500 False 1050021 False f782a371
+A nack 3064 [4,6]
+A ready 3064 3873 False 1066688 False d02ff8bf
+A nack 3065 [2,6,9,20]
+A ready 3065 5246 False 1083355 False 8add0824
+A ready 3066 619 False 1100022 False d3cc1e94
+A ready 3067 1992 False 1116689 False 0dba19e5
+A nack 3068 [0,1,9,11]
+A nack 3069 [2,8,9,12,15,21]
+A nack 3068 [11]
+A ready 3068 3365 False 1133356 False 6fabb7af
+A nack 3069 [12]
+A ready 3069 4738 False 1150023 False 2727fcec
+A ready 3070 111 False 1166690 False 30c4a3c0
+A nack 3071 [0]
+A ready 3071 1484 False 1183357 False c5efc281
+A ready 3072 2857 False 1200024 False 9d593a8f
+A nack 3073 [21]
+A ready 3073 4230 False 1216691 False e91f8e14
+A nack 3074 [0,2,14,15,16,17,18,28]
+A nack 3074 [2]
+A ready 3074 5603 False 1233358 False 70eca37c
+A ready 3075 976 False 1250025 False 42c47645
+A nack 3076 [4,7,10,11]
+A ready 3076 2349 False 1266692 False 9b2aa65f
+A nack 3077 [11,16]
+A nack 3078 [3]
+A nack 3077 [11]
+A ready 3077 3722 False 1283359 False aa6801dc
+A ready 3078 5095 False 1300026 False c8b812b8
+A ready 3079 468 False 1316693 False baa4a931
+A nack 3080 [4,6]
+A ready 3080 1841 True 1333360 False 48b19d5f
+A nack 3081 [11]
+A ready 3081 3214 False 1350027 False 4447e3e4
+A nack 3082 [4,5,12,14]
+A ready 3082 4587 False 1366694 False 438b9aa4
+A nack 3083 [1,9,17]
+A ready 3083 5960 False 1383361 False def4bbc5
+A nack 3084 [1]
+A ready 3084 1333 False 1400028 False b5aa84cf
+A nack 3085 [2]
+A ready 3085 2706 False 1416695 False b221118c
+A ready 3086 4079 False 1433362 False 9518de50
+A nack 3087 [0]
+A ready 3087 5452 False 1450029 False 6ed9d541
+A ready 3088 825 False 1466696 False 7d123e2f
+A nack 3089 [5]
+A ready 3089 2198 False 1483363 False 6ff0a594
+A counters 87 1 0 2 157 102 74 1 0
+B nack 1 [0,6]
+B ready 1 1374 False 16667 False 15f74464
+B nack 2 [0,2,3,5,7,12]
+B ready 2 2747 False 33334 False aedc2734
+B nack 3 [0,1,2,6,7,8,13,14,17,20]
+B nack 4 [0,1,5,6,7,10,12,13,20,23]
+B nack 3 [0,6,8,14]
+B nack 5 [0,2]
+B dropped 1
+B nack 4 [0,1,5,7]
+B ready 4 5493 False 66668 True ab20ac9f
+B nack 6 [3,5,6,11]
+B nack 5 [0,2]
+B nack 7 [0,3,5,9,12,14,15,17,18]
+B ready 6 2239 False 100002 True e8c3a720
+B dropped 1
+B nack 8 [0,2,8,10,12,14,15,17,18,22]
+B nack 7 [0]
+B ready 7 3612 False 116669 False d0ef0401
+B nack 8 [14,22]
+B ready 8 4985 False 133336 False e7192aff
+B ready 9 358 False 150003 False 6e8be6d4
+B nack 10 [1,2,3,5,7]
+B nack 11 [2,3,7,9,10,13,14,15]
+B nack 10 [2,3,5]
+B nack 12 [2,3,5,6,7,14,15]
+B dropped 1
+B nack 11 [10,14]
+B nack 13 [1,3,6,10,11,13,16,17,18,22,25,26,27]
+B ready 12 4477 False 200004 True fdc4a44f
+B ready 13 5850 False 216671 False 2ba2d11c
+B dropped 1
+B nack 14 [2,3,4,5,6]
+B ready 14 1223 False 233338 False d768e678
+B nack 15 [0,4,12]
+B nack 16 [10,11,13,15,18,19]
+B nack 15 [0]
+B ready 15 2596 False 250005 False 2b5ba931
+B nack 17 [4,5,7,11,14,15,18,22,23]
+B nack 16 [10,15]
+B ready 16 3969 False 266672 False 6561c2cf
+B nack 18 [0,3]
+B nack 17 [4,11,18]
+B ready 17 5342 False 283339 False 840c4444
+B nack 19 [6,8]
+B nack 18 [3]
+B nack 20 [0,2,6,8,9,10,13,14,15,17]
+B ready 19 2088 False 316673 True e75d4405
+B dropped 1
+B nack 21 [1,2,4,7,10,14,15,18,23,24]
+B nack 20 [0,6,8,10,14,17]
+B dropped 1
+B nack 21 [10,14]
+B ready 21 4834 False 350007 True 3db79c8c
+B ready 22 207 False 366674 False d7644050
+B nack 23 [5,7]
+B ready 23 1580 False 383341 False 1ef95181
+B nack 24 [6,9,10,11]
+B ready 24 2953 False 400008 False d69db91f
+B nack 25 [11,17,20]
+B nack 26 [8,9,11,16,19,20,21,25,26]
+B nack 25 [20]
+B dropped 1
+B nack 26 [9]
+B ready 26 5699 False 433342 True b749a04c
+B ready 27 1072 False 450009 False 06a00845
+B nack 28 [4,7,10,11]
+B nack 29 [1,3,8,11,12,15,17]
+B nack 28 [10,11]
+B ready 28 2445 False 466676 False b5982f6f
+B ready 29 3818 False 483343 False 4fe8e5bc
+B nack 30 [4,6,8,9,16,19]
+B nack 31 [0,2]
+B nack 30 [9]
+B nack 32 [1,2]
+B ready 31 564 False 516677 True da970431
+B ready 32 1937 False 533344 False fd3e936f
+B dropped 1
+B nack 33 [4,9,14]
+B nack 34 [1,3,4,6,9,10,11,12,14,21,22,23]
+B nack 33 [4]
+B ready 33 3310 False 550011 False d499dcc4
+B nack 34 [11,21,23]
+B ready 34 4683 False 566678 False 93c241b4
+B ready 35 56 False 583345 False 0fd424e5
+B nack 36 [0,4,5]
+B ready 36 1429 False 600012 False cadbf85f
+B nack 37 [3,8,11]
+B ready 37 2802 False 616679 False 013b9dec
+B nack 38 [0,2,8,10,11,14,15,16,18,20]
+B nack 39 [1,3,5,6,7,8,11,12,13,14,19,21,25,26,27]
+B nack 38 [10,11]
+B ready 38 4175 False 633346 False bdb4ae20
+B nack 40 [2]
+B nack 39 [1,3,8,11,25]
+B nack 41 [1,5,10,11]
+B dropped 1
+B nack 40 [2]
+B nack 42 [10,11,14,17]
+B dropped 1
+B nack 41 [1,10]
+B nack 43 [0,3,6,7,9,11,14,20,25]
+B dropped 1
+B nack 42 [14]
+B ready 42 3667 False 700014 True 8565f67c
+B nack 44 [0,2]
+B nack 43 [9]
+B ready 43 5040 False 716681 False aaeadd05
+B ready 44 413 False 733348 False 6026558f
+B ready 45 1786 False 750015 False 888a0a5c
+B nack 46 [9,11]
+B ready 46 3159 False 766682 False 4aefd438
+B nack 47 [0,2,6,7,16,20]
+B nack 48 [5,7,16,18,24,27]
+B nack 47 [2,7]
+B dropped 1
+B nack 3050 [1,3,4,5,7,12,13]
+B ready 3050 2651 False 833350 True f76103e4
+B nack 3051 [1,4,5,6,11,13,15,16,17,18]
+B nack 3052 [0,1,2,4,6,10,11,20,21,22,23,24,26]
+B nack 3051 [1,13,15,18]
+B ready 3052 5397 False 866684 True 64e3c90f
+B ready 3053 770 False 883351 False aaf919cc
+B dropped 1
+B nack 3054 [3,5]
+B ready 3054 2143 False 900018 False 45249190
+B nack 3055 [1,3,4,7,9,12,14]
+B nack 3056 [0,3,4,7,8,9,10,12,13,15,24]
+B nack 3055 [4,14]
+B ready 3055 3516 False 916685 False 9e137881
+B ready 3056 4889 False 933352 False d667bbaf
+B ready 3057 262 False 950019 False 077cda74
+B nack 3058 [2,4]
+B nack 3059 [6,10,14]
+B nack 3058 [2]
+B ready 3058 1635 False 966686 False 2a9be36c
+B ready 3059 3008 False 983353 False ed5b67c5
+B nack 3060 [9,10,17,19]
+B ready 3060 4381 True 1000020 False dab9f0bf
+B nack 3061 [0,3,7,11,12,20]
+B nack 3062 [0,1,2,3,5]
+B nack 3061 [7]
+B ready 3061 5754 False 1016687 False 75899d7c
+B ready 3062 1127 False 1033354 False 2b5aecc8
+B nack 3063 [0,4,7,12]
+B ready 3063 2500 False 1050021 False f782a371
+B nack 3064 [3,4,10,11,12,17,19]
+B ready 3064 3873 False 1066688 False d02ff8bf
+B nack 3065 [4,10,12,17,19,24,25]
+B ready 3065 5246 False 1083355 False 8add0824
+B nack 3066 [0,2]
+B ready 3066 619 False 1100022 False d3cc1e94
+B nack 3067 [8]
+B ready 3067 1992 False 1116689 False 0dba19e5
+B nack 3068 [5,7,12]
+B ready 3068 3365 False 1133356 False 6fabb7af
+B nack 3069 [1,4,8,10,13,16,22]
+B nack 3069 [4,16]
+B ready 3069 4738 False 1150023 False 2727fcec
+B nack 3071 [0,2,3,5,6,7]
+B nack 3070 []
+B nack 3072 [2,3,4,7,9,10,14]
+B nack 3071 [6]
+B nack 3073 [1,3,4,9,10,16]
+B nack 3070 []
+B ready 3070 111 False 1166690 False 30c4a3c0
+B dropped 1
+B nack 3072 [2,3]
+B nack 3074 [1,3,8,11,13,14,15,18,19,20,23,25,26]
+B ready 3073 4230 False 1216691 True e91f8e14
+B dropped 1
+B nack 3075 [3,4]
+B nack 3074 [11,18,19]
+B nack 3076 [4]
+B dropped 1
+B nack 3075 [4]
+B nack 3077 [5,10,17]
+B ready 3076 2349 False 1266692 True 9b2aa65f
+B dropped 1
+B nack 3078 [4,5,6,10,11]
+B nack 3077 [17]
+B ready 3077 3722 False 1283359 False aa6801dc
+B ready 3078 5095 False 1300026 False c8b812b8
+B nack 3079 [0]
+B ready 3079 468 False 1316693 False baa4a931
+B nack 3080 [2,4,5,6,7]
+B nack 3081 [2,3,7,8,11,12,16]
+B nack 3080 [5,7]
+B ready 3080 1841 True 1333360 False 48b19d5f
+B nack 3082 [4,6,8,9,11,12,13]
+B nack 3081 [2,8,11]
+B nack 3083 [5,9,10,12,13,18,20,21,25,26,28,29]
+B dropped 1
+B nack 3082 [9]
+B ready 3082 4587 False 1366694 True 438b9aa4
+B ready 3083 5960 False 1383361 False def4bbc5
+B ready 3084 1333 False 1400028 False b5aa84cf
+B nack 3085 [0,7,8,10,11,12]
+B nack 3086 [4,5,17,18]
+B nack 3085 [7]
+B ready 3085 2706 False 1416695 False b221118c
+B nack 3087 [0,3,4,6,12,13,14,17,25,26]
+B nack 3086 [18]
+B ready 3086 4079 False 1433362 False 9518de50
+B ready 3087 5452 False 1450029 False 6ed9d541
+B nack 3088 [1]
+B ready 3088 825 False 1466696 False 7d123e2f
+B nack 3089 [3]
+B ready 3089 2198 False 1483363 False 6ff0a594
+B counters 69 18 0 2 176 316 122 1 0

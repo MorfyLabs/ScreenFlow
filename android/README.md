@@ -8,7 +8,7 @@ Aplicativo nativo Android (.NET 10) com painel mobile, temas completos, player c
 
 ### Recursos funcionais no APK
 
-- **Assistir transmissões do PC:** vídeo H.264/HEVC pelo MediaCodec, áudio Opus pelo AudioTrack e sessão ViewerSession compartilhada com o desktop.
+- **Assistir transmissões do PC:** vídeo H.264/HEVC pelo MediaCodec, áudio Opus pelo AudioTrack e sessão ViewerSession (a mesma da versão 1.8.5 do desktop).
 - **Descoberta LAN automática:** recebe anúncios UDP 47802 e procura computadores que aceitam conexões na porta TCP 47801.
 - **Conexão direta:** IP/hostname, porta e PIN, com persistência dos últimos dados usados.
 - **Identidade do host:** impressão digital e chave pública conhecidas são persistidas no Android. Mudanças de identidade pedem confirmação.
@@ -131,3 +131,7 @@ Para compilar localmente, com .NET 10, Java 17 e workload Android instalados:
     dotnet workload install android
     dotnet publish android/ScreenFlow.Android/ScreenFlow.Android.csproj -c Release -f net10.0-android -o out
 
+## Código
+
+- `ScreenFlow.Android/`: o app (a sessão de quem assiste fica em `Session/ViewerSession.cs`).
+- `ScreenFlow.Core/`: protocolo e segurança. O PC hoje é escrito em Rust: mudanças de protocolo lá precisam ser repetidas aqui.
