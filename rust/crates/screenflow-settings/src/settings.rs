@@ -97,6 +97,32 @@ impl AudioMixerSettings {
         self.streams_percent = self.streams_percent.clamp(0, 100);
         self.app_sounds_percent = self.app_sounds_percent.clamp(0, 100);
     }
+
+    /// O ganho de um volume, na curva do ouvido (o `MixerCurve` do C#): metade da barra soa como metade do volume.
+    fn gain(percent: i32, muted: bool) -> f32 {
+        if muted || percent <= 0 {
+            0.0
+        } else if percent >= 100 {
+            1.0
+        } else {
+            (f64::from(percent) / 100.0).powf(1.66) as f32
+        }
+    }
+
+    /// O volume da voz, de 0 a 1 (0 com o mudo).
+    pub fn voip_gain(&self) -> f32 {
+        Self::gain(self.voip_percent, self.voip_muted)
+    }
+
+    /// O volume das transmissões que você assiste.
+    pub fn streams_gain(&self) -> f32 {
+        Self::gain(self.streams_percent, self.streams_muted)
+    }
+
+    /// O volume dos sons do app.
+    pub fn app_sounds_gain(&self) -> f32 {
+        Self::gain(self.app_sounds_percent, self.app_sounds_muted)
+    }
 }
 
 /// Uma chave de quem transmite fixada na primeira conexão, como fica no arquivo (`TrustedHostKey` do C#).

@@ -41,6 +41,8 @@ impl Pc {
             version: "2.0.0".into(),
             data: folder.clone(),
             stickers: Arc::new(StickerLibrary::new(folder.join("figurinhas"))),
+            speaker: None,
+            microphone: None,
             wake: Arc::new(move || {
                 count.fetch_add(1, Ordering::SeqCst);
             }),

@@ -283,6 +283,21 @@ impl Server {
         self.show_voice(settings, members);
     }
 
+    /// Quem está falando agora no seu canal de voz. Devolve se mudou.
+    pub fn update_speaking(&mut self) -> bool {
+        let Some(room) = &self.room else { return false };
+        let me = room.voice().is_some_and(|voice| voice.is_speaking());
+        let others = room.speaking();
+        let mut changed = false;
+        for row in &mut self.voice {
+            for member in &mut row.members {
+                let speaking = row.current && if member.me { me } else { others.contains(&member.id) };
+                changed |= std::mem::replace(&mut member.speaking, speaking) != speaking;
+            }
+        }
+        changed
+    }
+
     /// Quem está em cada canal de voz e o canal sugerido.
     fn show_voice(&mut self, settings: &AppSettings, mut members: Vec<(String, VoiceState)>) {
         let own = self.voice_channel();

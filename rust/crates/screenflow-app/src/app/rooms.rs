@@ -1,11 +1,12 @@
 //! As salas na janela: o que chega delas vai para as telas, e o que as telas pedem vai para elas.
 
 use super::App;
-use crate::channels::ChannelAction;
+use crate::channels::{ChannelAction, DockAction};
 use crate::model::Center;
 use crate::pages::chat::ChatAction;
 use crate::pages::stickers;
 use crate::room::rows::Clock;
+use crate::room::service::News;
 use crate::room::view;
 use crate::ui::toast::ToastKind;
 use egui::Context;
@@ -16,12 +17,19 @@ impl App {
     /// Trata o que chegou das salas e, se algo mudou, passa para as telas.
     pub(super) fn sync_rooms(&mut self, ctx: &Context) {
         let front = !self.model.showing_direct && in_front(ctx);
-        self.rooms.poll(&mut self.store, front);
+        let news = self.rooms.poll(&mut self.store, front);
         if front && !self.chat_in_front {
             self.rooms.active_mut().mark_read();
             self.channel_notices_seen();
         }
         self.chat_in_front = front;
+        for item in news {
+            match item {
+                News::Message(arrived) => self.channel_message(ctx, None, &arrived),
+                News::WentLive(person) => self.went_live(ctx, &person),
+            }
+        }
+        self.sync_photos(ctx);
         if self.rooms.take_changed() {
             view::fill(&self.rooms, &self.store.current, &Clock::local(), &mut self.model);
             ctx.request_repaint();
@@ -35,7 +43,7 @@ impl App {
     }
 
     /// O que foi pedido na coluna dos canais.
-    pub(super) fn channel_action(&mut self, action: ChannelAction) {
+    pub(super) fn channel_action(&mut self, ctx: &Context, action: ChannelAction) {
         match action {
             ChannelAction::OpenText(id) => {
                 let Some(name) = self.rooms.active().text_by_key(&id).map(|row| row.channel.name.clone()) else { return };
@@ -45,9 +53,38 @@ impl App {
                     self.channel_notices_seen();
                 }
             }
-            // A voz, os menus e as janelas de criar e mudar canais ainda não foram passados para esta versão.
+            // Clicar no canal em que você já está abre a chamada; em outro, entra nele e abre.
+            ChannelAction::JoinVoice(id) => {
+                let Some(row) = self.rooms.active().voice_channels().iter().find(|row| row.channel.key() == id) else { return };
+                if row.current {
+                    return self.open_call(ctx);
+                }
+                let name = row.channel.name.clone();
+                self.join_voice(ctx, &name, true);
+            }
+            // Os menus e as janelas de criar e mudar canais ainda não foram passados para esta versão.
             _ => log::info("Isso ainda não foi passado para esta versão."),
         }
+    }
+
+    /// O que foi pedido no painel da voz, embaixo dos canais.
+    pub(super) fn dock_action(&mut self, ctx: &Context, action: DockAction) {
+        match action {
+            DockAction::Leave => self.leave_voice(ctx),
+            DockAction::OpenCall => self.open_call(ctx),
+            _ => log::info("Isso ainda não foi passado para esta versão."),
+        }
+    }
+
+    /// Mostra um canal de texto de um servidor (nada: a sala da rede), o destino de um aviso.
+    pub(super) fn open_channel(&mut self, _ctx: &Context, _server: Option<uuid::Uuid>, channel: Option<&str>) {
+        self.model.showing_direct = false;
+        self.rooms.active_mut().select_text(&mut self.store, channel, true);
+    }
+
+    /// As redes deste PC mudaram: quem está nas salas é chamado de novo.
+    pub(super) fn network_changed(&mut self) {
+        self.rooms.network_changed();
     }
 
     /// O que foi pedido na conversa aberta.
@@ -74,6 +111,6 @@ impl App {
 }
 
 /// A janela está na frente de quem usa: com o foco e sem estar minimizada.
-fn in_front(ctx: &Context) -> bool {
+pub(super) fn in_front(ctx: &Context) -> bool {
     ctx.input(|i| i.focused && i.viewport().minimized != Some(true))
 }

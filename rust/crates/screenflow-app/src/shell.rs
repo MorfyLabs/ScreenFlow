@@ -62,6 +62,11 @@ impl Shell {
         Shell { theme, gradients: Gradients::default(), logos: Logos::default(), actions: Vec::new(), sticker_item: None, bell: None, mixer_button: None }
     }
 
+    /// Troca a foto de alguém nas telas ("eu" é a sua).
+    pub fn set_photo(&mut self, person: &str, photo: Option<egui::TextureHandle>) {
+        self.gradients.set_photo(person, photo);
+    }
+
     /// Troca o tema (as texturas dos degradês são refeitas).
     pub fn set_theme(&mut self, ctx: &Context, theme: Theme) {
         self.theme = theme;
@@ -388,7 +393,8 @@ impl Shell {
                         ui.painter().rect_filled(row_rect, 6.0, solid(theme, "SurfaceHover"));
                     }
                     let face = Rect::from_min_size(pos2(row_rect.min.x + 8.0, row_rect.center().y - 16.0), vec2(32.0, 32.0));
-                    avatar::paint(ui.painter(), &mut self.gradients, face, &Avatar { name: &row.name, palette: row.palette, photo: None, font_size: 12.5 });
+                    let photo = self.gradients.photo(&row.id);
+                    avatar::paint(ui.painter(), &mut self.gradients, face, &Avatar { name: &row.name, palette: row.palette, photo, font_size: 12.5 });
                     let ring = if row.selected {
                         "Surface"
                     } else if hovered {
@@ -480,7 +486,8 @@ impl Shell {
             ui.painter().rect_filled(profile, 6.0, solid(theme, "SurfaceHover"));
         }
         let face = Rect::from_min_size(pos2(profile.min.x + 2.0, profile.center().y - 16.0), vec2(32.0, 32.0));
-        avatar::paint(ui.painter(), &mut self.gradients, face, &Avatar { name: &model.me.name, palette: model.me.palette, photo: None, font_size: 12.5 });
+        let photo = self.gradients.photo("eu");
+        avatar::paint(ui.painter(), &mut self.gradients, face, &Avatar { name: &model.me.name, palette: model.me.palette, photo, font_size: 12.5 });
         avatar::status_dot(ui.painter(), theme, face, model.me.status, "SurfaceSunken", 11.0, 2.5);
         let text_x = face.max.x + 8.0;
         let max_w = profile.max.x - 4.0 - text_x;

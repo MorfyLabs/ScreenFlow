@@ -35,12 +35,31 @@ pub fn rasterize(brush: &Brush, side: usize) -> ColorImage {
 #[derive(Default)]
 pub struct Gradients {
     textures: HashMap<String, TextureHandle>,
+    /// A foto de cada pessoa, pelo id dela.
+    photos: HashMap<String, TextureHandle>,
+}
+
+/// O id de uma pessoa como as fotos o guardam: aceita com ou sem traços, e o id de uma mensagem ("pessoa:número").
+fn person_key(id: &str) -> String {
+    id.split(':').next().unwrap_or_default().replace('-', "")
 }
 
 impl Gradients {
     /// Esquece as texturas (o tema mudou).
     pub fn clear(&mut self) {
         self.textures.clear();
+    }
+
+    /// Troca a foto de alguém (nada: volta a inicial do nome).
+    pub fn set_photo(&mut self, person: &str, photo: Option<TextureHandle>) {
+        match photo {
+            Some(photo) => self.photos.insert(person_key(person), photo),
+            None => self.photos.remove(&person_key(person)),
+        };
+    }
+
+    pub fn photo(&self, person: &str) -> Option<egui::TextureId> {
+        self.photos.get(&person_key(person)).map(TextureHandle::id)
     }
 
     fn texture(&mut self, ctx: &egui::Context, name: &str, brush: &Brush) -> &TextureHandle {

@@ -3,12 +3,16 @@
 
 use super::rows::Person;
 use super::server::{Arrived, Server, peer_volume, save};
+use crate::pictures::Faces;
 use screenflow_media::sticker_library::StickerLibrary;
+use screenflow_netroom::room::MicrophoneOpener;
 use screenflow_netroom::{NetworkRoom, RoomEvent, RoomHub, RoomLocalState, RoomOptions};
 use screenflow_room::blob::{MAX_AVATAR_BYTES, RoomBlobRef};
 use screenflow_room::blob_store::RoomBlobStore;
 use screenflow_room::private_room::RoomInvite;
-use screenflow_room::{log, status, text};
+use screenflow_room::status::UserStatus;
+use screenflow_room::{call, channels, log, status, text};
+use screenflow_session::stream_audio::OutputOpener;
 use screenflow_settings::settings::{AppSettings, SettingsStore};
 use std::collections::HashMap;
 use std::net::IpAddr;
@@ -41,6 +45,9 @@ pub struct RoomSetup {
     /// A pasta de dados do ScreenFlow.
     pub data: PathBuf,
     pub stickers: Arc<StickerLibrary>,
+    /// Quem abre a caixa de som e o microfone da voz (nada: sem voz).
+    pub speaker: Option<OutputOpener>,
+    pub microphone: Option<MicrophoneOpener>,
     /// Pede para a janela tratar o que chegou (de qualquer thread).
     pub wake: Arc<dyn Fn() + Send + Sync>,
 }
@@ -64,8 +71,16 @@ pub struct RoomService {
     wake: Arc<dyn Fn() + Send + Sync>,
     /// As fotos e imagens deste PC (a mesma pasta da versão em C#).
     blobs: Option<Arc<RoomBlobStore>>,
+    faces: Faces,
+    /// Alguma foto mudou ou chegou.
+    photos_changed: bool,
     muted: bool,
     deafened: bool,
+    /// O status que vale agora (o escolhido, ou Ausente por inatividade) e o programa que os outros veem.
+    status: UserStatus,
+    activity: Option<String>,
+    /// Ligando o microfone para entrar na voz.
+    joining: bool,
     /// Quando o último "está ao vivo" de cada pessoa saiu.
     live_noticed: HashMap<Uuid, Instant>,
     changed: bool,
@@ -76,6 +91,8 @@ impl RoomService {
         // As configurações abertas sempre têm o id deste PC (`AppSettings::normalize`).
         let self_id = store.current.instance_id.as_deref().and_then(text::parse_guid_n).unwrap_or_else(Uuid::new_v4);
         let (sender, events) = channel();
+        let faces = Faces::open(setup.data.join("fotos.txt"));
+        let keep = store.current.avatar_id.clone().into_iter().chain(faces.iter().map(|(_, photo)| photo.to_owned())).collect();
         let mut service = Self {
             self_id,
             open: Server::new(self_id, &store.current),
@@ -83,9 +100,14 @@ impl RoomService {
             sender,
             events,
             wake: setup.wake.clone(),
-            blobs: open_blobs(&setup.data.join("imagens"), store.current.avatar_id.clone()),
+            blobs: open_blobs(&setup.data.join("imagens"), keep),
+            faces,
+            photos_changed: true,
             muted: store.current.voice_muted,
             deafened: false,
+            status: store.current.status,
+            activity: None,
+            joining: false,
             live_noticed: HashMap::new(),
             changed: true,
         };
@@ -116,6 +138,8 @@ impl RoomService {
     fn options(&self, setup: &RoomSetup, port: u16) -> RoomOptions {
         let mut options = RoomOptions::new(self.self_id, port);
         options.version = setup.version.clone();
+        options.voice_output = setup.speaker.clone();
+        options.microphone = setup.microphone.clone();
         if setup.network == Network::Loopback {
             options.broadcast_targets = Arc::new(Vec::new);
             options.is_local_network = Arc::new(|_| true);
@@ -159,7 +183,8 @@ impl RoomService {
             let size = self.blobs.as_ref()?.size_of(id).filter(|size| *size <= MAX_AVATAR_BYTES)?;
             Some(RoomBlobRef { id: id.clone(), size })
         });
-        local.status = settings.status;
+        local.status = self.status;
+        local.activity = self.activity.clone();
         local.custom_status = Some(status::clean_custom(settings.custom_status.as_deref())).filter(|text| !text.is_empty());
     }
 
@@ -220,6 +245,7 @@ impl RoomService {
                 RoomEvent::ServerChanged => server = true,
                 RoomEvent::MessageReceived(message) => news.extend(self.open.receive(&store.current, message, front).map(|arrived| News::Message(Box::new(arrived)))),
                 RoomEvent::MessageDeleted(author, id) => self.open.remove_message(author, id),
+                RoomEvent::BlobReceived(..) => self.photos_changed = true,
                 RoomEvent::KeyChanged(invite) => {
                     store.current.private_room_code = Some(invite.to_code());
                     save(store, "a chave nova da sala privada");
@@ -232,6 +258,7 @@ impl RoomService {
             self.open.server_changed(&store.current);
         } else if refresh {
             self.open.refresh(&store.current);
+            self.look_at_photos();
         }
         let now = Instant::now();
         for id in live {
@@ -244,7 +271,186 @@ impl RoomService {
         news
     }
 
+    // ───────────────────────── Fotos ─────────────────────────
+
+    /// Lembra a foto de cada pessoa da sala e baixa as que faltam (da própria pessoa; depois, de quem tiver).
+    fn look_at_photos(&mut self) {
+        let (Some(room), Some(blobs)) = (self.open.room(), &self.blobs) else { return };
+        let peers = room.peers();
+        let mut changed = false;
+        for peer in &peers {
+            let photo = peer.presence.avatar.as_ref();
+            changed |= self.faces.remember(peer.id, photo.map(|p| p.id.as_str()));
+            if let Some(photo) = photo.filter(|p| !blobs.has(&p.id)) {
+                let sources: Vec<Uuid> = std::iter::once(peer.id).chain(peers.iter().map(|p| p.id).filter(|id| *id != peer.id)).collect();
+                room.fetch_blob(photo, &sources);
+            }
+        }
+        if changed {
+            self.faces.save();
+            self.photos_changed = true;
+        }
+    }
+
+    /// A foto de cada pessoa (e a sua), se algo mudou desde a última vez.
+    pub fn take_photos(&mut self, settings: &AppSettings) -> Option<Vec<(Option<Uuid>, String)>> {
+        std::mem::take(&mut self.photos_changed).then(|| {
+            let others = self.faces.iter().map(|(id, photo)| (Some(id), photo.to_owned()));
+            let mine = settings.avatar_id.iter().flat_map(|photo| [(None, photo.clone()), (Some(self.self_id), photo.clone())]);
+            others.filter(|(id, _)| *id != Some(self.self_id)).chain(mine).collect()
+        })
+    }
+
+    /// Um arquivo da pasta das imagens (uma foto, uma imagem do chat).
+    pub fn blob(&self, id: &str) -> Option<Arc<Vec<u8>>> {
+        self.blobs.as_ref()?.get(id)
+    }
+
+    /// Troca a sua foto (nada: tira) e avisa as salas.
+    pub fn set_photo(&mut self, store: &mut SettingsStore, photo: Option<Vec<u8>>) -> Result<(), String> {
+        let id = match photo {
+            Some(data) => {
+                Some(self.blobs.as_ref().and_then(|blobs| blobs.put(data)).ok_or("Não deu para guardar a foto neste PC.")?)
+            }
+            None => None,
+        };
+        store.current.avatar_id = id;
+        save(store, "a sua foto");
+        self.photos_changed = true;
+        self.announce(&store.current);
+        self.changed = true;
+        Ok(())
+    }
+
+    // ───────────────────────── Presença ─────────────────────────
+
+    /// O status que vale agora.
+    pub fn status(&self) -> UserStatus {
+        self.status
+    }
+
+    /// O status e a atividade mudaram: as salas ficam sabendo na hora.
+    pub fn set_presence(&mut self, settings: &AppSettings, status: UserStatus, activity: Option<String>) {
+        if self.status == status && self.activity == activity {
+            return;
+        }
+        self.status = status;
+        self.activity = activity;
+        self.announce(settings);
+        self.changed = true;
+    }
+
+    /// Anuncia o que mudou no seu perfil.
+    fn announce(&self, settings: &AppSettings) {
+        if let Some(room) = self.open.room() {
+            let before = room.local();
+            let mut local = before.clone();
+            self.write_profile(settings, &mut local);
+            if local != before {
+                room.update_local(local);
+            }
+        }
+    }
+
     // ───────────────────────── Voz ─────────────────────────
+
+    pub fn in_voice(&self) -> bool {
+        self.open.in_voice()
+    }
+
+    /// Ligando o microfone para entrar na voz.
+    pub fn joining(&self) -> bool {
+        self.joining
+    }
+
+    /// A linha da voz na dica do ícone perto do relógio.
+    pub fn voice_line(&self) -> String {
+        let channel = self.open.voice_channel().unwrap_or_default();
+        let others = self.open.voice_channels().iter().find(|row| row.current).map_or(0, |row| row.members.len().saturating_sub(1));
+        let name = if call::is_call_channel(Some(&channel)) { "chamada privada" } else { &channel };
+        let who = match others {
+            0 => " (só você)".to_owned(),
+            1 => ", com 1 pessoa".into(),
+            n => format!(", com {n} pessoas"),
+        };
+        let sound = if self.deafened {
+            " · sem som"
+        } else if self.muted {
+            " · mudo"
+        } else {
+            ""
+        };
+        format!("Na voz: {name}{who}{sound}")
+    }
+
+    /// Prepara a entrada num canal de voz: guarda o canal e devolve a sala em que o microfone vai abrir, fora da thread da
+    /// tela ([`Self::joined`] diz como acabou). Já na voz, só troca de canal.
+    pub fn join(&mut self, store: &mut SettingsStore, channel: &str) -> Result<Option<(Arc<NetworkRoom>, String)>, String> {
+        let clean = channels::clean_name(channels::RoomChannelKind::Voice, Some(channel));
+        let name = if clean.is_empty() { channels::DEFAULT_VOICE_NAME.to_owned() } else { clean };
+        // O canal de uma chamada privada não vira "o último canal de voz".
+        if !call::is_call_channel(Some(&name)) {
+            let last = (!channels::is_default_voice(Some(&name))).then(|| name.clone());
+            if store.current.last_voice_channel != last {
+                store.current.last_voice_channel = last;
+                save(store, "o último canal de voz");
+            }
+        }
+        let Some(room) = self.open.room().filter(|room| room.is_running()).cloned() else {
+            return Err(self.open.error().unwrap_or_else(|| "A sala está desligada.".into()));
+        };
+        self.changed = true;
+        if room.in_voice() {
+            room.move_voice(Some(&name));
+            return Ok(None);
+        }
+        if std::mem::replace(&mut self.joining, true) {
+            return Ok(None);
+        }
+        Ok(Some((room, name)))
+    }
+
+    /// A entrada na voz acabou (bem ou mal).
+    pub fn joined(&mut self) {
+        self.joining = false;
+        self.changed = true;
+    }
+
+    /// A sala em que você está na voz.
+    pub fn voice_room(&self) -> Option<Arc<NetworkRoom>> {
+        self.open.room().filter(|room| room.in_voice()).cloned()
+    }
+
+    /// Quem está falando agora no seu canal. Devolve se mudou.
+    pub fn update_speaking(&mut self) -> bool {
+        let changed = self.open.update_speaking();
+        self.changed |= changed;
+        changed
+    }
+
+    /// O volume de alguém só para você (0 = silenciada, 1 = normal, até 2). Vale na hora e nas próximas vezes.
+    pub fn set_peer_volume(&mut self, store: &mut SettingsStore, id: Uuid, volume: f64) {
+        let volume = (volume.clamp(0.0, 2.0) * 100.0).round() / 100.0;
+        let key = id.simple().to_string();
+        let volumes = &mut store.current.peer_volumes;
+        volumes.retain(|(peer, _)| *peer != key);
+        if (volume - 1.0).abs() > 0.001 {
+            volumes.push((key, volume));
+        }
+        save(store, "o volume da pessoa");
+        if let Some(room) = self.open.room() {
+            room.set_peer_volume(id, volume as f32);
+        }
+        self.open.refresh(&store.current);
+        self.changed = true;
+    }
+
+    /// Os volumes do mixer mudaram.
+    pub fn mixer_changed(&self, settings: &AppSettings) {
+        if let Some(room) = self.open.room() {
+            mixer_gains(room, settings);
+        }
+    }
 
     pub fn deafened(&self) -> bool {
         self.deafened
@@ -290,14 +496,17 @@ impl RoomService {
         if let Some(room) = self.open.room().cloned() {
             voice_settings(&room, settings);
             room.set_created_channels(&settings.my_channels);
-            let before = room.local();
-            let mut local = before.clone();
-            self.write_profile(settings, &mut local);
-            if local != before {
-                room.update_local(local);
-            }
         }
+        self.announce(settings);
         self.open.refresh(settings);
+        self.changed = true;
+    }
+
+    /// As redes deste PC mudaram: as salas se anunciam de novo na hora.
+    pub fn network_changed(&mut self) {
+        if let Some(room) = self.open.room() {
+            room.announce_now();
+        }
         self.changed = true;
     }
 
@@ -317,7 +526,7 @@ impl RoomService {
 }
 
 /// Abre a pasta das fotos e imagens e tira dela, numa thread, o que é velho e de ninguém.
-fn open_blobs(folder: &std::path::Path, keep: Option<String>) -> Option<Arc<RoomBlobStore>> {
+fn open_blobs(folder: &std::path::Path, keep: Vec<String>) -> Option<Arc<RoomBlobStore>> {
     let blobs = match RoomBlobStore::new(folder) {
         Ok(blobs) => Arc::new(blobs),
         Err(error) => {
@@ -326,7 +535,6 @@ fn open_blobs(folder: &std::path::Path, keep: Option<String>) -> Option<Arc<Room
         }
     };
     let trimmed = blobs.clone();
-    let keep: Vec<String> = keep.into_iter().collect();
     let _ = std::thread::Builder::new().name("imagens-limpeza".into()).spawn(move || trimmed.trim(keep.iter().map(String::as_str), SystemTime::now()));
     Some(blobs)
 }
@@ -359,6 +567,12 @@ fn voice_settings(room: &NetworkRoom, settings: &AppSettings) {
     room.set_noise_suppression(settings.voice_noise_suppression);
     room.set_leveler(settings.voice_leveler);
     room.set_sounds_enabled(settings.voice_sounds);
+    mixer_gains(room, settings);
+}
+
+/// O volume da voz no mixer (e o dos sons do app, que a voz também toca).
+fn mixer_gains(room: &NetworkRoom, settings: &AppSettings) {
+    room.set_bus_gains(settings.mixer.voip_gain(), settings.mixer.app_sounds_gain());
 }
 
 fn guids(keys: &[String]) -> Vec<Uuid> {

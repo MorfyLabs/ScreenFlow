@@ -21,7 +21,7 @@ pub fn fill(rooms: &RoomService, settings: &AppSettings, clock: &Clock, model: &
     model.me = me(rooms, settings);
     model.servers = vec![rail_server(server)];
     channels(server, &mut model.server);
-    model.voice = voice_dock(server);
+    model.voice = voice_dock(rooms);
     conversation(rooms, settings, clock, &mut model.chat);
 }
 
@@ -31,8 +31,8 @@ fn me(rooms: &RoomService, settings: &AppSettings) -> Me {
     Me {
         name: settings.device_name.clone(),
         palette: rows::palette(rooms.self_id()),
-        status: rows::dot(settings.status),
-        status_text: if custom.is_empty() { settings.status.label().into() } else { custom },
+        status: rows::dot(rooms.status()),
+        status_text: if custom.is_empty() { rooms.status().label().into() } else { custom },
         muted: rooms.microphone_off(),
         deafened: rooms.deafened(),
     }
@@ -88,7 +88,12 @@ fn channels(server: &Server, view: &mut ServerView) {
         .collect();
 }
 
-fn voice_dock(server: &Server) -> Option<VoiceDock> {
+fn voice_dock(rooms: &RoomService) -> Option<VoiceDock> {
+    let server = rooms.active();
+    if rooms.joining() {
+        let text = format!("{} · {NETWORK_ROOM_NAME}", server.suggested_voice_channel());
+        return Some(VoiceDock { connecting: true, text, ..Default::default() });
+    }
     let channel = server.voice_channel()?;
     Some(VoiceDock { text: format!("{channel} · {NETWORK_ROOM_NAME}"), ping: server.voice_ping(), ..Default::default() })
 }
@@ -115,12 +120,12 @@ fn conversation(rooms: &RoomService, settings: &AppSettings, clock: &Clock, chat
     });
     // Num canal criado, quem está numa versão antiga não vê (eles só têm o #geral).
     chat.hint = old_version_hint(if row.channel.is_default() { 0 } else { server.old_version_count() });
-    let state = SelfState { status: settings.status, voice: server.voice_channel(), muted: rooms.microphone_off(), deafened: rooms.deafened(), ..Default::default() };
+    let state = SelfState { status: rooms.status(), voice: server.voice_channel(), muted: rooms.microphone_off(), deafened: rooms.deafened(), ..Default::default() };
     let mine = MemberRow {
         id: me.to_string(),
         name: settings.device_name.clone(),
         palette: rows::palette(me),
-        status: rows::dot(settings.status),
+        status: rows::dot(rooms.status()),
         subtitle: state.text(),
         ..Default::default()
     };
@@ -209,6 +214,8 @@ mod tests {
             version: "2.0.0".into(),
             data: folder.clone(),
             stickers: Arc::new(StickerLibrary::new(folder.join("figurinhas"))),
+            speaker: None,
+            microphone: None,
             wake: Arc::new(|| {}),
         };
         let rooms = RoomService::new(setup, &mut store);

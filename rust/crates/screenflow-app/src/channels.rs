@@ -213,7 +213,8 @@ fn voice_member(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, left: f32
         ui.painter().rect_filled(row, 7.0, solid(theme, "SurfaceHover"));
     }
     let face = Rect::from_min_size(pos2(row.min.x + 6.0, row.center().y - 12.0), vec2(24.0, 24.0));
-    avatar::paint(ui.painter(), gradients, face, &Avatar { name: &member.name, palette: member.palette, photo: None, font_size: 10.5 });
+    let photo = gradients.photo(&member.id);
+    avatar::paint(ui.painter(), gradients, face, &Avatar { name: &member.name, palette: member.palette, photo, font_size: 10.5 });
     if member.speaking {
         ui.painter().circle_stroke(face.center(), 12.0 + 3.0 - 1.0, Stroke::new(2.0, solid(theme, "Success")));
     }

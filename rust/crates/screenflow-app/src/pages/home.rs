@@ -263,7 +263,8 @@ fn person_text(ui: &Ui, theme: &Theme, row: Rect, (x, right): (f32, f32), text: 
 fn friend_row(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, width: f32, row: &FriendRow, actions: &mut Vec<HomeAction>) {
     let (rect, _) = row_frame(ui, theme, width, row.has_name_warning());
     let face = Rect::from_min_size(pos2(rect.min.x + 10.0, rect.center().y - 21.0), vec2(42.0, 42.0));
-    avatar::paint(ui.painter(), gradients, face, &Avatar { name: &row.name, palette: row.palette, photo: None, font_size: 15.0 });
+    let photo = gradients.photo(&row.id);
+    avatar::paint(ui.painter(), gradients, face, &Avatar { name: &row.name, palette: row.palette, photo, font_size: 15.0 });
     if row.is_friend() {
         let fill = if row.online { "Success" } else { "TextSubtle" };
         ui.painter().circle(pos2(face.max.x - 4.5, face.max.y - 4.5), 5.25, solid(theme, fill), Stroke::new(2.5, solid(theme, "Background")));
@@ -328,7 +329,8 @@ fn friend_row(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, width: f32,
 fn stream_row(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, width: f32, row: &StreamRow, actions: &mut Vec<HomeAction>) {
     let (rect, _) = row_frame(ui, theme, width, false);
     let face = Rect::from_min_size(pos2(rect.min.x + 10.0, rect.center().y - 21.0), vec2(42.0, 42.0));
-    avatar::paint(ui.painter(), gradients, face, &Avatar { name: &row.name, palette: row.palette, photo: None, font_size: 15.0 });
+    let photo = gradients.photo(&row.id);
+    avatar::paint(ui.painter(), gradients, face, &Avatar { name: &row.name, palette: row.palette, photo, font_size: 15.0 });
     let label = if row.action_text.is_empty() { "Assistir" } else { &row.action_text };
     let w = widgets::button_width(ui, label, 14.0, 16.0);
     let r = Rect::from_min_size(pos2(rect.max.x - 10.0 - w, rect.center().y - 16.0), vec2(w, 32.0));
@@ -348,7 +350,8 @@ fn stream_row(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, width: f32,
 fn suggestion_row(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, width: f32, row: &Suggestion, actions: &mut Vec<HomeAction>) {
     let (rect, _) = row_frame(ui, theme, width, false);
     let face = Rect::from_min_size(pos2(rect.min.x + 10.0, rect.center().y - 21.0), vec2(42.0, 42.0));
-    avatar::paint(ui.painter(), gradients, face, &Avatar { name: &row.name, palette: row.palette, photo: None, font_size: 15.0 });
+    let photo = gradients.photo(&row.id);
+    avatar::paint(ui.painter(), gradients, face, &Avatar { name: &row.name, palette: row.palette, photo, font_size: 15.0 });
     let w = widgets::button_width(ui, "Enviar pedido", 14.0, 14.0);
     let r = Rect::from_min_size(pos2(rect.max.x - 10.0 - w, rect.center().y - 16.0), vec2(w, 32.0));
     if widgets::primary_button(ui, theme, gradients, r, "Enviar pedido", 14.0).clicked() {
@@ -412,7 +415,8 @@ fn active_card(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, left: f32,
     ui.painter().rect(card, 10.0, solid(theme, "Surface"), Stroke::new(1.0, solid(theme, "Divider")), egui::StrokeKind::Inside);
     let inner = card.shrink(10.0);
     let face = Rect::from_min_size(pos2(inner.min.x, inner.min.y + 3.0), vec2(28.0, 28.0));
-    avatar::paint(ui.painter(), gradients, face, &Avatar { name: &friend.name, palette: friend.palette, photo: None, font_size: 11.0 });
+    let photo = gradients.photo(&friend.id);
+    avatar::paint(ui.painter(), gradients, face, &Avatar { name: &friend.name, palette: friend.palette, photo, font_size: 11.0 });
     ui.painter().circle(pos2(face.max.x - 3.5, face.max.y - 3.5), 4.25, solid(theme, "Success"), Stroke::new(2.5, solid(theme, "Surface")));
     let mut right = inner.max.x;
     if !friend.network_label.is_empty() {

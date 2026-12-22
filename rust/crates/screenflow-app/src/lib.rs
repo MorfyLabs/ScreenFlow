@@ -6,19 +6,25 @@ pub mod captures;
 pub mod channels;
 pub mod demo;
 pub mod demo_stickers;
+pub mod desk;
 #[cfg(windows)]
 pub mod desktop;
+pub mod keys;
 pub mod model;
 pub mod pages;
+pub mod pictures;
 pub mod platform;
 #[cfg(windows)]
 pub mod platform_win;
 pub mod room;
 pub mod shell;
 pub mod snapshot;
+pub mod sounds;
 #[cfg(windows)]
 pub mod startup_win;
 pub mod sticker_art;
 pub mod theme;
 pub mod ui;
 pub mod updates;
+#[cfg(windows)]
+pub mod win;

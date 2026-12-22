@@ -706,7 +706,8 @@ fn profile_card(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, view: &mu
         let top = ui.cursor().min;
         let width = ui.available_width();
         let face = Rect::from_min_size(top + vec2(0.0, 2.0), vec2(84.0, 84.0));
-        avatar::paint(ui.painter(), gradients, face, &Avatar { name: &view.name, palette: 0, photo: None, font_size: 32.0 });
+        let photo = gradients.photo("eu");
+        avatar::paint(ui.painter(), gradients, face, &Avatar { name: &view.name, palette: 0, photo, font_size: 32.0 });
         let x = face.max.x + 18.0;
         let mut column = ui.new_child(UiBuilder::new().max_rect(Rect::from_min_size(pos2(x, top.y), vec2(width - 102.0, f32::INFINITY))).layout(egui::Layout::top_down(egui::Align::Min)));
         column.spacing_mut().item_spacing = egui::Vec2::ZERO;

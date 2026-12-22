@@ -515,6 +515,12 @@ impl NetworkRoom {
         lock(&self.inner.state).peers.snapshot()
     }
 
+    /// Quem está falando agora na voz (sem contar você).
+    pub fn speaking(&self) -> Vec<Uuid> {
+        let now = now_ms();
+        lock(&self.inner.state).peers.all().filter(|peer| peer.is_speaking(now)).map(|peer| peer.id).collect()
+    }
+
     /// Mensagens suas que ainda esperam a confirmação de alguém (são reenviadas a cada segundo, até 5 vezes).
     pub fn awaiting_ack(&self) -> usize {
         lock(&self.inner.state).outbox.len()

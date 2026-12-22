@@ -1,16 +1,53 @@
 //! O Windows de verdade por trás do [`Platform`].
 
+use crate::desk::{DeskEvent, FileDialog, Hotkeys, NativeNotice, Picked, Tray, Watch};
 use crate::pages::settings::Device;
-use crate::platform::Platform;
+use crate::platform::{Frame, KeyWatch, Platform};
 use crate::startup_win;
+use crate::win::shell::{Events, Shell};
+use crate::win::window::{self, Handle};
+use crate::win::{clipboard, dialogs, taskbar};
 use screenflow_net::local_networks::{self, LocalNetworkAddress};
+use screenflow_netroom::room::MicrophoneOpener;
+use screenflow_room::log;
+use screenflow_session::microphone::MicrophoneInput;
+use screenflow_session::speaker_output::{OutputRole, output_opener};
+use screenflow_session::stream_audio::OutputOpener;
+use screenflow_session::voice_engine::VoiceInput;
 use screenflow_update::updater::{self, UpdateError};
-use std::path::Path;
+use screenflow_winaudio::{WindowsMicrophones, WindowsSpeakers};
+use std::path::{Path, PathBuf};
 use std::ptr::{null, null_mut};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
 use windows_sys::Win32::UI::Shell::ShellExecuteW;
 use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
-pub struct Windows;
+pub struct Windows {
+    window: Option<Handle>,
+    data: PathBuf,
+    events: Events,
+    shell: Shell,
+}
+
+impl Windows {
+    /// `window`: a janela do app; `data`: a pasta de dados; `events`: por onde chega o que vem de fora da janela.
+    pub fn new(window: Option<Handle>, data: PathBuf, events: Events) -> Self {
+        Windows { window, data, shell: Shell::start(events.clone()), events }
+    }
+}
+
+fn shell_execute(file: &str, arguments: Option<&str>) -> Result<(), String> {
+    let wide = |text: &str| -> Vec<u16> { text.encode_utf16().chain(Some(0)).collect() };
+    let (file, arguments) = (wide(file), arguments.map(wide));
+    // SAFETY: os textos terminam em zero e vivem durante a chamada; os outros ponteiros são opcionais.
+    let code =
+        unsafe { ShellExecuteW(null_mut(), null(), file.as_ptr(), arguments.as_ref().map_or(null(), |a| a.as_ptr()), null(), SW_SHOWNORMAL) } as usize;
+    // Acima de 32 deu certo (a resposta é um número, e não uma janela).
+    if code > 32 { Ok(()) } else { Err(format!("o Windows respondeu {code}")) }
+}
 
 impl Platform for Windows {
     fn starts_with_windows(&self) -> bool {
@@ -34,14 +71,131 @@ impl Platform for Windows {
     }
 
     fn open(&self, target: &str) -> Result<(), String> {
-        let file: Vec<u16> = target.encode_utf16().chain(Some(0)).collect();
-        // SAFETY: o texto termina em zero e vive durante a chamada; os outros ponteiros são opcionais.
-        let code = unsafe { ShellExecuteW(null_mut(), null(), file.as_ptr(), null(), null(), SW_SHOWNORMAL) } as usize;
-        // Acima de 32 deu certo (a resposta é um número, e não uma janela).
-        if code > 32 { Ok(()) } else { Err(format!("o Windows respondeu {code}")) }
+        shell_execute(target, None)
     }
 
     fn launch_installer(&self, path: &Path) -> Result<(), UpdateError> {
         updater::launch_installer(path)
+    }
+
+    fn reveal(&self, path: &Path) -> Result<(), String> {
+        shell_execute("explorer.exe", Some(&format!("/select,\"{}\"", path.display())))
+    }
+
+    fn events(&self) -> Vec<DeskEvent> {
+        self.events.take()
+    }
+
+    fn set_tray(&self, tray: Option<Tray>) -> bool {
+        self.shell.set_tray(tray);
+        true
+    }
+
+    fn set_hotkeys(&self, keys: Hotkeys) {
+        self.shell.set_hotkeys(keys);
+    }
+
+    fn notify(&self, notice: NativeNotice) {
+        self.shell.notify(notice);
+    }
+
+    fn withdraw(&self, id: &str) {
+        self.shell.withdraw(id.to_owned());
+    }
+
+    fn watch(&self) -> Watch {
+        self.shell.watch()
+    }
+
+    fn watch_activity(&self, on: bool) {
+        self.shell.set_activity(on);
+    }
+
+    fn set_frame(&self, frame: Frame) {
+        if let Some(window) = self.window {
+            window::apply_frame(window, frame.dark, frame.border);
+            window::set_icons(window, frame.accent);
+        }
+        taskbar::update(self.window, &self.data, frame.accent);
+    }
+
+    fn bring_to_front(&self) {
+        if let Some(window) = self.window {
+            window::bring_to_front(window);
+        }
+    }
+
+    fn cover_monitor(&self, active: bool) {
+        if let Some(window) = self.window {
+            window::cover_monitor(window, active);
+        }
+    }
+
+    fn session_done(&self) {
+        self.shell.session_done();
+    }
+
+    fn pick(&self, dialog: FileDialog, picked: Picked) {
+        dialogs::pick(self.window, dialog, picked);
+    }
+
+    fn output(&self, role: OutputRole) -> Option<OutputOpener> {
+        Some(output_opener(Arc::new(WindowsSpeakers), role))
+    }
+
+    fn microphone(&self) -> Option<MicrophoneOpener> {
+        Some(Arc::new(|device: Option<&str>| {
+            let input = MicrophoneInput::new(Arc::new(WindowsMicrophones), device)?;
+            Ok(Box::new(input) as Box<dyn VoiceInput>)
+        }))
+    }
+
+    fn watch_key(&self, key: u16, changed: Arc<dyn Fn(bool) + Send + Sync>) -> Option<KeyWatch> {
+        KeyPoll::start(key, changed).map(|poll| Box::new(poll) as KeyWatch)
+    }
+
+    fn copy_image(&self, image: &image::RgbaImage) -> bool {
+        match clipboard::set_image(image) {
+            Ok(()) => true,
+            Err(error) => {
+                log::warn(&format!("A imagem não foi copiada: {error}"));
+                false
+            }
+        }
+    }
+}
+
+/// Olha uma tecla a cada 15 ms, em qualquer programa (`PushToTalkKeyWatcher`): um atalho global não avisa quando a tecla
+/// sobe, e um gancho de teclado seria pesado e mal visto pelos antitrapaças.
+struct KeyPoll {
+    stop: Arc<AtomicBool>,
+}
+
+impl KeyPoll {
+    fn start(key: u16, changed: Arc<dyn Fn(bool) + Send + Sync>) -> Option<Self> {
+        let stop = Arc::new(AtomicBool::new(false));
+        let stopped = stop.clone();
+        let spawned = std::thread::Builder::new().name("ScreenFlow apertar para falar".into()).spawn(move || {
+            let mut down = false;
+            while !stopped.load(Ordering::SeqCst) {
+                // SAFETY: só lê o estado da tecla.
+                let now = unsafe { GetAsyncKeyState(i32::from(key)) } < 0;
+                if now != down {
+                    down = now;
+                    changed(now);
+                }
+                std::thread::sleep(Duration::from_millis(15));
+            }
+            if down {
+                changed(false);
+            }
+        });
+        spawned.map(|_| KeyPoll { stop }).map_err(|error| log::warn(&format!("Apertar para falar: {error}"))).ok()
+    }
+}
+
+impl Drop for KeyPoll {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::SeqCst);
     }
 }

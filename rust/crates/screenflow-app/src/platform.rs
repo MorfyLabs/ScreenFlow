@@ -1,10 +1,28 @@
-//! O que só o sistema faz (som, registro, abrir uma página, rodar o instalador), atrás de um contrato: o app inteiro roda
-//! nos testes com um Windows de mentira, e no PC com o de verdade (`platform_win.rs`).
+//! O que só o sistema faz (som, registro, abrir uma página, rodar o instalador, o ícone perto do relógio), atrás de um
+//! contrato: o app inteiro roda nos testes com um Windows de mentira, e no PC com o de verdade (`platform_win.rs`). O que
+//! tem um corpo aqui é o que o app sabe viver sem.
 
+use crate::desk::{DeskEvent, FileDialog, Hotkeys, NativeNotice, Picked, Tray, Watch};
 use crate::pages::settings::Device;
+use egui::Color32;
 use screenflow_net::local_networks::LocalNetworkAddress;
+use screenflow_netroom::room::MicrophoneOpener;
+use screenflow_session::speaker_output::OutputRole;
+use screenflow_session::stream_audio::OutputOpener;
 use screenflow_update::updater::UpdateError;
 use std::path::Path;
+use std::sync::Arc;
+
+/// Avisa quando uma tecla desce e quando ela sobe. Ao soltar, para de olhar.
+pub type KeyWatch = Box<dyn Send>;
+
+/// As cores que a moldura, o ícone da janela e os atalhos seguem.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Frame {
+    pub dark: bool,
+    pub accent: Color32,
+    pub border: Color32,
+}
 
 pub trait Platform {
     /// "Abrir o ScreenFlow junto com o Windows" está ligado para esta cópia.
@@ -19,4 +37,71 @@ pub trait Platform {
     fn open(&self, target: &str) -> Result<(), String>;
     /// Roda o instalador da versão nova (ele fecha este programa e abre a versão nova no fim).
     fn launch_installer(&self, path: &Path) -> Result<(), UpdateError>;
+
+    /// Abre o Explorador de Arquivos com o arquivo selecionado.
+    fn reveal(&self, path: &Path) -> Result<(), String> {
+        self.open(&path.parent().unwrap_or(path).to_string_lossy())
+    }
+
+    /// O que chegou de fora da janela desde a última vez.
+    fn events(&self) -> Vec<DeskEvent> {
+        Vec::new()
+    }
+
+    /// O ícone perto do relógio (nada: sem ícone). Devolve se este sistema tem um.
+    fn set_tray(&self, _tray: Option<Tray>) -> bool {
+        false
+    }
+
+    fn set_hotkeys(&self, _keys: Hotkeys) {}
+
+    /// Um aviso do Windows, para quando a janela não está na frente.
+    fn notify(&self, _notice: NativeNotice) {}
+
+    /// Tira da central do Windows um aviso já lido.
+    fn withdraw(&self, _id: &str) {}
+
+    /// O que a presença viu: há quanto tempo ninguém mexe no PC e o programa em tela cheia.
+    fn watch(&self) -> Watch {
+        Watch::default()
+    }
+
+    /// Procurar o programa em tela cheia para mostrar aos outros.
+    fn watch_activity(&self, _on: bool) {}
+
+    fn set_frame(&self, _frame: Frame) {}
+
+    /// Traz a janela para a frente das outras.
+    fn bring_to_front(&self) {}
+
+    /// Cobre o monitor inteiro com a janela, ou deixa de ficar por cima quando ela perde o foco.
+    fn cover_monitor(&self, _active: bool) {}
+
+    /// O app já fechou tudo: o Windows pode terminar de desligar.
+    fn session_done(&self) {}
+
+    /// Um seletor de arquivos ou de pasta; `picked` roda em outra thread.
+    fn pick(&self, _dialog: FileDialog, picked: Picked) {
+        picked(Vec::new());
+    }
+
+    /// Quem abre a caixa de som para cada uso.
+    fn output(&self, _role: OutputRole) -> Option<OutputOpener> {
+        None
+    }
+
+    /// Quem abre o microfone.
+    fn microphone(&self) -> Option<MicrophoneOpener> {
+        None
+    }
+
+    /// Olha uma tecla (ou botão do mouse) em qualquer programa. O código é o do Windows.
+    fn watch_key(&self, _key: u16, _changed: Arc<dyn Fn(bool) + Send + Sync>) -> Option<KeyWatch> {
+        None
+    }
+
+    /// Copia uma imagem para a área de transferência.
+    fn copy_image(&self, _image: &image::RgbaImage) -> bool {
+        false
+    }
 }

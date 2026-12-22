@@ -17,18 +17,15 @@ fn main() {
         }
         return;
     }
-    run();
+    run(&args[1..]);
 }
 
 #[cfg(windows)]
-fn run() {
-    if let Err(e) = screenflow_app::desktop::run() {
-        eprintln!("ScreenFlow: {e}");
-        std::process::exit(1);
-    }
+fn run(args: &[String]) {
+    std::process::exit(screenflow_app::desktop::run(args));
 }
 
 #[cfg(not(windows))]
-fn run() {
+fn run(_: &[String]) {
     eprintln!("O ScreenFlow só roda no Windows (aqui só o modo --capturas).");
 }

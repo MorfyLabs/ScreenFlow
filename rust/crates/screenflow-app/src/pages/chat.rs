@@ -376,7 +376,8 @@ fn message_row(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect
     let mut y = slot.min.y;
     if message.show_header {
         let face = Rect::from_min_size(pos2(rect.min.x + 66.0 - 14.0 - 38.0, y + 2.0), vec2(38.0, 38.0));
-        avatar::paint(ui.painter(), gradients, face, &Avatar { name: &message.author, palette: message.palette, photo: None, font_size: 15.0 });
+        let photo = gradients.photo(&message.id);
+        avatar::paint(ui.painter(), gradients, face, &Avatar { name: &message.author, palette: message.palette, photo, font_size: 15.0 });
         let name_key = message.name_color.unwrap_or(if message.mine { "AccentText" } else { "Text" });
         let name = widgets::text(ui, pos2(left, y), Align2::LEFT_TOP, &message.author, font(14.0, Weight::SemiBold), solid(theme, name_key));
         let mut x = name.max.x;
@@ -625,7 +626,8 @@ fn activity_card(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, (left, w
     ui.painter().rect(card, 10.0, solid(theme, "Surface"), Stroke::new(1.0, solid(theme, "Divider")), egui::StrokeKind::Inside);
     let row = Rect::from_min_size(card.min + vec2(11.0, 11.0), vec2(width - 22.0, LINES));
     let face = Rect::from_min_size(pos2(row.min.x, row.center().y - 12.0), vec2(24.0, 24.0));
-    avatar::paint(ui.painter(), gradients, face, &Avatar { name: &activity.name, palette: activity.palette, photo: None, font_size: 9.5 });
+    let photo = gradients.photo(&activity.id);
+    avatar::paint(ui.painter(), gradients, face, &Avatar { name: &activity.name, palette: activity.palette, photo, font_size: 9.5 });
     avatar::status_dot(ui.painter(), theme, face, activity.status, "Surface", 8.0, 2.0);
     let mut right = row.max.x;
     let mut watch = false;
@@ -676,7 +678,8 @@ fn member_row(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, left: f32, 
     let x = face.max.x + 10.0;
     let max_w = right - x;
     let fade = |c: Color32| c.gamma_multiply(opacity);
-    avatar::paint(&painter, gradients, face, &Avatar { name: &member.name, palette: member.palette, photo: None, font_size: 12.5 });
+    let photo = gradients.photo(&member.id);
+    avatar::paint(&painter, gradients, face, &Avatar { name: &member.name, palette: member.palette, photo, font_size: 12.5 });
     if !member.offline {
         avatar::status_dot(&painter, theme, face, member.status, "Background", 11.0, 2.5);
     }

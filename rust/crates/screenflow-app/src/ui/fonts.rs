@@ -72,7 +72,7 @@ pub fn definitions(icons: Option<Vec<u8>>) -> FontDefinitions {
         defs.font_data.insert(ICONS.to_string(), Arc::new(FontData::from_owned(bytes)));
     }
     // Os emojis do texto (🎮 no chat): a Segoe UI Emoji do Windows, como reserva depois da Inter. O egui desenha só o
-    // contorno (sem as cores da fonte), diferente do WPF.
+    // contorno, sem as cores da fonte, como o WPF.
     let has_emoji = match system_emoji() {
         Some(bytes) => {
             defs.font_data.insert(EMOJI.to_string(), Arc::new(FontData::from_owned(bytes)));

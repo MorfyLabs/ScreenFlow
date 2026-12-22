@@ -1,0 +1,99 @@
+//! A voz na janela: entrar e sair de um canal (com o microfone abrindo fora da thread da tela), a tecla de falar e quem
+//! está falando agora.
+
+use super::{App, Command};
+use crate::pages::settings::Nav;
+use crate::platform::KeyWatch;
+use crate::ui::toast::ToastKind;
+use egui::Context;
+use screenflow_room::log;
+use screenflow_room::notifications::{NotificationKind, NotificationRecord, now_ticks};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+/// De quanto em quanto tempo o anel de quem está falando é conferido.
+const SPEAKING_EVERY: Duration = Duration::from_millis(150);
+
+#[derive(Default)]
+pub(super) struct VoiceKeys {
+    /// A tecla olhada agora e quem olha.
+    watching: Option<(String, Option<KeyWatch>)>,
+    next_speaking: Option<Instant>,
+}
+
+impl App {
+    /// Entra num canal de voz do servidor aberto (ou, já na voz, muda para ele). `open`: mostra a chamada em seguida.
+    pub(super) fn join_voice(&mut self, ctx: &Context, channel: &str, open: bool) {
+        let (room, name) = match self.rooms.join(&mut self.store, channel) {
+            Ok(Some(room)) => room,
+            Ok(None) => {
+                if open {
+                    self.open_call(ctx);
+                }
+                return;
+            }
+            Err(problem) => return self.voice_problem(ctx, problem),
+        };
+        self.jobs.run(
+            "entrar na voz",
+            move || room.join_voice(None, Some(&name)),
+            move |app, ctx, result| {
+                app.rooms.joined();
+                match result {
+                    Ok(()) if open => app.open_call(ctx),
+                    Ok(()) => {}
+                    Err(problem) => app.voice_problem(ctx, problem),
+                }
+            },
+        );
+    }
+
+    fn voice_problem(&mut self, ctx: &Context, problem: String) {
+        log::warn(&format!("Não deu para entrar na voz: {problem}"));
+        if self.in_background(ctx) {
+            let record = NotificationRecord {
+                id: format!("voice:{}", now_ticks()),
+                kind: NotificationKind::SYSTEM,
+                title: "Não deu para entrar na voz".into(),
+                body: problem.clone(),
+                ..Default::default()
+            };
+            let notice = crate::desk::NativeNotice { id: record.id.clone(), title: record.title.clone(), body: problem, quiet: true, ..Default::default() };
+            self.notice(ctx, record, Some(("Escolher o microfone", Command::Settings(Nav::Voice))));
+            self.platform.notify(notice);
+        } else {
+            self.toasts.push_with(ToastKind::Warning, problem, "Escolher o microfone", Command::Settings(Nav::Voice));
+        }
+    }
+
+    pub(super) fn leave_voice(&mut self, _ctx: &Context) {
+        if let Some(room) = self.rooms.voice_room() {
+            room.leave_voice();
+        }
+    }
+
+    /// A cada volta: a tecla de falar só é olhada na voz, e o anel de quem fala segue o som.
+    pub(super) fn sync_voice(&mut self, ctx: &Context) {
+        let settings = &self.store.current;
+        let wanted = (settings.push_to_talk && self.rooms.in_voice()).then(|| settings.push_to_talk_key.clone());
+        if self.voice_keys.watching.as_ref().map(|(key, _)| key) != wanted.as_ref() {
+            self.voice_keys.watching = None;
+            if let Some(key) = wanted {
+                let watch = crate::keys::virtual_key(&key).zip(self.rooms.voice_room()).and_then(|(code, room)| {
+                    self.platform.watch_key(code, Arc::new(move |held| room.set_talk_key(held)))
+                });
+                self.voice_keys.watching = Some((key, watch));
+            }
+        }
+        if !self.rooms.in_voice() {
+            self.voice_keys.next_speaking = None;
+            return;
+        }
+        let now = Instant::now();
+        if self.voice_keys.next_speaking.is_none_or(|at| now >= at) {
+            self.voice_keys.next_speaking = Some(now + SPEAKING_EVERY);
+            self.rooms.update_speaking();
+        }
+        ctx.request_repaint_after(SPEAKING_EVERY);
+    }
+}
