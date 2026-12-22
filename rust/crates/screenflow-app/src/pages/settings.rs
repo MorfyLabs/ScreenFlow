@@ -32,7 +32,6 @@ pub enum Nav {
     Voice,
     Stream,
     Network,
-    PrivateNetwork,
     Themes,
     Updates,
     Shortcuts,
@@ -50,7 +49,6 @@ const NAV_MAIN: [(Nav, &str); 10] = [
     (Nav::Voice, "Voz e áudio"),
     (Nav::Stream, "Vídeo e transmissão"),
     (Nav::Network, "Rede (Tailscale / Radmin)"),
-    (Nav::PrivateNetwork, "Rede privada"),
     (Nav::Themes, "Temas"),
     (Nav::Updates, "Atualizações"),
     (Nav::Shortcuts, "Atalhos"),
@@ -608,7 +606,7 @@ fn window(ui: &mut Ui, screen: Rect, theme: &Theme, gradients: &mut Gradients, i
                 None if view.nav == Nav::Updates => actions.extend(updates::page(&mut page, theme, gradients, images, &view.updates).into_iter().map(SettingsAction::Updates)),
                 None if view.nav == Nav::Monitor => actions.extend(monitor::page(&mut page, theme, gradients, &mut view.monitor)),
                 None if view.nav == Nav::Overview => actions.extend(overview::page(&mut page, theme, gradients, images, &mut view.overview)),
-                None => not_ported(&mut page, theme, view.nav, &mut actions),
+                None => {}
             }
             page.add_space(40.0);
             let used = page.min_rect().height();
@@ -665,18 +663,6 @@ fn nav_list(ui: &mut Ui, theme: &Theme, rect: Rect, view: &mut SettingsView, act
 }
 
 /// As telas da lista que ainda não foram passadas para a versão em Rust (a Rede privada): dizem isso em vez de fingir que funcionam.
-fn not_ported(ui: &mut Ui, theme: &Theme, nav: Nav, _actions: &mut [SettingsAction]) {
-    let title = match nav {
-        Nav::PrivateNetwork => "Rede privada",
-        _ => "Configurações",
-    };
-    ui.add_space(22.0);
-    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 44.0), Sense::hover());
-    widgets::text(ui, pos2(r.min.x, r.center().y), Align2::LEFT_CENTER, title, font(tokens::FONT_SIZE_PAGE, Weight::Display), solid(theme, "Text"));
-    ui.add_space(18.0);
-    form::paragraph(ui, "Esta tela ainda está sendo passada para a versão nova do ScreenFlow.", font(tokens::FONT_SIZE_SUBTITLE, Weight::Regular), solid(theme, "TextMuted"), 22.0);
-}
-
 fn settings_page(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, images: &mut Images, view: &mut SettingsView, tab: Tab, actions: &mut Vec<SettingsAction>) {
     // O título e o botão de salvar (`Margin="0,22,0,6"`).
     ui.add_space(22.0);

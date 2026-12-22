@@ -1063,6 +1063,7 @@ mod tests {
         commands: Vec<ViewportCommand>,
         folder: PathBuf,
         shapes: Vec<egui::epaint::ClippedShape>,
+        size: egui::Vec2,
     }
 
     impl Bench {
@@ -1084,21 +1085,23 @@ mod tests {
                 startup: Startup::default(),
             };
             let app = App::new(&ctx, setup);
-            Bench { ctx, app, seen, newer, checks, commands: Vec::new(), folder, shapes: Vec::new() }
+            Bench { ctx, app, seen, newer, checks, commands: Vec::new(), folder, shapes: Vec::new(), size: vec2(1320.0, 860.0) }
         }
 
         /// Um quadro inteiro (`logic` e `ui`), como no eframe.
         fn frame(&mut self, events: Vec<Event>) {
-            let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(1320.0, 860.0))), events, ..Default::default() };
+            let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), self.size)), events, ..Default::default() };
             let app = &mut self.app;
-            let output = self.ctx.run_ui(input, |ui| {
+            let mut output = self.ctx.run_ui(input, |ui| {
                 app.logic(&ui.ctx().clone());
                 app.ui(ui);
             });
             for viewport in output.viewport_output.into_values() {
                 self.commands.extend(viewport.commands);
             }
-            self.shapes = output.shapes;
+            self.shapes = std::mem::take(&mut output.shapes);
+            // Sem placa de vídeo nos testes: as texturas pedidas são descartadas de propósito.
+            output.textures_delta.clear();
         }
 
         /// Os textos desenhados à direita de `x`, com a altura de cada um.
@@ -1335,6 +1338,89 @@ mod tests {
             }
         }
         assert!(long >= 3, "as abas compridas: {long}");
+    }
+
+    /// Números ao acaso, sempre os mesmos para a mesma semente.
+    struct Dice(u64);
+
+    impl Dice {
+        fn next(&mut self, below: u64) -> u64 {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            self.0 % below
+        }
+    }
+
+    /// Clica, rola, digita e muda o tamanho da janela ao acaso no app inteiro: nada pode derrubar nem travar. Com
+    /// `SF_BAGUNCA=sementes:passos` roda mais tempo.
+    #[test]
+    fn random_use_never_crashes_the_app() {
+        let (seeds, steps) = std::env::var("SF_BAGUNCA")
+            .ok()
+            .and_then(|v| v.split_once(':').map(|(a, b)| (a.parse().unwrap_or(2), b.parse().unwrap_or(400))))
+            .unwrap_or((2u64, 400u32));
+        let first: u64 = std::env::var("SF_SEMENTE").ok().and_then(|v| v.parse().ok()).unwrap_or(1);
+        for seed in first..first + seeds {
+            let (mut bench, mut bia) = (quiet(), Pc::open("Bia", |_| {}));
+            bench.open_room();
+            bia.call(&bench.app.rooms);
+            bench.with(&mut bia, "os dois se verem", |_, b| !b.names().is_empty());
+            let mut dice = Dice(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
+            let mut log: Vec<String> = Vec::new();
+            for step in 0..steps {
+                let size = bench.size;
+                let at = pos2(dice.next(size.x as u64) as f32, dice.next(size.y as u64) as f32);
+                let kind = dice.next(100);
+                log.push(format!("{step}: {kind} em {at:?} ({size:?})"));
+                if log.len() > 12 {
+                    log.remove(0);
+                }
+                let started = Instant::now();
+                let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match kind {
+                    0..=54 => bench.click(at),
+                    55..=59 => {
+                        let button = |pressed| Event::PointerButton { pos: at, button: PointerButton::Secondary, pressed, modifiers: Default::default() };
+                        bench.frame(vec![Event::PointerMoved(at)]);
+                        bench.frame(vec![button(true)]);
+                        bench.frame(vec![button(false)]);
+                    }
+                    60..=69 => bench.wheel(at, if dice.next(2) == 0 { -300.0 } else { 300.0 }),
+                    70..=77 => {
+                        let text = ["oi", "@Bia ", "https://exemplo.invalido/x.gif", "ç ã é 🎉", "1.2.3.4:47810", "", " ", "/", "a"][dice.next(9) as usize];
+                        bench.frame(vec![Event::Text(text.into())]);
+                    }
+                    78..=85 => {
+                        let key = [egui::Key::Escape, egui::Key::Enter, egui::Key::Tab, egui::Key::ArrowUp, egui::Key::ArrowDown, egui::Key::Backspace, egui::Key::Delete, egui::Key::F3, egui::Key::F][dice.next(9) as usize];
+                        bench.key(key, Default::default());
+                    }
+                    86..=89 => {
+                        let to = pos2(dice.next(size.x as u64) as f32, dice.next(size.y as u64) as f32);
+                        let button = |pos, pressed| Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Default::default() };
+                        bench.frame(vec![Event::PointerMoved(at)]);
+                        bench.frame(vec![button(at, true)]);
+                        bench.frame(vec![Event::PointerMoved(to)]);
+                        bench.frame(vec![button(to, false)]);
+                    }
+                    90..=92 => bench.size = [vec2(1320.0, 860.0), vec2(1100.0, 700.0), vec2(1920.0, 1040.0), vec2(1000.0, 660.0)][dice.next(4) as usize],
+                    93..=95 => {
+                        use crate::pages::settings::Nav;
+                        let tabs = [Nav::Profile, Nav::Voice, Nav::Stream, Nav::Network, Nav::Themes, Nav::Updates, Nav::Shortcuts, Nav::Notifications, Nav::Privacy, Nav::Player, Nav::Server, Nav::Transmit, Nav::Monitor, Nav::Overview];
+                        bench.app.open_settings(tabs[dice.next(tabs.len() as u64) as usize]);
+                        bench.frame(vec![]);
+                    }
+                    96..=97 => {
+                        let _ = bia.server().send("oi de volta", None, None);
+                        std::thread::sleep(Duration::from_millis(30));
+                        bia.poll();
+                        bench.frame(vec![]);
+                    }
+                    _ => bench.frame(vec![]),
+                }));
+                assert!(done.is_ok(), "semente {seed}, passo {step}:\n{}", log.join("\n"));
+                assert!(started.elapsed() < Duration::from_secs(5), "travou: semente {seed}, passo {step}:\n{}", log.join("\n"));
+            }
+        }
     }
 
     fn quiet() -> Bench {

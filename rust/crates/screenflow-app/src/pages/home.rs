@@ -145,16 +145,16 @@ pub fn show(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, home: &mut Ho
     let rect = ui.max_rect();
     let side = Rect::from_min_max(pos2(rect.max.x - ACTIVE_WIDTH, rect.min.y), rect.max);
     let main = Rect::from_min_max(rect.min, pos2(side.min.x, rect.max.y));
-    header(ui, theme, gradients, main, home, &mut actions);
-    list(ui, theme, gradients, Rect::from_min_max(pos2(main.min.x, main.min.y + 48.0), main.max), home, &mut actions);
+    let top = header(ui, theme, gradients, main, home, &mut actions);
+    list(ui, theme, gradients, Rect::from_min_max(pos2(main.min.x, main.min.y + top), main.max), home, &mut actions);
     active_panel(ui, theme, gradients, side, home, &mut actions);
     actions
 }
 
-fn header(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, main: Rect, home: &Home, actions: &mut Vec<HomeAction>) {
-    let bar = Rect::from_min_size(main.min, vec2(main.width(), 48.0));
-    let y = bar.center().y;
-    let x = bar.min.x + 16.0;
+/// Desenha as abas e devolve a altura que usou: na janela pequena elas descem para outra linha.
+fn header(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, main: Rect, home: &Home, actions: &mut Vec<HomeAction>) -> f32 {
+    let mut y = main.min.y + 24.0;
+    let x = main.min.x + 16.0;
     ui.painter().text(pos2(x + 8.0, y), Align2::CENTER_CENTER, glyph::PEOPLE, icon(15.0), solid(theme, "TextMuted"));
     let title = widgets::text(ui, pos2(x + 16.0 + 8.0, y), Align2::LEFT_CENTER, "Amigos", font(14.5, Weight::DisplayBold), solid(theme, "Text"));
     let mut x = title.max.x + 22.0;
@@ -170,6 +170,9 @@ fn header(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, main: Rect, hom
         let badge = (tab == HomeTab::Pending && pending > 0).then(|| unread_text(pending as u32));
         let badge_w = badge.as_ref().map(|t| 7.0 + (widgets::text_width(ui, t, font(10.5, Weight::Bold)) + 10.0).max(18.0)).unwrap_or(0.0);
         let width = widgets::text_width(ui, label, font(13.0, Weight::SemiBold)) + 28.0 + badge_w;
+        if x + width > main.max.x - 8.0 {
+            (x, y) = (main.min.x + 16.0, y + 36.0);
+        }
         let r = Rect::from_min_size(pos2(x, y - 16.0), vec2(width, 32.0));
         if widgets::segment(ui, theme, r, label, home.tab == tab).clicked() {
             actions.push(HomeAction::Tab(tab));
@@ -180,7 +183,9 @@ fn header(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, main: Rect, hom
         }
         x = r.max.x;
     }
-    widgets::divider(ui, theme, Rect::from_min_size(pos2(bar.min.x, bar.max.y - 1.0), vec2(bar.width(), 1.0)));
+    let height = y - main.min.y + 24.0;
+    widgets::divider(ui, theme, Rect::from_min_size(pos2(main.min.x, main.min.y + height - 1.0), vec2(main.width(), 1.0)));
+    height
 }
 
 fn list(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, area: Rect, home: &mut Home, actions: &mut Vec<HomeAction>) {
