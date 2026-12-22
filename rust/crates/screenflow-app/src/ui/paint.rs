@@ -38,6 +38,8 @@ pub struct Gradients {
     /// A foto de cada pessoa, pelo id dela.
     photos: HashMap<String, TextureHandle>,
     pictures: Pictures,
+    /// As figurinhas das conversas.
+    pub stickers: crate::sticker_art::ChatArt,
 }
 
 /// As imagens do chat (e os emojis dos servidores), pelo arquivo de cada uma. A tela pede o que vai mostrar; as que não

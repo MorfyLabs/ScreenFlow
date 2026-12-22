@@ -269,6 +269,7 @@ pub struct ChatView {
     pub files: Vec<PendingRow>,
     /// Gravando uma mensagem de voz, ou ouvindo antes de mandar.
     pub voice: Option<VoiceBar>,
+    pub sticker: Option<StickerDraft>,
     /// Um castigo por enquete: o que aparece em cima da caixa de escrever.
     pub restriction: Option<Restriction>,
     /// Quem dá para chamar com @.
@@ -475,6 +476,7 @@ pub struct Message {
     pub invite: Option<String>,
     pub file: Option<Box<FileCard>>,
     pub voice: Option<Box<VoiceCard>>,
+    pub sticker: Option<Box<StickerCard>>,
     pub reactions: Vec<Reaction>,
     /// Dá para reagir e responder (só nos canais).
     pub can_react: bool,
@@ -495,6 +497,32 @@ pub enum VoiceState {
     Failed,
     /// Chegou, mas não abre.
     Broken,
+}
+
+/// Uma figurinha numa mensagem.
+#[derive(Clone, Debug)]
+pub struct StickerCard {
+    pub sticker: screenflow_room::attachments::ChatSticker,
+    pub author: Uuid,
+    pub mine: bool,
+    /// Acabou de chegar: o som pode tocar sozinho, se a pessoa quis.
+    pub fresh: bool,
+    pub state: VoiceState,
+    /// Anima sempre (senão, só com o mouse em cima ou com o som).
+    pub animate: bool,
+    pub repeat: bool,
+    /// Tocando o som: há quanto tempo, em ms (nada enquanto abre).
+    pub playing: Option<Option<i64>>,
+    pub sound_problem: &'static str,
+}
+
+/// A figurinha pronta para mandar.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StickerDraft {
+    /// O nome dela entre as figurinhas da tela.
+    pub key: String,
+    pub title: String,
+    pub text: String,
 }
 
 /// O player de uma mensagem de voz.

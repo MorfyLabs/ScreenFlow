@@ -33,8 +33,12 @@ pub enum StickerAction {
     Pick(String),
     Create,
     Import,
-    /// Botão direito: favoritar ou tirar das favoritas.
-    Favorite(String, bool),
+    /// Botão direito numa figurinha, com o pacote aberto.
+    Menu(String, Option<Uuid>),
+    /// Botão direito na aba de um pacote.
+    PackMenu(Uuid),
+    /// O botão do som da prévia.
+    Sound(String),
 }
 
 /// Uma aba do painel.
@@ -160,6 +164,13 @@ pub struct StickerPanel {
     pub tab: Option<String>,
     /// A figurinha da prévia (a última com o mouse em cima) e quando ela começou a tocar.
     pub preview: Option<(String, f64)>,
+    /// Um menu ou uma pergunta por cima: clicar fora não fecha.
+    pub held: bool,
+    /// A figurinha cujo som está tocando.
+    pub sound: Option<String>,
+    /// Havia uma busca escrita antes deste quadro (Esc limpa a busca antes de fechar).
+    was_searching: bool,
+    focus: bool,
     /// O quadro em que abriu (o clique que abriu não fecha).
     opened_pass: u64,
 }
@@ -171,6 +182,7 @@ impl StickerPanel {
         self.at = at;
         self.search.clear();
         self.preview = None;
+        self.focus = true;
         self.opened_pass = ctx.cumulative_pass_nr();
     }
 }
@@ -194,7 +206,10 @@ pub fn show(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, panel: &mut S
         });
     let pass = ui.ctx().cumulative_pass_nr();
     let clicked_outside = ui.input(|i| i.pointer.any_click()) && !area.response.contains_pointer() && pass != panel.opened_pass;
-    if clicked_outside || ui.input(|i| i.key_pressed(egui::Key::Escape)) || actions.iter().any(|a| matches!(a, StickerAction::Pick(_) | StickerAction::Create | StickerAction::Import)) {
+    let escape = ui.input(|i| i.key_pressed(egui::Key::Escape));
+    if (escape && !panel.held && !panel.search.is_empty()) || (escape && panel.was_searching) {
+        panel.search.clear();
+    } else if (!panel.held && (clicked_outside || escape)) || actions.iter().any(|a| matches!(a, StickerAction::Pick(_) | StickerAction::Create | StickerAction::Import)) {
         panel.open = false;
     }
     actions
@@ -229,7 +244,13 @@ fn body(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, card: Rect, parts
     painter.text(pos2(create.min.x + 14.0 + 12.0 + 7.0, create.center().y), Align2::LEFT_CENTER, "Criar", font(14.0, Weight::SemiBold), ink);
     let search = Rect::from_min_max(row.min, pos2(create.min.x - 8.0, row.max.y));
     let style = BoxStyle { placeholder: "Procurar pelo nome ou etiqueta", font: font(14.0, Weight::Regular), padding: vec2(12.0, 8.0), password: false };
-    widgets::text_box_styled(ui, theme, search, &mut panel.search, &style);
+    panel.was_searching = !panel.search.is_empty();
+    let typed = widgets::text_box_styled(ui, theme, search, &mut panel.search, &style);
+    if std::mem::take(&mut panel.focus) {
+        typed.request_focus();
+    }
+    // Enter escolhe a primeira que apareceu.
+    let first = typed.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
 
     // Recentes, favoritas e os pacotes.
     let tabs = tabs(&library.packs());
@@ -272,6 +293,9 @@ fn body(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, card: Rect, parts
             panel.tab = Some(tab.key());
             panel.search.clear();
         }
+        if response.secondary_clicked() && let Tab::Pack(pack) = tab {
+            actions.push(StickerAction::PackMenu(pack.id));
+        }
     }
     let divider_y = strip.max.y + 8.0;
     widgets::divider(ui, theme, Rect::from_min_size(pos2(card.min.x, divider_y - 1.0), vec2(card.width(), 1.0)));
@@ -281,12 +305,17 @@ fn body(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, card: Rect, parts
     widgets::divider(ui, theme, Rect::from_min_size(footer.min, vec2(footer.width(), 1.0)));
     let grid = Rect::from_min_max(pos2(card.min.x, divider_y), pos2(card.max.x, footer.min.y));
     let content = content(library, &tabs, &key, &panel.search);
+    if let Some(info) = content.stickers.first().filter(|_| first) {
+        actions.push(StickerAction::Pick(info.id.clone()));
+    }
     if content.stickers.is_empty() {
         empty(ui, theme, grid, &content.empty);
     } else {
         cells(ui, theme, grid, &content, Parts { panel, library, art }, actions);
     }
-    preview(ui, theme, footer, panel, library, art);
+    if let Some(id) = preview(ui, theme, footer, panel, library, art) {
+        actions.push(StickerAction::Sound(id));
+    }
 }
 
 fn cells(ui: &mut Ui, theme: &Theme, grid: Rect, content: &Content, parts: Parts, actions: &mut Vec<StickerAction>) {
@@ -330,13 +359,10 @@ fn cells(ui: &mut Ui, theme: &Theme, grid: Rect, content: &Content, parts: Parts
                     if response.clicked() {
                         actions.push(StickerAction::Pick(info.id.clone()));
                     }
-                    response.context_menu(|menu| {
-                        let favorite = library.is_favorite(&info.id);
-                        if menu.button(if favorite { "Tirar das favoritas" } else { "Favoritar" }).clicked() {
-                            actions.push(StickerAction::Favorite(info.id.clone(), !favorite));
-                            menu.close();
-                        }
-                    });
+                    if response.secondary_clicked() {
+                        panel.preview = Some((info.id.clone(), now));
+                        actions.push(StickerAction::Menu(info.id.clone(), content.pack));
+                    }
                 }
             }
             ui.add_space(8.0);
@@ -369,9 +395,9 @@ fn empty(ui: &mut Ui, theme: &Theme, grid: Rect, (title, text): &(String, String
     ui.painter().galley(pos2(grid.center().x, y + title_h + 4.0), centered, Color32::PLACEHOLDER);
 }
 
-fn preview(ui: &mut Ui, theme: &Theme, footer: Rect, panel: &StickerPanel, library: &StickerLibrary, art: &mut ArtCache) {
-    let Some((id, started)) = &panel.preview else { return };
-    let Some(info) = library.find(id) else { return };
+fn preview(ui: &mut Ui, theme: &Theme, footer: Rect, panel: &StickerPanel, library: &StickerLibrary, art: &mut ArtCache) -> Option<String> {
+    let (id, started) = panel.preview.as_ref()?;
+    let info = library.find(id)?;
     let inner = Rect::from_min_max(footer.min + vec2(14.0, 10.0), footer.max - vec2(14.0, 10.0));
     let face = Rect::from_min_size(pos2(inner.min.x, inner.center().y - 29.0), vec2(58.0, 58.0));
     if let Some(a) = art.get(ui.ctx(), library, id) {
@@ -383,12 +409,31 @@ fn preview(ui: &mut Ui, theme: &Theme, footer: Rect, panel: &StickerPanel, libra
         }
     }
     let x = face.max.x + 12.0;
-    let width = inner.max.x - x;
+    let mut width = inner.max.x - x;
     let cy = inner.center().y;
-    let name = if info.name.is_empty() { "Figurinha" } else { &info.name };
+    let mut sound = None;
+    if info.has_audio() {
+        let playing = panel.sound.as_ref() == Some(id);
+        let tip = if playing { "Pausar o som".to_owned() } else { format!("Tocar o som ({})", screenflow_media::voice_note::clock(info.audio_ms)) };
+        if sound_button(ui, theme, Rect::from_center_size(pos2(inner.max.x - 13.0, cy), vec2(26.0, 26.0)), if playing { "\u{E769}" } else { g::PLAY }).on_hover_text(tip).clicked() {
+            sound = Some(id.clone());
+        }
+        width -= 34.0;
+    }
+    let name = if info.name.is_empty() { "Sem nome" } else { &info.name };
     widgets::text_trimmed(ui, pos2(x, cy - 27.0), name, font(14.0, Weight::SemiBold), solid(theme, "Text"), width);
     widgets::text_trimmed(ui, pos2(x, cy - 8.0), &details(&info), font(12.0, Weight::Regular), solid(theme, "TextSubtle"), width);
     widgets::text_trimmed(ui, pos2(x, cy + 9.0), "Clique para preparar · botão direito para mais opções", font(12.0, Weight::Regular), solid(theme, "TextSubtle"), width);
+    sound
+}
+
+/// O botão redondo de tocar o som (`StickerSoundButton`).
+pub fn sound_button(ui: &Ui, theme: &Theme, rect: Rect, glyph: &str) -> egui::Response {
+    let response = widgets::hit(ui, rect);
+    let opacity = if response.hovered() { 0.86 } else { 1.0 };
+    ui.painter().circle_filled(rect.center(), 13.0, solid(theme, "Accent").gamma_multiply(opacity));
+    ui.painter().text(rect.center() + vec2(0.5, 0.0), Align2::CENTER_CENTER, glyph, icon(11.0), solid(theme, "OnAccent"));
+    response
 }
 
 #[cfg(test)]

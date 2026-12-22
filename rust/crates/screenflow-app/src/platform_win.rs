@@ -190,6 +190,10 @@ impl Platform for Windows {
         Some(crate::win::media_info::video_preview)
     }
 
+    fn media_reader(&self) -> Option<crate::sticker_source::MediaReader> {
+        Some(crate::win::media_reader::READER)
+    }
+
     fn copy_image(&self, image: &image::RgbaImage) -> bool {
         match clipboard::set_image(image) {
             Ok(()) => true,

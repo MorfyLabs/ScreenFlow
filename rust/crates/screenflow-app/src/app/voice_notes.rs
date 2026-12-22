@@ -176,7 +176,12 @@ fn decode(data: &[u8], voice: &ChatVoice) -> Option<Vec<f32>> {
         None => data.to_vec(),
     };
     let note = VoiceNote::try_decode(&opened).filter(|note| (note.duration_ms - voice.duration_ms).abs() <= voice_note::FRAME_MS)?;
-    let mut decoder = OpusDecoder::new(1, "mensagem de voz").map_err(|error| log::warn(&format!("A mensagem de voz não abriu: {error}"))).ok()?;
+    samples(&note, "mensagem de voz")
+}
+
+/// O som inteiro de uma mensagem de voz ou de uma figurinha.
+pub(super) fn samples(note: &VoiceNote, name: &str) -> Option<Vec<f32>> {
+    let mut decoder = OpusDecoder::new(1, name).map_err(|error| log::warn(&format!("O som não abriu ({name}): {error}"))).ok()?;
     let frame = voice_note::FRAME_SAMPLES as usize;
     let mut samples = Vec::with_capacity(note.packets.len() * frame);
     for packet in &note.packets {
@@ -213,6 +218,11 @@ impl VoiceNotes {
         Self { played: Some(played), ..Default::default() }
     }
 
+    /// Alguma coisa tocando ou gravando.
+    pub fn busy(&self) -> bool {
+        self.recording.is_some() || self.playing.as_ref().is_some_and(|playing| playing.paused.is_none())
+    }
+
     pub fn take_changed(&mut self) -> bool {
         std::mem::take(&mut self.changed)
     }
@@ -247,7 +257,7 @@ impl VoiceNotes {
     }
 
     /// Para de tocar e guarda onde estava.
-    fn stop(&mut self) {
+    pub fn stop(&mut self) {
         let Some(playing) = self.playing.take() else { return };
         self.version += 1;
         if let Some(clip) = playing.clip {
@@ -300,6 +310,7 @@ impl App {
                 self.voices.fill(card, speed);
             }
         }
+        self.fill_stickers();
     }
 
     /// Os arquivos que chegaram, onde está o que toca e a gravação de agora. Devolve se a tela mudou.
@@ -331,7 +342,8 @@ impl App {
             }
         }
         self.sync_recording(ctx);
-        self.voices.take_changed()
+        let stickers = self.sync_stickers(ctx, arrived);
+        self.voices.take_changed() || stickers
     }
 
     pub(super) fn voice_action(&mut self, ctx: &Context, id: &str, act: VoiceAct) {
@@ -397,6 +409,7 @@ impl App {
     }
 
     fn play_voice(&mut self, id: &str) {
+        self.chat_stickers.stop();
         self.voices.stop();
         let (Some(item), Some(blobs)) = (self.voices.items.get(id), self.rooms.blobs()) else { return };
         self.voices.version += 1;
@@ -459,6 +472,7 @@ impl App {
             return self.toasts.push(ToastKind::Info, "Este PC não grava mensagens de voz.");
         };
         // Nada tocando enquanto grava: o microfone pegaria o som.
+        self.chat_stickers.stop();
         self.voices.stop();
         let place = self.place(direct);
         self.voices.recording = Some(Recording { direct, place, recorder: None, frames: 0, changed: Instant::now() });
@@ -650,5 +664,6 @@ impl App {
     pub(super) fn close_voices(&mut self) {
         self.voices.recording = None;
         self.voices.stop();
+        self.chat_stickers.stop();
     }
 }

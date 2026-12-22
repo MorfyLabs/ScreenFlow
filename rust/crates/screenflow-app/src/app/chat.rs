@@ -47,6 +47,8 @@ pub(super) struct Compose {
     pub files: Vec<PendingFile>,
     /// Uma gravação parada, para ouvir antes de mandar.
     pub voice: Option<super::voice_notes::Recorded>,
+    /// A figurinha escolhida (o id dela na biblioteca).
+    pub sticker: Option<String>,
 }
 
 /// As imagens sendo abertas.
@@ -108,9 +110,10 @@ impl App {
             format!("{} · escreva uma legenda se quiser e aperte Enter", rows::image_info(image.width as i32, image.height as i32, image.data.len()))
         });
         let files = compose.files.iter().map(PendingFile::row).collect();
+        let sticker = compose.sticker.clone().and_then(|id| self.sticker_draft(&id));
         let voice = self.voice_bar(direct);
         let view = self.view(direct);
-        (view.reply, view.attachment, view.files, view.voice) = (reply, attachment, files, voice);
+        (view.reply, view.attachment, view.files, view.voice, view.sticker) = (reply, attachment, files, voice, sticker);
     }
 
     // ───────────────────────── Mandar ─────────────────────────
@@ -121,7 +124,7 @@ impl App {
         let blank = text::is_null_or_white_space(Some(text));
         let compose = &self.compose[usize::from(direct)];
         let ready = compose.files.iter().filter(|file| file.is_ready()).count();
-        if blank && compose.image.is_none() && ready == 0 {
+        if blank && compose.image.is_none() && ready == 0 && compose.sticker.is_none() {
             if let Some(file) = compose.files.iter().find(|file| file.error.is_some()).or(compose.files.first()) {
                 let problem = file.error.clone().unwrap_or_else(|| "Espere os arquivos ficarem prontos.".into());
                 self.toasts.push(ToastKind::Info, problem);
@@ -140,7 +143,8 @@ impl App {
 
     fn send_all(&mut self, direct: bool, mut text: String, ready: usize) -> Result<(), String> {
         let image = self.compose(direct).image.clone();
-        if image.is_some() || ready == 0 {
+        let sticker = self.compose(direct).sticker.clone();
+        if image.is_some() || (ready == 0 && !(sticker.is_some() && text::is_null_or_white_space(Some(&text)))) {
             self.send_one(direct, std::mem::take(&mut text), image.as_ref(), None)?;
             self.view(direct).composer.clear();
             self.compose(direct).image = None;
@@ -156,6 +160,11 @@ impl App {
             self.view(direct).composer.clear();
             let sent = self.compose(direct).files.remove(at);
             self.shell.forget_picture(&sent.picture());
+        }
+        // A figurinha vai por último, sozinha na mensagem dela.
+        if let Some(id) = sticker {
+            self.send_sticker(direct, &id)?;
+            self.compose(direct).sticker = None;
         }
         Ok(())
     }
@@ -297,6 +306,7 @@ impl App {
     pub(super) fn sync_pictures(&mut self, changed: bool) {
         for id in self.rooms.take_failed() {
             self.voices.failed(&id);
+            self.chat_stickers.failed(&id);
             self.shell.set_picture(&id, None);
         }
         if changed {
@@ -599,6 +609,11 @@ impl App {
             ChatAction::DiscardVoice => self.discard_voice(direct),
             ChatAction::SendVoice => self.send_voice(direct),
             ChatAction::Voice(id, act) => self.voice_action(ctx, &id, act),
+            ChatAction::Sticker(id, act) => self.chat_sticker_action(ctx, &id, act),
+            ChatAction::RemoveSticker => {
+                self.compose(direct).sticker = None;
+                self.show_compose(direct);
+            }
             ChatAction::JoinInvite(id) => self.join_invite(&id),
             ChatAction::MessageMenu(id) => self.message_menu(ctx, &id),
             ChatAction::Pins => self.model.chat.info = Some(social::pinned(self.rooms.active(), self.rooms.pins(), &Clock::local())),
@@ -620,8 +635,6 @@ impl App {
             self.toasts.push(ToastKind::Warning, format!("O Windows não abriu o vídeo: {problem}"));
         }
     }
-
-    pub(super) fn import_stickers(&mut self, _path: PathBuf) {}
 }
 
 // ───────────────────────── Reagir ─────────────────────────

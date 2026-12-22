@@ -71,6 +71,10 @@ impl Shell {
     }
 
     /// As imagens que as telas quiseram mostrar e não tinham.
+    pub fn stickers(&mut self) -> &mut crate::sticker_art::ChatArt {
+        &mut self.gradients.stickers
+    }
+
     pub fn take_wanted(&mut self) -> Vec<String> {
         self.gradients.take_wanted()
     }

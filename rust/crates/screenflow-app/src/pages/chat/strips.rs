@@ -20,8 +20,9 @@ pub(super) fn height(ui: &Ui, theme: &Theme, width: f32, chat: &ChatView) -> f32
     let banner = chat.banner.as_ref().map_or(0.0, |banner| KeyStrip::new(ui, theme, width, banner).height() + GAP);
     let picture = if chat.attachment.is_some() { PICTURE + GAP } else { 0.0 };
     let files = chat.files.len().div_ceil(per_line(width)) as f32 * (PENDING.y + 8.0);
+    let sticker = if chat.sticker.is_some() { PICTURE + GAP } else { 0.0 };
     let typing = if chat.typing.is_some() { TYPING } else { 0.0 };
-    restriction + reply + banner + picture + files + typing
+    restriction + reply + banner + picture + files + sticker + typing
 }
 
 pub(super) fn show(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, at: Pos2, width: f32, chat: &mut ChatView, actions: &mut Vec<ChatAction>) {
@@ -74,6 +75,15 @@ pub(super) fn show(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, at: Po
                 actions.push(ChatAction::RemoveFile(file.id));
             }
         }
+    }
+    if let Some(draft) = &chat.sticker {
+        let rect = slot(PICTURE, GAP);
+        card(ui, theme, rect, "Border");
+        super::sticker::draw(ui, gradients, &draft.key, Rect::from_min_size(rect.min + vec2(10.0, 10.0), vec2(64.0, 64.0)), Some(ui.input(|i| i.time * 1000.0) as i64));
+        if close(ui, theme, rect, "Tirar a figurinha (Esc)") {
+            actions.push(ChatAction::RemoveSticker);
+        }
+        two_lines(ui, theme, rect, 88.0, &draft.title, &draft.text);
     }
     if let Some((text, recording)) = &chat.typing {
         typing(ui, theme, slot(TYPING, 0.0), text, *recording);

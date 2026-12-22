@@ -168,6 +168,11 @@ pub trait Platform {
         None
     }
 
+    /// Quem abre vídeo e som para virar figurinha (roda em qualquer thread).
+    fn media_reader(&self) -> Option<crate::sticker_source::MediaReader> {
+        None
+    }
+
     /// Copia uma imagem para a área de transferência.
     fn copy_image(&self, _image: &image::RgbaImage) -> bool {
         false

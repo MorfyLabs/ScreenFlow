@@ -4,7 +4,8 @@
 use egui::{ColorImage, Context, TextureHandle, TextureOptions};
 use screenflow_media::sticker::{Sticker, StickerFrameFormat, frame_at};
 use screenflow_media::sticker_library::StickerLibrary;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Mutex, PoisonError};
 
 /// Os quadros já montados de uma figurinha.
 pub struct Decoded {
@@ -67,6 +68,19 @@ pub struct Art {
 }
 
 impl Art {
+    pub fn load(ctx: &Context, id: &str, decoded: Decoded) -> Self {
+        let textures = decoded.frames.into_iter().enumerate();
+        Art {
+            textures: textures.map(|(i, image)| ctx.load_texture(format!("figurinha-{id}-{i}"), image, TextureOptions::LINEAR)).collect(),
+            delays_ms: decoded.delays_ms,
+            loops: decoded.loops,
+        }
+    }
+
+    fn bytes(&self) -> usize {
+        self.textures.iter().map(TextureHandle::byte_size).sum()
+    }
+
     /// O quadro do momento (`elapsed_ms` desde que começou a tocar).
     pub fn frame(&self, elapsed_ms: i64) -> &TextureHandle {
         &self.textures[frame_at(&self.delays_ms, self.loops, elapsed_ms).min(self.textures.len() - 1)]
@@ -77,9 +91,69 @@ impl Art {
     }
 }
 
+/// Quanto as figurinhas abertas das conversas podem ocupar.
+const MAX_BYTES: usize = 160 * 1024 * 1024;
+
+/// Como está uma figurinha pedida pela tela.
+pub enum ArtLook<'a> {
+    Loading,
+    Broken,
+    Ready(&'a Art),
+}
+
+/// As figurinhas que as conversas mostram. A tela pede as que vai mostrar, e o app abre fora da thread dela.
+#[derive(Default)]
+pub struct ChatArt {
+    items: HashMap<String, (Option<Art>, u64)>,
+    wanted: Vec<String>,
+    tick: u64,
+}
+
+impl ChatArt {
+    pub fn get(&mut self, id: &str) -> ArtLook<'_> {
+        self.tick += 1;
+        match self.items.get_mut(id) {
+            Some((art, used)) => {
+                *used = self.tick;
+                art.as_ref().map_or(ArtLook::Broken, ArtLook::Ready)
+            }
+            None => {
+                self.wanted.push(id.to_owned());
+                ArtLook::Loading
+            }
+        }
+    }
+
+    pub fn take_wanted(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.wanted)
+    }
+
+    pub fn set(&mut self, id: &str, art: Option<Art>) {
+        self.tick += 1;
+        self.items.insert(id.to_owned(), (art, self.tick));
+        let mut total: usize = self.items.values().filter_map(|(art, _)| art.as_ref()).map(Art::bytes).sum();
+        // As que não aparecem há mais tempo saem; elas são pedidas de novo se voltarem à tela.
+        while total > MAX_BYTES && self.items.len() > 1 {
+            let Some(oldest) = self.items.iter().min_by_key(|(_, (_, used))| *used).map(|(id, _)| id.clone()) else { break };
+            total -= self.items.remove(&oldest).and_then(|(art, _)| art).map_or(0, |art| art.bytes());
+        }
+    }
+
+    pub fn forget(&mut self, id: &str) {
+        self.items.remove(id);
+    }
+}
+
+/// As que terminaram de abrir em outra thread.
+type Opened = Arc<Mutex<Vec<(String, Option<Decoded>)>>>;
+
 /// As figurinhas já abertas (pelo id). Abre poucas por quadro, para a janela não travar com um pacote grande.
 #[derive(Default)]
 pub struct ArtCache {
+    /// Abre em outra thread (as capturas abrem na hora).
+    background: bool,
+    opening: HashSet<String>,
+    opened: Opened,
     items: HashMap<String, Option<Art>>,
     opened_this_frame: (u64, usize),
 }
@@ -90,9 +164,15 @@ const PER_FRAME: usize = 4;
 const SIDE: u32 = 192;
 
 impl ArtCache {
+    pub fn background() -> Self {
+        ArtCache { background: true, ..Default::default() }
+    }
+
     /// A figurinha `id` (nada enquanto não abriu, ou se o arquivo estiver estragado).
     pub fn get(&mut self, ctx: &Context, library: &StickerLibrary, id: &str) -> Option<&Art> {
-        if !self.items.contains_key(id) {
+        if self.background {
+            self.open_later(ctx, library, id);
+        } else if !self.items.contains_key(id) {
             let pass = ctx.cumulative_pass_nr();
             if self.opened_this_frame.0 != pass {
                 self.opened_this_frame = (pass, 0);
@@ -102,19 +182,32 @@ impl ArtCache {
                 return None;
             }
             self.opened_this_frame.1 += 1;
-            let art = library.read(id).and_then(|data| decode(&data, SIDE)).map(|decoded| Art {
-                textures: decoded
-                    .frames
-                    .into_iter()
-                    .enumerate()
-                    .map(|(i, image)| ctx.load_texture(format!("figurinha-{id}-{i}"), image, TextureOptions::LINEAR))
-                    .collect(),
-                delays_ms: decoded.delays_ms,
-                loops: decoded.loops,
-            });
+            let art = library.read(id).and_then(|data| decode(&data, SIDE)).map(|decoded| Art::load(ctx, id, decoded));
             self.items.insert(id.to_owned(), art);
         }
         self.items.get(id).and_then(Option::as_ref)
+    }
+
+    fn open_later(&mut self, ctx: &Context, library: &StickerLibrary, id: &str) {
+        for (id, decoded) in std::mem::take(&mut *self.opened.lock().unwrap_or_else(PoisonError::into_inner)) {
+            self.opening.remove(&id);
+            let art = decoded.map(|decoded| Art::load(ctx, &id, decoded));
+            self.items.insert(id, art);
+        }
+        if self.items.contains_key(id) || self.opening.contains(id) || self.opening.len() >= PER_FRAME {
+            return;
+        }
+        let Some(data) = library.read(id) else {
+            self.items.insert(id.to_owned(), None);
+            return;
+        };
+        self.opening.insert(id.to_owned());
+        let (opened, ctx, key) = (self.opened.clone(), ctx.clone(), id.to_owned());
+        std::thread::spawn(move || {
+            let decoded = decode(&data, SIDE);
+            opened.lock().unwrap_or_else(PoisonError::into_inner).push((key, decoded));
+            ctx.request_repaint();
+        });
     }
 
     /// Esquece uma figurinha (apagada ou trocada).

@@ -1,7 +1,7 @@
 //! O que cada linha da sala mostra (`RoomRows.cs`): textos, ordem e agrupamento. São funções puras: a hora e o fuso
 //! entram de fora ([`Clock`]) e nada aqui sabe da rede nem da tela.
 
-use crate::model::{Activity, Connection, MemberGroup, MemberRow, Message, NameColor, TextPart, VoiceCard, VoiceMember};
+use crate::model::{Activity, Connection, MemberGroup, MemberRow, Message, NameColor, StickerCard, TextPart, VoiceCard, VoiceMember};
 use crate::ui::avatar::{Status, palette_index};
 use screenflow_protocol::control::StreamMode;
 use screenflow_room::archive::LocalTime;
@@ -622,6 +622,19 @@ pub fn message_rows(messages: &[RoomChatMessage], me: Uuid, name: &str, clock: &
                 full_time: full_time(clock, message.time_ms),
                 file: message.file.as_ref().filter(|file| file.is_valid()).map(|file| Box::new(crate::app::file_card(file, message.author_id, &message.author_name, mine))),
                 voice: message.voice.as_ref().filter(|voice| voice.is_valid()).map(|voice| Box::new(VoiceCard { voice: voice.clone(), author: message.author_id, mine, ..Default::default() })),
+                sticker: message.sticker.as_ref().filter(|sticker| sticker.is_valid()).map(|sticker| {
+                    Box::new(StickerCard {
+                        sticker: sticker.clone(),
+                        author: message.author_id,
+                        mine,
+                        fresh: !mine && !message.history && (0..FRESH_MS).contains(&(clock.now_ms - message.time_ms)),
+                        state: Default::default(),
+                        animate: false,
+                        repeat: false,
+                        playing: None,
+                        sound_problem: "",
+                    })
+                }),
                 invite: invite.map(|(_, invite)| {
                     let name = if invite.name.is_empty() { "um servidor" } else { &invite.name };
                     format!("Convite para entrar em {name}")
@@ -639,6 +652,9 @@ pub fn message_rows(messages: &[RoomChatMessage], me: Uuid, name: &str, clock: &
         })
         .collect()
 }
+
+/// Até quando uma figurinha que chegou conta como nova (o som dela pode tocar sozinho).
+const FRESH_MS: i64 = 20_000;
 
 /// "1920 × 1080 · 320 KB".
 pub fn image_info(width: i32, height: i32, bytes: usize) -> String {

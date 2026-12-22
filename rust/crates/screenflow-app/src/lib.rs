@@ -26,6 +26,7 @@ pub mod studio;
 #[cfg(windows)]
 mod studio_win;
 pub mod sticker_art;
+pub mod sticker_source;
 pub mod theme;
 pub mod ui;
 pub mod updates;

@@ -8,6 +8,7 @@ mod file;
 mod info;
 mod popups;
 mod row;
+mod sticker;
 mod strips;
 mod voice;
 
@@ -62,6 +63,15 @@ pub enum VoiceAct {
     Menu,
 }
 
+/// O que dá para fazer com uma figurinha de uma mensagem.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StickerAct {
+    Sound,
+    Repeat,
+    Retry,
+    Menu,
+}
+
 /// O que foi pedido na conversa.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ChatAction {
@@ -78,6 +88,8 @@ pub enum ChatAction {
     SendVoice,
     /// Um botão do player de uma mensagem de voz.
     Voice(String, VoiceAct),
+    Sticker(String, StickerAct),
+    RemoveSticker,
     Pins,
     Threads,
     Notifications,
@@ -609,6 +621,9 @@ fn composer(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect, b
         actions.push(ChatAction::Drop(dropped));
     }
     let focused = open && ui.memory(|m| m.has_focus(id));
+    if focused && chat.sticker.is_some() && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
+        actions.push(ChatAction::RemoveSticker);
+    }
     if focused && chat.reply.is_some() && ui.input(|i| i.key_pressed(Key::Escape)) {
         actions.push(ChatAction::CancelReply);
         // Esc tira a resposta, não o cursor da caixa.
@@ -647,7 +662,7 @@ fn composer(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect, b
         actions.push(ChatAction::Typed);
     }
 
-    let ready = open && (!text::is_null_or_white_space(Some(&chat.composer)) || chat.attachment.is_some() || !chat.files.is_empty());
+    let ready = open && (!text::is_null_or_white_space(Some(&chat.composer)) || chat.attachment.is_some() || chat.sticker.is_some() || !chat.files.is_empty());
     let clicked = ui
         .add_enabled_ui(ready, |ui| {
             let clicked = widgets::primary_button(ui, theme, gradients, send, "", 14.0).on_hover_text("Enviar (Enter)").clicked();

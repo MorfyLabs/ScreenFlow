@@ -17,6 +17,8 @@ mod roles;
 mod rooms;
 mod servers;
 mod transmit;
+mod sticker_editor;
+mod stickers;
 mod voice;
 mod voice_notes;
 mod watch;
@@ -31,7 +33,7 @@ use crate::model::{Center, Columns, Model};
 use crate::pages::notices::NoticeAction;
 use crate::pages::quick_mixer::QuickMixerAction;
 use crate::pages::settings::{self, Nav, SettingsAction};
-use crate::pages::stickers::{self, StickerAction};
+use crate::pages::stickers as sticker_panel;
 use crate::pages::updates::{UpdatesAction, UpdatesView, friendly};
 use crate::platform::Platform;
 use crate::room::direct::DirectService;
@@ -129,6 +131,9 @@ pub struct App {
     pictures: chat::ChatPictures,
     files: files::Files,
     voices: voice_notes::VoiceNotes,
+    chat_stickers: stickers::ChatStickers,
+    /// Os arquivos soltos na janela com outra por cima.
+    dropped: Vec<PathBuf>,
     /// Quando o aviso de um castigo foi refeito pela última vez.
     restriction_at: Option<Instant>,
     menu: Option<menus::OpenMenu>,
@@ -264,13 +269,15 @@ impl App {
             pictures: Default::default(),
             files,
             voices,
+            chat_stickers: Default::default(),
+            dropped: Vec::new(),
             restriction_at: None,
             menu: None,
             windows: Vec::new(),
             chat_in_front: false,
             stickers,
             data: setup.data,
-            art: Default::default(),
+            art: crate::sticker_art::ArtCache::background(),
             center,
             persistence,
             notice_buttons: HashMap::new(),
@@ -337,6 +344,12 @@ impl App {
         let mut transmit = Vec::new();
         let (mut chat, mut home, mut call, mut watch, mut player) = (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
         let (me, watching, studio) = (self.rooms.self_id().to_string(), &mut self.watching, &mut self.transmit);
+        // Com uma janela por cima, os arquivos soltos são dela, e não da conversa de baixo.
+        self.dropped.clear();
+        if !self.windows.is_empty() {
+            let files = ui.input_mut(|i| std::mem::take(&mut i.raw.dropped_files));
+            self.dropped = files.into_iter().map(|file| file.path().to_path_buf()).filter(|path| !path.as_os_str().is_empty()).collect();
+        }
         self.shell.show(ui, &mut self.model, |ui, theme, gradients, model| match model.center() {
             Center::Home => {
                 home = crate::pages::home::show(ui, theme, gradients, &mut model.home);
@@ -374,10 +387,13 @@ impl App {
         self.show_notices(ui, &ctx);
         self.show_mixer(ui, &ctx);
         if self.model.stickers.open {
+            // Com um menu ou uma pergunta por cima, clicar fora não fecha o painel.
+            self.model.stickers.held = self.menu.is_some() || !self.asks.is_empty() || !self.windows.is_empty();
+            self.model.stickers.sound = self.panel_sound();
             let (panel, library, art) = (&mut self.model.stickers, &self.stickers, &mut self.art);
-            let actions = self.shell.overlay(ui, |ui, theme, gradients| stickers::show(ui, theme, gradients, panel, library, art));
+            let actions = self.shell.overlay(ui, |ui, theme, gradients| sticker_panel::show(ui, theme, gradients, panel, library, art));
             for action in actions {
-                self.sticker_action(action);
+                self.sticker_action(&ctx, action);
             }
         }
         self.show_settings(ui, &ctx);
@@ -699,20 +715,6 @@ impl App {
             match action {
                 QuickMixerAction::Changed(mixer) => self.settings_action(ctx, SettingsAction::Mixer(mixer)),
                 QuickMixerAction::More => self.open_settings(Nav::Voice),
-            }
-        }
-    }
-
-    /// O que foi pedido no painel das figurinhas. Por enquanto a figurinha escolhida só entra nas recentes: preparar na
-    /// caixa de escrever e mandar entram com o serviço da sala; criar e importar, com o criador de figurinhas.
-    fn sticker_action(&mut self, action: StickerAction) {
-        match action {
-            StickerAction::Pick(id) => self.stickers.mark_used(&id),
-            StickerAction::Favorite(id, favorite) => {
-                self.stickers.set_favorite(&id, favorite);
-            }
-            StickerAction::Create | StickerAction::Import => {
-                log::info("Criar ou importar figurinhas ainda não foi passado para esta versão.");
             }
         }
     }

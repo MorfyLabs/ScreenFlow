@@ -1,7 +1,7 @@
 //! Uma mensagem da conversa: quem mandou, a resposta, o texto com os links, a imagem, o convite e as reações.
 
 use super::file::FileBox;
-use super::{ChatAction, FileAct, delivery_text, g, layout, strips, voice};
+use super::{ChatAction, FileAct, delivery_text, g, layout, sticker, strips, voice};
 use crate::model::{Message, Reaction, TextPart};
 use crate::theme::{Theme, tokens};
 use crate::ui::avatar::{self, Avatar};
@@ -205,6 +205,9 @@ pub(super) fn show(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: 
     if message.voice.is_some() {
         height += 2.0 + voice::HEIGHT + 6.0;
     }
+    if let Some(card) = &message.sticker {
+        height += 2.0 + sticker::size(card).y + 6.0;
+    }
     if message.delivery.is_some() {
         height += 16.0 + 4.0;
     }
@@ -260,6 +263,11 @@ pub(super) fn show(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: 
     if let Some(card) = &message.voice {
         voice::show(ui, theme, gradients, pos2(left, y + 2.0), width, card, actions);
         y += 2.0 + voice::HEIGHT + 6.0;
+    }
+    if let Some(card) = &message.sticker {
+        let size = sticker::size(card);
+        sticker::show(ui, theme, gradients, Rect::from_min_size(pos2(left, y + 2.0), size), card, actions);
+        y += 2.0 + size.y + 6.0;
     }
     if let Some(delivery) = message.delivery {
         let (mark, label, hint) = delivery_text(delivery);
