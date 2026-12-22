@@ -616,6 +616,12 @@ impl App {
                         watched.capture = None;
                     }
                 }
+                CaptureNote::Menu => {
+                    if let Some(watched) = app.watching.get(id) {
+                        watched.player.toggle_control_menu();
+                        ctx.request_repaint();
+                    }
+                }
                 CaptureNote::VideoClicked => {
                     ctx.memory_mut(|m| m.focused().inspect(|id| m.surrender_focus(*id)));
                 }

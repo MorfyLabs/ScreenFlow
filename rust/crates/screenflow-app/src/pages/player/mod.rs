@@ -31,6 +31,9 @@ use uuid::Uuid;
 
 /// A barra some depois deste tempo sem mexer o mouse.
 const HIDE_AFTER: f64 = 2.5;
+/// Controlando o PC do host: quanto o menu fica depois de chamado sem o mouse perto dele, e o aviso de como chamar.
+const MENU_STAYS: f64 = 6.0;
+const HINT_STAYS: f64 = 4.0;
 /// Sem quadros da câmera por este tempo, o quadrinho some.
 const CAMERA_STALE: Duration = Duration::from_secs(3);
 /// Entre uma música e outra o app some por um instante: o que mostra a música espera antes de sair.
@@ -146,6 +149,12 @@ pub struct Player {
     control: Control,
     /// Mouse e teclado deste PC estão indo para o host.
     pub controlling: bool,
+    /// Controlando, o menu flutuante só aparece quando pedido (Ctrl+Alt+M).
+    control_menu: bool,
+    /// Quando o menu pedido foi visto pela última vez com o mouse perto (nada: acabou de ser pedido).
+    menu_seen: Option<f64>,
+    /// Desde quando está controlando (para o aviso de como chamar o menu).
+    control_since: Option<f64>,
     /// Só o controle de jogo está indo.
     pub gamepad_on: bool,
     /// O que é do player (a barra, a câmera, as caixas abertas), onde o clique não vai para o PC do host.
@@ -218,6 +227,9 @@ impl Player {
             spectrum: Spectrum::default(),
             control: Control::default(),
             controlling: false,
+            control_menu: false,
+            menu_seen: None,
+            control_since: None,
             gamepad_on: false,
             own_areas: Vec::new(),
             view: Rect::NOTHING,
@@ -373,6 +385,12 @@ impl Player {
         }
     }
 
+    /// Mostra ou esconde o menu flutuante enquanto controla o PC do host.
+    pub fn toggle_control_menu(&mut self) {
+        self.control_menu = !self.control_menu && self.controlling;
+        self.menu_seen = None;
+    }
+
     /// O texto ao lado do botão do controle remoto e a dica dele.
     fn control_text(&self) -> (Option<String>, &'static str) {
         let scope = self.pc_scope();
@@ -380,7 +398,7 @@ impl Player {
         let text = if let Some((hint, _)) = &self.control.hint {
             Some(hint.clone())
         } else if self.controlling {
-            Some(format!("Controlando ({}) · Ctrl+Alt+Home para sair", stats::scope(scope)))
+            Some(format!("Controlando ({}) · Ctrl+Alt+Home para sair · Ctrl+Alt+M esconde", stats::scope(scope)))
         } else if !scope.is_none() {
             Some(format!("Liberado: {}. Clique no botão para controlar", stats::scope(scope)))
         } else if note == Some(ControlGrant::NOTE_NOT_ALLOWED) {

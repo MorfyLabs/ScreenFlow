@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::{GetCurrentProcessId, GetCurrentThreadId};
-use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_CONTROL, VK_HOME, VK_MENU};
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_CONTROL, VK_HOME, VK_M, VK_MENU};
 use windows::Win32::UI::Input::XboxController::{XINPUT_STATE, XInputGetState};
 use windows::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, GetForegroundWindow, GetMessageW, GetWindowThreadProcessId, KBDLLHOOKSTRUCT, LLKHF_EXTENDED, LLKHF_INJECTED, LLMHF_INJECTED,
@@ -99,6 +99,13 @@ impl Shared {
         // Ctrl+Alt+Home: a saída. Nunca vai para o host.
         if down && key == VK_HOME.0 && is_down(VK_CONTROL.0) && is_down(VK_MENU.0) {
             (self.notify)(CaptureNote::Exit);
+            return true;
+        }
+        // Ctrl+Alt+M: o menu flutuante do player. Também não vai para o host.
+        if key == VK_M.0 && is_down(VK_CONTROL.0) && is_down(VK_MENU.0) {
+            if down {
+                (self.notify)(CaptureNote::Menu);
+            }
             return true;
         }
         // Sem o teclado liberado, ou com o foco no chat da chamada, a tecla fica neste PC.

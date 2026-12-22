@@ -2,7 +2,7 @@
 //! encolhida couber. Cada parte tem largura fixa, menos o nome da música, que usa o espaço que sobra.
 
 use super::popups::{Apps, Quality};
-use super::{HIDE_AFTER, Place, Player, PlayerAction, Popup};
+use super::{HIDE_AFTER, HINT_STAYS, MENU_STAYS, Place, Player, PlayerAction, Popup};
 use crate::theme::Theme;
 use crate::ui::fonts::{Weight, font, icon};
 use crate::ui::form;
@@ -10,7 +10,6 @@ use crate::ui::paint::{Gradients, color};
 use crate::ui::widgets::{self, solid};
 use chrono::TimeDelta;
 use egui::{Align2, CursorIcon, Rect, Sense, Stroke, StrokeKind, Ui, UiBuilder, pos2, vec2};
-use screenflow_control::gate::RemoteControlScope;
 use screenflow_media::media_apps::format_time;
 use screenflow_protocol::control::MediaCommand;
 use screenflow_protocol::seek::{self, SeekPhase};
@@ -72,16 +71,47 @@ impl Player {
     pub(super) fn control_bar(&mut self, ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect, place: Place, actions: &mut Vec<PlayerAction>) {
         let (time, pointer, moved) = ui.input(|i| (i.time, i.pointer.latest_pos(), i.pointer.delta() != egui::Vec2::ZERO || i.pointer.any_down()));
         let over = pointer.is_some_and(|p| rect.contains(p));
-        // Controlando o PC do host, a barra só aparece com o mouse perto da borda de baixo.
-        let near = pointer.is_some_and(|p| p.y >= rect.max.y - 140.0);
-        if over && moved && (near || !(self.controlling && self.pc_scope().has(RemoteControlScope::MOUSE))) {
+        if over && moved && !self.controlling {
             self.last_move = time;
         }
         if self.last_move == 0.0 {
             self.last_move = time;
         }
+        // Controlando o PC do host, nada flutua por cima da imagem até a pessoa pedir.
+        let mut asked = false;
+        if self.controlling && self.connected() {
+            let since = *self.control_since.get_or_insert(time);
+            let near = pointer.is_some_and(|p| over && p.y >= rect.max.y - 140.0);
+            if self.control_menu {
+                let seen = self.menu_seen.get_or_insert(time);
+                if near || !matches!(self.popup, Popup::None) || self.seeking.is_some() {
+                    *seen = time;
+                }
+                self.control_menu = time - *seen < MENU_STAYS;
+            }
+            if !self.control_menu {
+                self.popup = Popup::None;
+                if time - since < HINT_STAYS {
+                    let text = "Ctrl+Alt+M mostra o menu · Ctrl+Alt+Home para sair";
+                    let size = vec2(widgets::text_width(ui, text, font(12.0, Weight::Regular)) + 24.0, 28.0);
+                    let card = Rect::from_center_size(pos2(rect.center().x, rect.min.y + 26.0), size);
+                    ui.painter().rect_filled(card, 14.0, color(0x8C0B1224));
+                    ui.painter().text(card.center(), egui::Align2::CENTER_CENTER, text, font(12.0, Weight::Regular), egui::Color32::WHITE);
+                    ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(HINT_STAYS - (time - since)));
+                } else if place.fullscreen && over {
+                    ui.ctx().set_cursor_icon(CursorIcon::None);
+                }
+                return;
+            }
+            asked = true;
+            ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(MENU_STAYS));
+        } else {
+            self.control_menu = false;
+            self.menu_seen = None;
+            self.control_since = None;
+        }
 
-        if self.minimized {
+        if self.minimized && !asked {
             return self.small_bar(ui, theme, rect, place, over, time);
         }
         let (playing, hold) = self.media_shown();
@@ -146,7 +176,7 @@ impl Player {
         let open = !matches!(self.popup, Popup::None) || self.seeking.is_some();
         let shown = time - self.last_move < HIDE_AFTER || hovered || open || !self.connected();
         // Num quadro da chamada, a barra de cada transmissão só aparece com o mouse nela.
-        let shown = shown && (!place.embedded || over || open);
+        let shown = asked || (shown && (!place.embedded || over || open));
         let opacity = ui.ctx().animate_bool_with_time(ui.scope_id().with("barra"), shown, if shown { 0.16 } else { 0.26 });
         if shown {
             ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(HIDE_AFTER));

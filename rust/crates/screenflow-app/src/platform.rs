@@ -52,6 +52,8 @@ pub struct Spot {
 pub enum CaptureNote {
     /// Apertaram Ctrl+Alt+Home.
     Exit,
+    /// Apertaram Ctrl+Alt+M (o menu flutuante do player).
+    Menu,
     /// Clicaram no vídeo com o foco em outro lugar.
     VideoClicked,
 }
