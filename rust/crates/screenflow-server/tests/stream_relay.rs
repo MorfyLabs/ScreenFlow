@@ -18,6 +18,7 @@ use screenflow_protocol::media::{flags, packetizer, MediaChunk, MediaHeader, Med
 use screenflow_protocol::modes;
 use screenflow_security::cipher::PacketCipher;
 use screenflow_security::key_exchange::KeyExchange;
+use screenflow_security::path_probe::{self, PathProbeKey};
 use screenflow_security::{session, PROTOCOL_VERSION};
 use screenflow_server::options::ServerOptions;
 use screenflow_server::stream_relay::StreamRelay;
@@ -175,10 +176,19 @@ struct FakeViewer {
     inbox: Inbox,
     packets: Packets,
     saw_pending: bool,
+    /// O socket por onde esta pessoa "sai de verdade" atrás de um NAT (quando é diferente do que ela informou).
+    outside: UdpSocket,
+    probe_key: PathProbeKey,
+    server_media: SocketAddr,
 }
 
 impl FakeViewer {
     fn connect(port: i32, stream_id: Uuid, password: &str, name: &str) -> Result<Self, String> {
+        Self::connect_from(port, stream_id, password, name, false)
+    }
+
+    /// `behind_nat`: informa no Hello uma porta e recebe por outra, como atrás de um roteador que troca a porta.
+    fn connect_from(port: i32, stream_id: Uuid, password: &str, name: &str, behind_nat: bool) -> Result<Self, String> {
         let mut stream = TcpStream::connect((Ipv4Addr::LOCALHOST, port as u16)).unwrap();
         stream.set_nodelay(true).unwrap();
         let udp = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
@@ -191,7 +201,7 @@ impl FakeViewer {
             max_width: 1280,
             max_height: 720,
             max_fps: 60,
-            udp_port: udp.local_addr().unwrap().port() as i32,
+            udp_port: if behind_nat { 9 } else { udp.local_addr().unwrap().port() as i32 },
             public_key: key.public_key().into(),
             features: Some(modes::viewer_features()),
             stream_id: Some(stream_id.simple().to_string()),
@@ -218,6 +228,9 @@ impl FakeViewer {
         let media_key = session::derive_media_key(&secret, &transcript);
         let salt = base64::engine::general_purpose::STANDARD.decode(&welcome.session_salt).unwrap();
         let cipher = PacketCipher::new(&media_key[..], &salt).unwrap();
+        let probe_key = PathProbeKey::new(&media_key[..]);
+        let server_media = SocketAddr::from((Ipv4Addr::LOCALHOST, welcome.media_port as u16));
+        let outside = udp.try_clone().unwrap();
         let packets: Packets = Arc::default();
         let received = packets.clone();
         udp.set_read_timeout(Some(Duration::from_millis(200))).unwrap();
@@ -234,11 +247,38 @@ impl FakeViewer {
         });
         let inbox = Inbox::default();
         inbox.listen(stream.try_clone().unwrap());
-        Ok(Self { stream, inbox, packets, saw_pending })
+        Ok(Self { stream, inbox, packets, saw_pending, outside, probe_key, server_media })
     }
 
     fn send(&mut self, message: &ControlMessage) {
         framing::write(&mut self.stream, message).unwrap();
+    }
+
+    /// O sinal de caminho número `number`, mandado por `socket`.
+    fn probe_from(&self, socket: &UdpSocket, number: u64) {
+        let header = MediaHeader {
+            kind: MediaPacketType::Probe,
+            packet_number: number,
+            frame_id: 0,
+            index: 0,
+            count: 0,
+            fec_group_size: 0,
+            flags: flags::NONE,
+            timestamp_us: 0,
+            payload_length: path_probe::TAG_BYTES as u16,
+        }
+        .to_bytes();
+        let mut probe = header.to_vec();
+        probe.extend_from_slice(&self.probe_key.sign(&header));
+        socket.send_to(&probe, self.server_media).unwrap();
+    }
+
+    fn probe(&self, number: u64) {
+        self.probe_from(&self.outside, number);
+    }
+
+    fn audio_frames(&self) -> Vec<u32> {
+        self.packets.lock().unwrap().iter().filter(|(h, _)| h.kind == MediaPacketType::Audio).map(|(h, _)| h.frame_id).collect()
     }
 
     fn wait_for_packets(&self, what: &str, count: usize, matches: impl Fn(&MediaHeader) -> bool) -> Vec<(MediaHeader, Vec<u8>)> {
@@ -456,4 +496,62 @@ fn missing_streams_and_old_versions_are_refused() {
     let ControlMessage::Rejected(rejected) = read(&mut second) else { panic!() };
     assert_eq!(rejected.code, "version");
     assert!(rejected.message.contains("você 9.9"));
+}
+
+#[test]
+fn path_probe_moves_the_media_to_where_the_viewer_really_is() {
+    let relay = relay();
+    let port = relay.control_port();
+    let stream_id = Uuid::new_v4();
+    let publisher = publish(&relay, port, stream_id);
+    let audio = |number: u32| MediaChunk {
+        header: MediaHeader { kind: MediaPacketType::Audio, packet_number: 0, frame_id: number, index: 0, count: 1, fec_group_size: 0, flags: 0, timestamp_us: 5, payload_length: 3 },
+        payload: vec![1, 2, 3],
+    };
+    // Manda áudio até `done`: cada pacote com um número, para saber o que chegou depois de quê.
+    let mut next = 0u32;
+    let mut send_until = |what: &str, done: &dyn Fn(u32) -> bool| {
+        let deadline = Instant::now() + WAIT;
+        loop {
+            next += 1;
+            publisher.send_media(&audio(next), false);
+            std::thread::sleep(Duration::from_millis(20));
+            if done(next) {
+                return next;
+            }
+            assert!(Instant::now() < deadline, "não aconteceu: {what}");
+        }
+    };
+
+    // Duas pessoas no mesmo IP, as duas informando uma porta que não é a delas.
+    let ana = FakeViewer::connect_from(port, stream_id, "segredo", "Ana", true).unwrap();
+    let beto = FakeViewer::connect_from(port, stream_id, "segredo", "Beto", true).unwrap();
+    send_until("a transmissão repassar", &|n| n >= 5);
+    assert!(ana.audio_frames().is_empty() && beto.audio_frames().is_empty(), "sem sinal, a mídia vai para a porta informada");
+
+    let keyframes = publisher.inbox.count(|m| matches!(m, ControlMessage::KeyframeRequest(_)));
+    ana.probe(1);
+    beto.probe(1);
+    send_until("chegar nas duas", &|_| !ana.audio_frames().is_empty() && !beto.audio_frames().is_empty());
+    wait_until("um quadro-chave novo", || publisher.inbox.count(|m| matches!(m, ControlMessage::KeyframeRequest(_))) > keyframes);
+
+    // Sinal repetido (gravado na rede) ou assinado com a chave de outra pessoa não move nada.
+    let thief = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    thief.set_read_timeout(Some(Duration::from_millis(100))).unwrap();
+    ana.probe_from(&thief, 1);
+    let mut forged = [0u8; MediaHeader::SIZE + path_probe::TAG_BYTES];
+    forged[..MediaHeader::SIZE].copy_from_slice(
+        &MediaHeader { kind: MediaPacketType::Probe, packet_number: 99, frame_id: 0, index: 0, count: 0, fec_group_size: 0, flags: 0, timestamp_us: 0, payload_length: path_probe::TAG_BYTES as u16 }.to_bytes(),
+    );
+    thief.send_to(&forged, ana.server_media).unwrap();
+    std::thread::sleep(Duration::from_millis(100));
+    let before = ana.audio_frames().len();
+    send_until("Ana continuar recebendo", &|_| ana.audio_frames().len() > before + 3);
+    assert!(thief.recv_from(&mut [0u8; 2048]).is_err(), "o endereço não mudou");
+
+    // A porta mudou no meio (o roteador renovou o mapeamento): o sinal seguinte leva a mídia junto.
+    let moved = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    moved.set_read_timeout(Some(Duration::from_millis(5))).unwrap();
+    ana.probe_from(&moved, 2);
+    send_until("a mídia ir para a porta nova", &|_| moved.recv_from(&mut [0u8; 2048]).is_ok());
 }

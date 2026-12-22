@@ -1,7 +1,7 @@
 //! Uma conexão viva de quem assiste (o `ActiveConnection` do C#): threads de recepção UDP, remontagem, decodificação da
 //! tela e da câmera, o relógio (ping, estatísticas, NACK) e a leitura do canal de controle.
 
-use super::{lock, mark_session_thread, ConnectionState, Failure, Inner, ViewerEvent, ViewerStatistics};
+use super::{lock, mark_session_thread, ConnectionState, Failure, Inner, VideoStall, ViewerEvent, ViewerStatistics};
 use screenflow_ffmpeg::video::{DecodeOutcome, VideoDecoder};
 use screenflow_media::audio::{AudioProfile, MAX_MUSIC_KBPS, MAX_VOICE_KBPS};
 use screenflow_media::link::JitterEstimator;
@@ -18,9 +18,10 @@ use screenflow_protocol::media::{flags, packetizer, video_track, MediaHeader, Me
 use screenflow_protocol::reassembler::{AssembledFrame, FrameReassembler};
 use screenflow_room::log;
 use screenflow_security::cipher::PacketCipher;
+use screenflow_security::path_probe::{self, PathProbeKey};
 use std::collections::VecDeque;
 use std::net::{SocketAddr, UdpSocket};
-use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
@@ -94,6 +95,15 @@ pub(crate) struct Active {
     udp: UdpSocket,
     host_media: SocketAddr,
     cipher: PacketCipher,
+    probe_key: PathProbeKey,
+    probe_sequence: AtomicU64,
+    /// Quando a conexão começou e quando chegaram o último pacote, o último quadro inteiro e a última imagem da tela.
+    started_us: i64,
+    video_packet_us: AtomicI64,
+    packet_us: AtomicI64,
+    frame_us: AtomicI64,
+    image_us: AtomicI64,
+    stall: Mutex<Option<VideoStall>>,
     config: Mutex<StreamConfig>,
     reassembler: Mutex<FrameReassembler>,
     camera_reassembler: Mutex<FrameReassembler>,
@@ -131,9 +141,10 @@ fn now() -> Duration {
 }
 
 impl Active {
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn new(
-        inner: Arc<Inner>, conn: Arc<Conn>, udp: UdpSocket, host_media: SocketAddr, cipher: PacketCipher, config: StreamConfig,
-        whole_frame_nack: bool,
+        inner: Arc<Inner>, conn: Arc<Conn>, udp: UdpSocket, host_media: SocketAddr, cipher: PacketCipher, probe_key: PathProbeKey,
+        config: StreamConfig, whole_frame_nack: bool,
     ) -> Arc<Self> {
         let mut reassembler = FrameReassembler::new(None, None, MediaPacketType::Video);
         let mut camera_reassembler = FrameReassembler::new(None, None, MediaPacketType::CameraVideo);
@@ -147,6 +158,14 @@ impl Active {
             udp,
             host_media: endpoints::for_socket(host_media, ipv6),
             cipher,
+            probe_key,
+            probe_sequence: AtomicU64::new(0),
+            started_us: now_us(),
+            video_packet_us: AtomicI64::new(0),
+            packet_us: AtomicI64::new(0),
+            frame_us: AtomicI64::new(0),
+            image_us: AtomicI64::new(0),
+            stall: Mutex::new(None),
             config: Mutex::new(config),
             reassembler: Mutex::new(reassembler),
             camera_reassembler: Mutex::new(camera_reassembler),
@@ -319,12 +338,14 @@ impl Active {
             let Ok((length, _)) = self.udp.recv_from(&mut buffer) else { continue };
             let Some((header, size)) = sender::open(&self.cipher, &buffer[..length], &mut plain) else { continue };
             let now_us = now_us();
+            self.packet_us.store(now_us, Ordering::SeqCst);
             self.bytes.add(length as i64, now_us);
             self.count_packet(header.packet_number);
             let payload = &plain[..size];
             self.measure_jitter(&header, now_us);
             match header.kind {
                 MediaPacketType::Video | MediaPacketType::VideoFec => {
+                    self.video_packet_us.store(now_us, Ordering::SeqCst);
                     let ready = lock(&self.reassembler).add(&header, payload, now());
                     self.enqueue(ready);
                 }
@@ -390,6 +411,9 @@ impl Active {
     }
 
     fn enqueue(&self, frames: Vec<AssembledFrame>) {
+        if !frames.is_empty() {
+            self.frame_us.store(now_us(), Ordering::SeqCst);
+        }
         for frame in frames {
             if frame.after_gap && !frame.keyframe {
                 self.request_keyframe("perda de frame", video_track::MAIN);
@@ -454,6 +478,7 @@ impl Active {
                 DecodeOutcome::Gpu => None,
             };
             let now = now_us();
+            self.image_us.store(now, Ordering::SeqCst);
             self.decoded.add(1, now);
             let (viewer_ts, has_estimate) = {
                 let clock = lock(&self.clock);
@@ -554,8 +579,65 @@ impl Active {
         }
     }
 
+    /// Os dois datagramas que abrem o caminho: o vazio (o host e servidores antigos) e o sinal assinado, que o servidor
+    /// 2.0.1 usa para saber de qual endereço este PC sai de verdade.
     fn punch(&self, punch: &[u8]) {
         let _ = self.udp.send_to(punch, self.host_media);
+        let header = MediaHeader {
+            kind: MediaPacketType::Probe,
+            packet_number: self.probe_sequence.fetch_add(1, Ordering::SeqCst) + 1,
+            frame_id: 0,
+            index: 0,
+            count: 0,
+            fec_group_size: 0,
+            flags: flags::NONE,
+            timestamp_us: 0,
+            payload_length: path_probe::TAG_BYTES as u16,
+        }
+        .to_bytes();
+        let mut probe = header.to_vec();
+        probe.extend_from_slice(&self.probe_key.sign(&header));
+        let _ = self.udp.send_to(&probe, self.host_media);
+    }
+
+    /// Chamado a cada segundo: se a imagem da tela não vem, diz em que etapa parou, pede outro quadro-chave e avisa o
+    /// player. Quem transmite reenvia a tela parada a cada 100 ms, então silêncio por segundos é sempre um problema.
+    fn watch_video(&self, now: i64) {
+        const PATIENCE_US: i64 = 4_000_000;
+        let video = lock(&self.config).video_enabled;
+        let quiet = |at: &AtomicI64| {
+            let at = at.load(Ordering::SeqCst);
+            now - if at == 0 { self.started_us } else { at } >= PATIENCE_US
+        };
+        let stall = (video && quiet(&self.image_us)).then(|| {
+            if quiet(&self.packet_us) {
+                VideoStall::NoPackets
+            } else if quiet(&self.video_packet_us) {
+                VideoStall::NoVideo
+            } else if quiet(&self.frame_us) {
+                VideoStall::Incomplete
+            } else {
+                VideoStall::NoImage
+            }
+        });
+        if stall.is_some() {
+            self.request_keyframe("sem imagem", video_track::MAIN);
+        }
+        let changed = std::mem::replace(&mut *lock(&self.stall), stall) != stall;
+        if changed {
+            if let Some(stall) = stall {
+                log::warn(&format!(
+                    "Sem vídeo ({stall:?}): {} pacotes recebidos, {} sinais de caminho enviados a {}, decoder {}.",
+                    self.total_received.load(Ordering::SeqCst),
+                    self.probe_sequence.load(Ordering::SeqCst),
+                    self.host_media,
+                    lock(&self.decoder_label)
+                ));
+            } else {
+                log::info("O vídeo voltou a chegar.");
+            }
+            self.inner.emit(ViewerEvent::VideoStall(stall));
+        }
     }
 
     fn timer_loop(self: &Arc<Self>) {
@@ -584,12 +666,17 @@ impl Active {
             next += TIMER;
             ticks += 1;
             self.send(&ControlMessage::Ping(Ping { viewer_time_us: now_us() }));
+            // Até o primeiro pacote chegar o sinal vai a cada 250 ms (um datagrama pode se perder).
+            if self.total_received.load(Ordering::SeqCst) == 0 && !ticks.is_multiple_of(4) {
+                self.punch(&punch);
+            }
             if !ticks.is_multiple_of(4) {
                 continue;
             }
             // Mantém o firewall/NAT aberto para o tráfego UDP do host.
             self.punch(&punch);
             self.report();
+            self.watch_video(now_us());
         }
     }
 

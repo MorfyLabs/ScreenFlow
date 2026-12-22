@@ -31,6 +31,7 @@ use screenflow_security::cipher::PacketCipher;
 use screenflow_security::host_auth::{self, pins, HostIdentityCheck, HostKeyStore, HostTrustDecision};
 use screenflow_security::input_sealer::InputSealer;
 use screenflow_security::key_exchange::KeyExchange;
+use screenflow_security::path_probe::PathProbeKey;
 use screenflow_security::stream_access::{self, StreamMemberProof};
 use screenflow_security::{b64, session, PROTOCOL_VERSION};
 use screenflow_settings::settings::DEFAULT_CONTROL_PORT;
@@ -139,6 +140,19 @@ pub struct ViewerStatistics {
     pub decoder_late: i64,
 }
 
+/// Em que etapa o vídeo da tela parou (conectado, mas sem imagem).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VideoStall {
+    /// Nenhum pacote chega: a rede não está entregando (NAT, firewall ou UDP bloqueado).
+    NoPackets,
+    /// Outras coisas chegam (o som), mas o vídeo não: quem transmite parou de mandar a imagem, ou ela se perde toda.
+    NoVideo,
+    /// Chegam pacotes, mas nenhum quadro fecha: perda demais.
+    Incomplete,
+    /// Os quadros fecham, mas o decoder não mostra nada.
+    NoImage,
+}
+
 /// O que a sessão avisa (fora da thread da interface).
 #[derive(Clone, Debug)]
 pub enum ViewerEvent {
@@ -148,6 +162,8 @@ pub enum ViewerEvent {
     /// Um quadro da câmera que vai junto com a tela, em BGRA (para o quadrinho do player).
     CameraFrame(SharedFrame),
     Statistics(ViewerStatistics),
+    /// O vídeo parou numa etapa (ou, com `None`, voltou).
+    VideoStall(Option<VideoStall>),
     Config(StreamConfig),
     /// true: os quadros passam a ser desenhados na GPU; false: vêm pela CPU.
     RenderPath(bool),
@@ -491,6 +507,13 @@ impl ViewerSession {
     /// Esperando o host voltar (ele trocou de modo, ou encerrou e pode começar outra transmissão).
     pub fn waiting_for_host(&self) -> bool {
         lock(&self.inner.following).is_some()
+    }
+
+    /// Derruba a conexão atual para conectar de novo do zero (o botão "Tentar de novo" do player).
+    pub fn reconnect(&self) {
+        if let Some(conn) = lock(&self.inner.current).clone() {
+            conn.close_now();
+        }
     }
 
     // ───────────────────────── Controles de quem assiste (1.2.0) ─────────────────────────
@@ -868,6 +891,18 @@ fn connect_once(inner: &Arc<Inner>, ask_pin_again: bool, backoff: &mut Backoff) 
     let udp = screenflow_net::media_socket::create_udp(local, 0)?;
     udp.set_read_timeout(Some(Duration::from_millis(250)))?;
     let udp_port = udp.local_addr()?.port();
+    let route = if options.via_server {
+        "pelo servidor ScreenFlow"
+    } else if local_networks::is_radmin(IpAddr::V4(host_address)) {
+        "direta pelo Radmin VPN"
+    } else if local_networks::is_tailscale(IpAddr::V4(host_address)) {
+        "direta pelo Tailscale"
+    } else if local_networks::is_private(IpAddr::V4(host_address)) {
+        "direta pela rede local"
+    } else {
+        "direta pela internet"
+    };
+    log::info(&format!("Viewer: rota {route} (UDP local {udp_port})."));
 
     let conn = Conn::new(stream)?;
     *lock(&inner.current) = Some(conn.clone());
@@ -983,6 +1018,7 @@ fn handshake_and_run(
         udp,
         SocketAddr::new(host_address, media_port),
         cipher,
+        PathProbeKey::new(&key[..]),
         welcome.stream.clone(),
         welcome.supports(modes::HOST_FEATURE_FRAME_NACK),
     );
@@ -990,6 +1026,7 @@ fn handshake_and_run(
     if lock(&inner.following).take().is_some() {
         log::info(&format!("Viewer: o host voltou ({:?}); seguindo para a transmissão nova.", welcome.stream.mode));
     }
+    inner.emit(ViewerEvent::VideoStall(None));
     inner.set_config(welcome.stream.clone());
     *lock(&inner.connection) = Some(connection.clone());
     inner.host_media_seek.store(welcome.supports(modes::HOST_FEATURE_MEDIA_SEEK), Ordering::SeqCst);

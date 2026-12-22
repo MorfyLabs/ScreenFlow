@@ -526,7 +526,7 @@ public sealed class ViewerSession : IAsyncDisposable
 
         using var cipher = new PacketCipher(key, Convert.FromBase64String(welcome.SessionSalt));
         using var connection = new ActiveConnection(this, stream, udp, new IPEndPoint(hostAddress, welcome.MediaPort), cipher, welcome.Stream,
-            welcome.Supports(StreamModes.HostFeatureFrameNack));
+            welcome.Supports(StreamModes.HostFeatureFrameNack), new PathProbe(key));
         _backoff.Reset();
         if (_following is not null) Log.Info($"Viewer: o host voltou ({welcome.Stream.Mode}); seguindo para a transmissão nova.");
         _following = null;
@@ -648,6 +648,7 @@ public sealed class ViewerSession : IAsyncDisposable
         private int _cameraHeight;
         private ulong _highestPacket;
         private ulong _windowStartPacket;
+        private readonly PathProbe _probe;
         private long _windowReceived;
         private readonly JitterEstimator _jitter = new();
         private long _lastAudioJitterUs;
@@ -662,12 +663,13 @@ public sealed class ViewerSession : IAsyncDisposable
         private long _probeBytes;
         private long _probeCount;
 
-        public ActiveConnection(ViewerSession owner, NetworkStream stream, Socket udp, IPEndPoint hostMedia, PacketCipher cipher, StreamConfigMessage config, bool wholeFrameNack)
+        public ActiveConnection(ViewerSession owner, NetworkStream stream, Socket udp, IPEndPoint hostMedia, PacketCipher cipher, StreamConfigMessage config, bool wholeFrameNack, PathProbe probe)
         {
             _owner = owner;
             _stream = stream;
             _udp = udp;
             _hostMedia = MediaEndpoints.Serialize(hostMedia);
+            _probe = probe;
             _cipher = cipher;
             _config = config;
             // Hosts 1.1.1 reenviam um frame que sumiu inteiro: ele é pedido de novo em vez de pulado.
@@ -1095,6 +1097,11 @@ public sealed class ViewerSession : IAsyncDisposable
             }
         }
 
+        private void SendProbe()
+        {
+            try { _udp.SendTo(_probe.Next(), SocketFlags.None, _hostMedia); } catch (Exception exception) when (exception is SocketException or ObjectDisposedException) { }
+        }
+
         private async Task TimerLoopAsync(CancellationToken token)
         {
             var punch = new byte[MediaHeader.Size];
@@ -1102,16 +1109,20 @@ public sealed class ViewerSession : IAsyncDisposable
             // (Segurança) O primeiro pacote sai logo depois do Welcome, não 1 s depois: é ele que abre o firewall/NAT deste PC
             // para a mídia do host, sem precisar de regra de entrada numa porta efêmera (docs/SEGURANCA.md).
             try { _udp.SendTo(punch, SocketFlags.None, _hostMedia); } catch (Exception exception) when (exception is SocketException or ObjectDisposedException) { }
+            SendProbe();
             var ticks = 0;
             using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(250));
             while (await timer.WaitForNextTickAsync(token).ConfigureAwait(false))
             {
                 ticks++;
                 await SendAsync(new PingMessage(MediaClock.NowUs), token);
+                // Até o primeiro pacote chegar o sinal de caminho vai a cada 250 ms (um datagrama pode se perder).
+                if (ticks % 4 != 0 && Interlocked.Read(ref _totalReceived) == 0) SendProbe();
                 if (ticks % 4 != 0) continue;
 
                 // Mantém o firewall/NAT aberto para o tráfego UDP do host.
                 try { _udp.SendTo(punch, SocketFlags.None, _hostMedia); } catch { }
+                SendProbe();
 
                 var now = MediaClock.NowUs;
                 var received = Interlocked.Exchange(ref _windowReceived, 0);
