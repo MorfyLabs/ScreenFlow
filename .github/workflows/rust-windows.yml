@@ -11,10 +11,10 @@ concurrency:
 on:
   push:
     branches: [main]
-    paths: ["rust/**", ".github/workflows/rust-windows.yml", "scripts/fetch-ffmpeg.ps1", "tests/ScreenFlow.Interop/**"]
+    paths: ["rust/**", "installer/**", "scripts/**", ".github/workflows/rust-windows.yml", "tests/ScreenFlow.Interop/**"]
   pull_request:
     branches: [main]
-    paths: ["rust/**", ".github/workflows/rust-windows.yml", "scripts/fetch-ffmpeg.ps1", "tests/ScreenFlow.Interop/**"]
+    paths: ["rust/**", "installer/**", "scripts/**", ".github/workflows/rust-windows.yml", "tests/ScreenFlow.Interop/**"]
   workflow_dispatch:
 
 jobs:
@@ -71,15 +71,27 @@ jobs:
         shell: pwsh
         working-directory: .
         run: |
-          $out = New-Item -ItemType Directory -Force "ScreenFlow-teste"
-          Copy-Item rust/target/release/ScreenFlow.exe, rnnoise/rnnoise.dll, onnxruntime/onnxruntime.dll -Destination $out
-          Copy-Item third_party/ffmpeg/bin -Destination "$out/ffmpeg" -Recurse
-          Copy-Item third_party/ffmpeg/LICENSE.txt -Destination "$out/ffmpeg/" -ErrorAction SilentlyContinue
+          ./scripts/fetch-native.ps1
+          ./scripts/pack-rust.ps1 -Version ([regex]::Match((Get-Content rust/crates/screenflow-app/Cargo.toml -Raw), '(?m)^version = "([^"]+)"').Groups[1].Value)
       - name: Guardar a versão de teste
         uses: actions/upload-artifact@v4
         with:
           name: ScreenFlow-teste
-          path: ScreenFlow-teste/
+          path: artifacts/publish/
+          if-no-files-found: error
+      # O instalador que troca a versão em C# por esta. Só para conferir que ele monta: não é publicado em lugar nenhum.
+      - name: Montar o instalador
+        shell: pwsh
+        working-directory: .
+        run: |
+          choco install innosetup --yes --no-progress
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /DRust=1 installer\ScreenFlow.iss
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed with exit code $LASTEXITCODE" }
+      - name: Guardar o instalador
+        uses: actions/upload-artifact@v4
+        with:
+          name: ScreenFlow-instalador-teste
+          path: artifacts/ScreenFlow-Setup-win-x64.exe
           if-no-files-found: error
       # Os testes que precisam do FFmpeg o acham por esta variável (no app, a pasta "ffmpeg" ao lado do .exe).
       - name: Tests

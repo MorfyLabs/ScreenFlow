@@ -1,0 +1,3 @@
+# O ScreenFlow.exe não depende do "Visual C++ Redistributable": a biblioteca do C vai dentro dele.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

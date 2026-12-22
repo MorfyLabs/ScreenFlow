@@ -9,8 +9,8 @@ use std::time::Duration;
 use screenflow_room::room_state::MAX_PEERS;
 use screenflow_room::text;
 
-/// A versão que o servidor mostra e manda para os apps (a mesma da versão em C# publicada).
-pub const DISPLAY_VERSION: &str = "1.8.5";
+/// A versão que o servidor mostra e manda para os apps (a mesma do `screenflow-app`; o scripts/pack-rust.ps1 confere).
+pub const DISPLAY_VERSION: &str = "2.0.0";
 pub const DEFAULT_CONTROL_PORT: i32 = 47810;
 pub const DEFAULT_MEDIA_PORT: i32 = 47811;
 pub const DEFAULT_ROOM_PORT: i32 = 47812;

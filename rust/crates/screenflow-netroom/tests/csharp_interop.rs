@@ -79,7 +79,7 @@ fn talk_with_csharp(private: bool) {
     // Cada um vê o outro, com o nome e a versão da presença.
     let peer = next("peer");
     assert_eq!(peer[1], room.self_id().simple().to_string());
-    assert_eq!(peer[2], "Sala Rust|1.8.5");
+    assert_eq!(peer[2], format!("Sala Rust|{}", screenflow_session::DISPLAY_VERSION));
     wait_until("a sala em C#", Duration::from_secs(10), || room.peers().iter().any(|p| p.id == csharp));
     let seen = room.peers().into_iter().find(|p| p.id == csharp).unwrap();
     assert_eq!(seen.presence.name, "Sala C#");

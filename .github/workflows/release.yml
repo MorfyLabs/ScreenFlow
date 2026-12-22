@@ -18,7 +18,9 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # A versão em C# (1.x).
   release:
+    if: startsWith(github.ref_name, 'v1.')
     runs-on: windows-latest
     outputs:
       version: ${{ steps.version.outputs.value }}
@@ -90,6 +92,93 @@ jobs:
         shell: pwsh
         run: |
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DMyAppVersion=${{ steps.version.outputs.value }}" installer\ScreenFlow.iss
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed" }
+          $hash = (Get-FileHash artifacts/ScreenFlow-Setup-win-x64.exe -Algorithm SHA256).Hash.ToLower()
+          "$hash  ScreenFlow-Setup-win-x64.exe" | Out-File -Encoding ascii artifacts/ScreenFlow-Setup-win-x64.exe.sha256
+      - name: Attach installer to the GitHub release
+        if: steps.version.outputs.skip != 'true'
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $false
+          $files = 'artifacts/ScreenFlow-Setup-win-x64.exe', 'artifacts/ScreenFlow-Setup-win-x64.exe.sha256'
+          if ($env:GITHUB_EVENT_NAME -eq 'release') {
+            gh release upload $env:TAG @files --clobber --repo $env:GITHUB_REPOSITORY
+          } else {
+            gh release create $env:TAG @files --title "ScreenFlow ${{ steps.version.outputs.value }}" --generate-notes --repo $env:GITHUB_REPOSITORY
+          }
+          if ($LASTEXITCODE -ne 0) { throw "Não foi possível publicar o instalador no release $env:TAG" }
+
+  # A versão em Rust (2.0.0 em diante). O instalador tem o mesmo nome: o atualizador da versão em C# o acha, confere e abre, e
+  # ele troca uma pela outra. O número da versão no código precisa ser o da tag (o pack-rust.ps1 confere).
+  release-rust:
+    if: ${{ !startsWith(github.ref_name, 'v1.') }}
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - name: Version from tag
+        id: version
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $false
+          $version = $env:TAG.TrimStart('v')
+          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "Tag inválida: $env:TAG (use vX.Y.Z)" }
+          "value=$version" >> $env:GITHUB_OUTPUT
+          # Release criado no site também cria a tag; o envio do instalador fica com o evento do release.
+          $skip = 'false'
+          if ($env:GITHUB_EVENT_NAME -eq 'push') {
+            gh release view $env:TAG --repo $env:GITHUB_REPOSITORY *> $null
+            if ($LASTEXITCODE -eq 0) {
+              $skip = 'true'
+              Write-Host "O release $env:TAG já existe; o instalador é enviado pela execução do release publicado."
+            }
+          }
+          "skip=$skip" >> $env:GITHUB_OUTPUT
+          $global:LASTEXITCODE = 0
+      - name: Checkout
+        if: steps.version.outputs.skip != 'true'
+        uses: actions/checkout@v4
+      - name: Rust stable
+        if: steps.version.outputs.skip != 'true'
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - name: Download FFmpeg (LGPL)
+        if: steps.version.outputs.skip != 'true'
+        shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: ./scripts/fetch-ffmpeg.ps1
+      - name: Download RNNoise and ONNX Runtime (pinned hashes)
+        if: steps.version.outputs.skip != 'true'
+        shell: pwsh
+        run: ./scripts/fetch-native.ps1
+      - name: Test
+        if: steps.version.outputs.skip != 'true'
+        working-directory: rust
+        env:
+          SCREENFLOW_FFMPEG_DIR: ${{ github.workspace }}\third_party\ffmpeg\bin
+          SCREENFLOW_RNNOISE_DIR: ${{ github.workspace }}\third_party\native
+          SCREENFLOW_ONNXRUNTIME_DIR: ${{ github.workspace }}\third_party\native
+        run: cargo test --workspace --release --no-fail-fast
+      - name: Build
+        if: steps.version.outputs.skip != 'true'
+        working-directory: rust
+        run: cargo build -p screenflow-app --release
+      - name: Pack
+        if: steps.version.outputs.skip != 'true'
+        shell: pwsh
+        run: ./scripts/pack-rust.ps1 -Version ${{ steps.version.outputs.value }}
+      - name: Install Inno Setup
+        if: steps.version.outputs.skip != 'true'
+        run: choco install innosetup --yes --no-progress
+      - name: Build installer
+        if: steps.version.outputs.skip != 'true'
+        shell: pwsh
+        run: |
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /DRust=1 "/DMyAppVersion=${{ steps.version.outputs.value }}" installer\ScreenFlow.iss
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed" }
           $hash = (Get-FileHash artifacts/ScreenFlow-Setup-win-x64.exe -Algorithm SHA256).Hash.ToLower()
           "$hash  ScreenFlow-Setup-win-x64.exe" | Out-File -Encoding ascii artifacts/ScreenFlow-Setup-win-x64.exe.sha256
