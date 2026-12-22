@@ -58,6 +58,8 @@ valores. A tabela completa das regras do firewall, com os nomes, está em [SEGUR
 - **Quem assiste** não precisa de regra de entrada: logo depois de receber o `Welcome`, o viewer manda um pacote `Probe`
   para a porta de mídia do host. Esse primeiro pacote abre o estado do firewall (e do NAT, se houver) para a resposta chegar
   na porta efêmera. Antes ele só saía cerca de 1 s depois. O viewer repete a sonda a cada 1 s enquanto a sessão dura, para manter o caminho aberto.
+  Pelo servidor ScreenFlow (2.0.1), o viewer manda junto um sinal assinado, e o servidor envia a mídia para o endereço de
+  onde esse sinal chega (um NAT pode trocar a porta que o app informou).
 - Isso só foi validado por testes e pelo CI; o comportamento com o firewall de um PC real ainda precisa ser conferido.
 
 ## O que não existe
