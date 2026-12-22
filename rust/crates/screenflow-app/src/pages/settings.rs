@@ -546,12 +546,23 @@ impl Images {
 
 /// Desenha a janela por cima de tudo, na caixa da janela inteira.
 pub fn show(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, images: &mut Images, view: &mut SettingsView) -> Vec<SettingsAction> {
-    let mut actions = Vec::new();
     let screen = ui.max_rect();
-    let layer = egui::LayerId::new(egui::Order::Middle, egui::Id::unique("configuracoes"));
-    let mut overlay = ui.new_child(UiBuilder::new().layer_id(layer).max_rect(screen));
-    overlay.set_clip_rect(screen);
-    let ui = &mut overlay;
+    let style = ui.style().clone();
+    // Uma área própria: só assim o egui sabe que o ponteiro está nela, e a roda do mouse rola o que está aqui dentro (e
+    // não a página de trás).
+    let area = egui::Area::new(egui::Id::unique("configuracoes")).order(egui::Order::Middle).fade_in(false).fixed_pos(screen.min).default_size(screen.size());
+    area.show(ui.ctx(), |ui| {
+        ui.set_style(style);
+        ui.set_clip_rect(screen);
+        ui.expand_to_include_rect(screen);
+        let mut inner = ui.new_child(UiBuilder::new().max_rect(screen));
+        window(&mut inner, screen, theme, gradients, images, view)
+    })
+    .inner
+}
+
+fn window(ui: &mut Ui, screen: Rect, theme: &Theme, gradients: &mut Gradients, images: &mut Images, view: &mut SettingsView) -> Vec<SettingsAction> {
+    let mut actions = Vec::new();
     // O fundo escurecido: clicar nele fecha.
     ui.painter().rect_filled(screen, 0.0, Color32::from_black_alpha(0xA6));
     let backdrop = ui.interact(screen, ui.scope_id().with("fundo"), Sense::click());

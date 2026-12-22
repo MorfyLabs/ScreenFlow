@@ -1062,6 +1062,7 @@ mod tests {
         checks: Arc<AtomicU32>,
         commands: Vec<ViewportCommand>,
         folder: PathBuf,
+        shapes: Vec<egui::epaint::ClippedShape>,
     }
 
     impl Bench {
@@ -1083,7 +1084,7 @@ mod tests {
                 startup: Startup::default(),
             };
             let app = App::new(&ctx, setup);
-            Bench { ctx, app, seen, newer, checks, commands: Vec::new(), folder }
+            Bench { ctx, app, seen, newer, checks, commands: Vec::new(), folder, shapes: Vec::new() }
         }
 
         /// Um quadro inteiro (`logic` e `ui`), como no eframe.
@@ -1096,6 +1097,31 @@ mod tests {
             });
             for viewport in output.viewport_output.into_values() {
                 self.commands.extend(viewport.commands);
+            }
+            self.shapes = output.shapes;
+        }
+
+        /// Os textos desenhados à direita de `x`, com a altura de cada um.
+        fn words(&self, x: f32) -> Vec<(String, i32)> {
+            fn walk(shape: &egui::Shape, x: f32, found: &mut Vec<(String, i32)>) {
+                match shape {
+                    egui::Shape::Text(text) if text.pos.x > x => found.push((text.galley.text().to_owned(), text.pos.y.round() as i32)),
+                    egui::Shape::Vec(list) => list.iter().for_each(|shape| walk(shape, x, found)),
+                    _ => {}
+                }
+            }
+            let mut found = Vec::new();
+            self.shapes.iter().for_each(|clipped| walk(&clipped.shape, x, &mut found));
+            found
+        }
+
+        /// Gira a roda do mouse com o ponteiro em `at`.
+        fn wheel(&mut self, at: Pos2, points: f32) {
+            let turn = Event::MouseWheel { source: egui::MouseWheelSource::Wheel, unit: egui::MouseWheelUnit::Point, delta: vec2(0.0, points), phase: egui::TouchPhase::Move, modifiers: Default::default() };
+            self.frame(vec![Event::PointerMoved(at)]);
+            self.frame(vec![turn]);
+            for _ in 0..30 {
+                self.frame(vec![]);
             }
         }
 
@@ -1280,6 +1306,35 @@ mod tests {
         let escape = Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() };
         bench.frame(vec![escape]);
         assert!(!bench.app.model.settings.open);
+    }
+
+    #[test]
+    fn the_wheel_scrolls_every_tab_of_the_settings() {
+        use crate::pages::settings::Nav;
+        let mut bench = quiet();
+        bench.frame(vec![]);
+        let tabs = [
+            Nav::Profile, Nav::Voice, Nav::Stream, Nav::Network, Nav::Themes, Nav::Updates, Nav::Shortcuts, Nav::Notifications, Nav::Privacy,
+            Nav::Player, Nav::Server, Nav::Transmit, Nav::Monitor, Nav::Overview,
+        ];
+        let mut long = 0;
+        for tab in tabs {
+            bench.app.open_settings(tab);
+            bench.frame(vec![]);
+            bench.frame(vec![]);
+            let before = bench.words(320.0);
+            if !before.iter().any(|(_, y)| *y > 815) {
+                continue;
+            }
+            long += 1;
+            for at in [pos2(700.0, 420.0), pos2(1150.0, 200.0)] {
+                let before = bench.words(320.0);
+                bench.wheel(at, -200.0);
+                assert!(before != bench.words(320.0), "a roda não desce a aba {} com o ponteiro em {at:?}", tab as u8);
+                bench.wheel(at, 2000.0);
+            }
+        }
+        assert!(long >= 3, "as abas compridas: {long}");
     }
 
     fn quiet() -> Bench {
