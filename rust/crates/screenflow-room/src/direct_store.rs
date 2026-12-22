@@ -448,7 +448,8 @@ impl DirectStore {
 
     /// As últimas `max` mensagens da conversa, cada uma no estado mais novo.
     pub fn load(&mut self, peer: Uuid, max: usize) -> Vec<DirectRecord> {
-        let records = self.history(peer).ok().and_then(|h| h.log.read_all(usize::MAX).ok()).unwrap_or_default();
+        // Só o fim do histórico: o começo de uma conversa longa não aparece, e ler ele atrasava a tela.
+        let records = self.history(peer).ok().and_then(|h| h.log.read_all(HISTORY_KEEP).ok()).unwrap_or_default();
         let mut latest: DotnetDict<(Uuid, u64), DirectRecord> = DotnetDict::new();
         for record in records.iter().filter_map(|r| parse_record(r)) {
             latest.insert((record.author, record.id), record);

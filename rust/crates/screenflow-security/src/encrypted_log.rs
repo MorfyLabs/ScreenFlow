@@ -103,6 +103,8 @@ impl EncryptedLog {
         if !Self::has_magic(&mut file)? {
             return Ok(Vec::new());
         }
+        // Em blocos: são milhares de registros pequenos, e o antivírus olha cada leitura.
+        let mut file = io::BufReader::with_capacity(256 * 1024, file);
         let mut records = VecDeque::new();
         let mut header = [0u8; 4];
         loop {
@@ -157,7 +159,7 @@ impl EncryptedLog {
     }
 }
 
-fn read_full(file: &mut File, buffer: &mut [u8]) -> io::Result<usize> {
+fn read_full(file: &mut impl Read, buffer: &mut [u8]) -> io::Result<usize> {
     let mut total = 0;
     while total < buffer.len() {
         match file.read(&mut buffer[total..])? {

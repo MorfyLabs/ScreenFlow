@@ -2,10 +2,10 @@
 ; pasta, mesmo AppId e mesmas configurações (que ficam em outra pasta, {localappdata}\ScreenFlow, e não são tocadas).
 #define MyAppName "ScreenFlow"
 #ifndef MyAppVersion
-  #ifdef Rust
-    #define MyAppVersion "2.0.0"
-  #else
+  #ifndef Rust
     #define MyAppVersion "1.8.5"
+  #else
+    #define MyAppVersion "2.0.0"
   #endif
 #endif
 #define MyAppPublisher "KaykyFerro"
@@ -404,15 +404,15 @@ begin
     Log('Rede privada: o serviço continua instalado (a desinstalação silenciosa não pede permissão de administrador).');
     exit;
   end;
-#ifdef Rust
+#ifndef Rust
+  if ShellExec('runas', ExpandConstant('{app}\{#MyAppExeName}'), '--remover-rede', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) and (ResultCode = 0) then
+#else
   { A versão em Rust não tem esse serviço: aqui sai o que a 1.8.5 deixou, com os mesmos nomes do ServiceSetup.cs dela. }
   if ShellExec('runas', ExpandConstant('{cmd}'),
       '/c sc stop ScreenFlowNetwork >nul 2>&1 & ping -n 6 127.0.0.1 >nul & sc delete ScreenFlowNetwork >nul 2>&1 & ' +
       'netsh advfirewall firewall delete rule name="ScreenFlow Network (serviço)" >nul 2>&1 & ' +
       'rmdir /s /q "%ProgramFiles%\ScreenFlow Network" & rmdir /s /q "%ProgramData%\ScreenFlow\Network" & exit /b 0',
       '', SW_HIDE, ewWaitUntilTerminated, ResultCode) and not RegKeyExists(HKLM, 'SYSTEM\CurrentControlSet\Services\ScreenFlowNetwork') then
-#else
-  if ShellExec('runas', ExpandConstant('{app}\{#MyAppExeName}'), '--remover-rede', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) and (ResultCode = 0) then
 #endif
     Log('Rede privada: serviço removido.')
   else

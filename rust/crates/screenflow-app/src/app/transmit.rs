@@ -135,6 +135,8 @@ pub(super) struct Transmit {
     badge: Badge,
     state: String,
     starting: bool,
+    /// A pessoa saiu da chamada enquanto a transmissão ainda abria: ela não fica no ar.
+    abandoned: bool,
     serial: u64,
     live: Option<Live>,
     returning: Returning,
@@ -173,6 +175,7 @@ impl Transmit {
             badge: Badge::Stopped,
             state: IDLE.into(),
             starting: false,
+            abandoned: false,
             serial: 0,
             live: None,
             returning: Returning::default(),
@@ -202,6 +205,12 @@ impl Transmit {
         self.cameras.get(index).map(|c| c.id.clone())
     }
 
+    /// Desiste da transmissão que ainda está abrindo. `false`: não tem nenhuma.
+    pub(super) fn abandon(&mut self) -> bool {
+        self.abandoned = self.starting;
+        self.starting
+    }
+
     pub(super) fn is_live(&self) -> bool {
         self.live.is_some()
     }
@@ -218,7 +227,10 @@ impl Transmit {
     pub(super) fn preview_source(&self) -> Option<(u64, CaptureTarget, Option<DisplayMonitor>)> {
         let live = self.live.as_ref().filter(|live| live.mode == StreamMode::Screen)?;
         let options = live.session.options();
-        (options.pin.is_none() && !options.approve_each_viewer).then(|| (live.serial, live.target.clone(), self.monitor_of(&live.target)))
+        // A miniatura de uma janela inclui as bordas invisíveis dela, e a captura não: uma área tapada sairia do lugar.
+        let area = live.session.capture_area();
+        let cut = live.target.kind == CaptureKind::Window && (area.region.is_some() || !area.masks.is_empty());
+        (options.pin.is_none() && !options.approve_each_viewer && !cut).then(|| (live.serial, live.target.clone(), self.monitor_of(&live.target)))
     }
 
     pub(super) fn preview(&mut self) -> Option<&mut super::live_preview::Preview> {
@@ -401,7 +413,8 @@ impl App {
             separate_apps: settings.separate_app_audio,
             muted_apps: settings.muted_apps.clone(),
             only_app: self.only_app(mode).cloned(),
-            keep_volume: settings.keep_stream_volume,
+            // O volume que vai é fixo: só quem assiste muda o que ouve (a opção da 1.8.5 não vale mais).
+            keep_volume: true,
         }
     }
 
@@ -521,6 +534,7 @@ impl App {
         self.save("as escolhas da transmissão");
 
         self.transmit.starting = true;
+        self.transmit.abandoned = false;
         self.transmit.badge = if mode == StreamMode::Camera { Badge::Camera } else { Badge::Starting };
         self.transmit.state = if mode == StreamMode::AudioOnly { "Preparando o som do PC…" } else { "Preparando captura e encoder…" }.into();
         studio.set_sound(self.sound_options(mode));
@@ -655,6 +669,9 @@ impl App {
         self.publish_audio_apps();
         self.start_media();
         self.push_on_air();
+        if std::mem::take(&mut self.transmit.abandoned) {
+            return self.stop_broadcast(ctx);
+        }
         let text = if mode == StreamMode::AudioOnly { "A festa começou. Toque uma música no PC!" } else { "Transmissão no ar." };
         self.toasts.push(ToastKind::Success, text);
         ctx.request_repaint();
@@ -773,6 +790,12 @@ impl App {
             if let End::Switching(mode) = end {
                 app.transmit.starting = false;
                 app.store.current.mode = mode;
+                if std::mem::take(&mut app.transmit.abandoned) {
+                    app.close_self_view(ctx);
+                    app.transmit.badge = Badge::Stopped;
+                    app.transmit.state = "Transmissão encerrada.".into();
+                    return;
+                }
                 app.start_broadcast(ctx);
                 if !app.transmit.starting {
                     app.toasts.push(

@@ -973,8 +973,7 @@ fn camera_card(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, view: &mut
         if let Some(i) = b {
             d.music_bitrate_kbps = MUSIC_BITRATES[i];
         }
-        form::switch(ui, theme, gradients, &mut d.keep_stream_volume, "O volume do seu PC não muda o som da transmissão: cada pessoa controla o próprio volume", 6.0);
-        form::caption(ui, theme, "Abaixar ou tirar o som do Windows aqui só muda o que você ouve. Desligue se quiser que quem assiste ouça no mesmo volume que você.", 16.0);
+        form::caption(ui, theme, "O som vai sempre no mesmo volume: mexer no volume do Windows só muda o que você ouve, e cada pessoa que assiste controla o próprio volume.", 16.0);
         form::switch(ui, theme, gradients, &mut d.separate_app_audio, "Separar o som por app: a voz da rede e os apps escolhidos ficam fora da transmissão", 6.0);
         form::caption(ui, theme, "Os apps são escolhidos no cartão Som do PC, na tela Transmissão. O som é Opus estéreo 48 kHz e, na festa de música, cada pacote vai duas vezes (cópia de segurança).", 0.0);
     });

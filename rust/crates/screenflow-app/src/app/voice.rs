@@ -110,10 +110,16 @@ impl App {
 
     /// Quem sai da chamada para de transmitir.
     fn stop_with_call(&mut self, ctx: &Context) {
-        self.voice_keys.on_call = false;
         self.voice_keys.left = None;
-        if self.transmit.is_live() {
-            self.stop_broadcast(ctx);
+        // Uma transmissão feita fora de chamada não é da chamada.
+        if !std::mem::take(&mut self.voice_keys.on_call) {
+            return;
+        }
+        let live = self.transmit.is_live();
+        if live || self.transmit.abandon() {
+            if live {
+                self.stop_broadcast(ctx);
+            }
             self.toasts.push(ToastKind::Info, "Você saiu da chamada: a transmissão foi encerrada.");
         }
     }
