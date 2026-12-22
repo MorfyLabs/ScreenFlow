@@ -11,6 +11,7 @@ use screenflow_room::log;
 use screenflow_room::notifications::{NotificationKind, NotificationRecord, now_ticks};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+use uuid::Uuid;
 
 /// De quanto em quanto tempo o anel de quem está falando é conferido.
 const SPEAKING_EVERY: Duration = Duration::from_millis(150);
@@ -25,10 +26,14 @@ pub(super) struct VoiceKeys {
 }
 
 impl App {
-    /// Entra num canal de voz do servidor aberto (ou, já na voz, muda para ele). `open`: mostra a chamada em seguida.
+    /// Entra num canal de voz do servidor aberto (ou, já na voz dele, muda para ele). `open`: mostra a chamada em seguida.
     pub(super) fn join_voice(&mut self, ctx: &Context, channel: &str, open: bool) {
-        let (room, name) = match self.rooms.join(&mut self.store, channel) {
-            Ok(Some(room)) => room,
+        self.join_voice_of(ctx, self.rooms.active().id(), channel, open);
+    }
+
+    pub(super) fn join_voice_of(&mut self, ctx: &Context, server: Option<Uuid>, channel: &str, open: bool) {
+        let join = match self.rooms.join(&mut self.store, server, channel) {
+            Ok(Some(join)) => join,
             Ok(None) => {
                 if open {
                     self.open_call(ctx);
@@ -39,7 +44,7 @@ impl App {
         };
         self.jobs.run(
             "entrar na voz",
-            move || room.join_voice(None, Some(&name)),
+            move || join.run(),
             move |app, ctx, result| {
                 app.rooms.joined();
                 match result {
@@ -93,7 +98,10 @@ impl App {
             }
         }
         self.model.call.in_voice = self.rooms.in_voice();
-        self.model.call.suggested = self.rooms.active().suggested_voice_channel().to_owned();
+        self.model.call.suggested = {
+            let server = self.rooms.call_server();
+            server.voice_name(server.suggested_voice_channel())
+        };
         if !self.rooms.in_voice() {
             self.voice_keys.since = None;
             self.voice_keys.next_speaking = None;

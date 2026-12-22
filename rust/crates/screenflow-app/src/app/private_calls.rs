@@ -49,7 +49,7 @@ pub(super) struct PrivateCalls {
     /// Entrando na voz da chamada.
     joining: bool,
     /// O canal em que você estava antes da chamada.
-    before: Option<String>,
+    before: Option<(Option<Uuid>, String)>,
     /// A chamada recebida com um aviso esperando no sininho.
     ringing: Option<Uuid>,
     failure: Option<String>,
@@ -351,26 +351,27 @@ impl App {
         self.calls.failure = None;
         // Se você já estava numa voz pública, a chamada leva você para o canal dela e, no fim, você volta.
         if let Some(channel) = self.rooms.voice_channel().filter(|c| !screenflow_room::call::is_call_channel(Some(c))) {
-            self.calls.before = Some(channel);
+            self.calls.before = Some((self.rooms.voice_server().and_then(|server| server.id()), channel));
         }
-        let room = self.rooms.servers().filter_map(|server| server.room()).find(|room| location_of(room).space == session.space).cloned();
-        let Some(room) = room else {
+        let found = self.rooms.servers().filter_map(|server| Some((server.id(), server.room()?))).find(|(_, room)| location_of(room).space == session.space);
+        let Some((server, room)) = found.map(|(id, room)| (id, room.clone())) else {
             return self.call_failed(ctx, session.id, "O servidor da chamada não está aberto neste PC.".into());
         };
         room.set_call_key(session.id, &session.secret);
         self.calls.media = Some(room);
         let id = session.id;
-        match self.rooms.join(&mut self.store, &session.channel()) {
+        match self.rooms.join(&mut self.store, server, &session.channel()) {
             Err(problem) => self.call_failed(ctx, id, problem),
             Ok(None) => {
                 self.with_calls(ctx, |calls, _| calls.media_joined(NetTime::now()));
             }
-            Ok(Some((room, channel))) => {
+            Ok(Some(join)) => {
+                let room = join.room.clone();
                 self.calls.joining = true;
                 self.jobs.run(
                     "entrar na voz da chamada",
                     move || {
-                        let result = room.join_voice(None, Some(&channel));
+                        let result = join.run();
                         (room, result)
                     },
                     move |app, ctx, (room, result)| {
@@ -412,7 +413,7 @@ impl App {
             return;
         }
         match before {
-            Some(channel) => self.join_voice(ctx, &channel, false),
+            Some((server, channel)) => self.join_voice_of(ctx, server, &channel, false),
             None => self.leave_voice(ctx),
         }
     }
@@ -466,7 +467,7 @@ impl App {
 
     /// Quem está na voz do canal da chamada.
     fn call_members(&self) -> Vec<VoiceState> {
-        let Some(row) = self.rooms.active().voice_channels().iter().find(|row| row.current) else { return Vec::new() };
+        let Some(row) = self.rooms.call_server().voice_channels().iter().find(|row| row.current) else { return Vec::new() };
         row.members.clone()
     }
 

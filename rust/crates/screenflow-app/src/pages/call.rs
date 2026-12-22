@@ -350,7 +350,7 @@ fn side_chat(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect, 
                 }
                 let face = Rect::from_min_size(row.min + vec2(16.0, 2.0), vec2(30.0, 30.0));
                 avatar::paint(ui.painter(), gradients, face, &Avatar { name: &message.author, palette: message.palette, photo: None, font_size: 11.0 });
-                let ink = message.name_color.map_or(solid(theme, "Text"), |key| solid(theme, key));
+                let ink = message.name_color.map_or(solid(theme, "Text"), |color| color.ink(theme));
                 let name = widgets::text_trimmed(ui, row.min + vec2(56.0, 0.0), &message.author, font(13.0, Weight::SemiBold), ink, width - 46.0);
                 widgets::text(ui, pos2(name.max.x + 8.0, name.max.y - 2.0), Align2::LEFT_BOTTOM, &message.time_text, font(11.0, Weight::Regular), solid(theme, "TextSubtle"));
                 text.paint(ui.painter(), row.min + vec2(56.0, 19.0));

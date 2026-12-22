@@ -25,6 +25,7 @@ use screenflow_protocol::discovery::DiscoveryAnnouncement;
 use screenflow_room::net_time::NetTime;
 use screenflow_security::host_auth::{HostIdentityCheck, HostKeyStore, HostTrustDecision, pins};
 use screenflow_security::signer;
+use screenflow_security::stream_access::create_member_proof;
 use screenflow_session::viewer::{ConnectionState, ViewerHooks, ViewerOptions, ViewerSession};
 use screenflow_settings::settings::{ServerRole, StoredHostKey};
 use std::collections::HashMap;
@@ -208,7 +209,7 @@ impl App {
 
     /// Assiste a transmissão de alguém da sala.
     pub(super) fn watch_person(&mut self, ctx: &Context, person: Uuid) {
-        let Some(who) = self.rooms.active().people().iter().find(|p| p.id == person && p.live).cloned() else { return };
+        let Some(who) = self.rooms.person(person).filter(|p| p.live).cloned() else { return };
         let mode = who.party.then_some(StreamMode::AudioOnly);
         if who.via_server {
             let Some((host, port)) = self.store.current.server_endpoint().filter(|_| self.store.current.server_role != ServerRole::None) else {
@@ -317,7 +318,12 @@ impl App {
         (options.max_width, options.max_height, options.max_fps) = if request.is_self() { (7680, 4320, 480) } else { (screen.0.max(1280), screen.1.max(720), screen.2.max(60)) };
         options.stream_id = request.stream_id.clone();
         options.via_server = request.via_server();
-        options.alternate_hosts = live.iter().flat_map(|(_, addresses)| addresses).map(ToString::to_string).filter(|a| *a != request.host).collect();
+        options.alternate_hosts = live.iter().flat_map(|live| &live.addresses).map(ToString::to_string).filter(|a| *a != request.host).collect();
+        options.server_access = live.as_ref().and_then(|live| live.access.clone());
+        if options.server_access.is_some() {
+            let (signer, me) = (self.rooms.signer(), self.rooms.self_id());
+            options.member_proof = Some(Arc::new(move |transcript| Some(create_member_proof(&signer, me, transcript))));
+        }
         options.audio_output = !request.is_self();
         options.self_view_token = request.self_view_token.clone();
         options.speaker_id = settings.resolve_stream_speaker().map(str::to_owned);
@@ -331,7 +337,7 @@ impl App {
         let player = Player::new(Opening {
             key: request.key(),
             label: request.label().to_owned(),
-            person: request.person.or(live.map(|(person, _)| person)),
+            person: request.person.or(live.map(|live| live.person)),
             is_self: request.is_self(),
             session: session.clone(),
             feed,

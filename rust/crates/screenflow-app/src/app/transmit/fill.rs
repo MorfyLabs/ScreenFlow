@@ -1,5 +1,7 @@
 //! O que a tela "Transmissão" mostra, montado a cada quadro em que ela está aberta.
 
+use crate::room::server::Server;
+use screenflow_room::governance::permission;
 use super::super::App;
 use super::{EFFECTS, Live, camera_qualities};
 use crate::pages::transmit::{Asking, Badge, Choice, RemoteTone, VpnMissing, ViewerRow};
@@ -156,8 +158,19 @@ impl App {
             };
             (settings.transmit_via_server, text)
         });
-        v.audience = Choice { options: vec!["Qualquer pessoa que alcançar o seu IP".into()], selected: 0 };
-        v.audience_hint = "Aparece em Assistir para quem está na mesma rede (Radmin VPN, Tailscale) ou nos seus servidores.".into();
+        let choices: Vec<&Server> = self.rooms.scopes().collect();
+        let scope = choices.iter().position(|server| server.id() == settings.transmit_server);
+        let mut options = vec!["Qualquer pessoa que alcançar o seu IP".to_owned()];
+        options.extend(choices.iter().map(|server| format!("Só quem está em {}", server.title())));
+        v.audience_hint = match scope.map(|index| choices[index]) {
+            None => "Aparece em Assistir para quem está na mesma rede (Radmin VPN, Tailscale) ou nos seus servidores.".into(),
+            Some(server) if server.can(permission::STREAM) => format!(
+                "Só quem está em {} vê e consegue assistir (o ScreenFlow confere a chave do servidor e quem é a pessoa). Vai só direto, sem a cópia pelo servidor ScreenFlow.",
+                server.title()
+            ),
+            Some(server) => format!("Os cargos de {} não deixam você transmitir nele.", server.title()),
+        };
+        v.audience = Choice { options, selected: scope.map_or(0, |index| index + 1) };
         v.approve = settings.approve_each_viewer;
         v.viewer_controls = settings.viewer_controls;
 

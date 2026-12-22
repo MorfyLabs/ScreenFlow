@@ -2,12 +2,15 @@
 //! funcionamento ([`NetworkRoom`]). Só a thread da tela mexe aqui; o que a rede avisa chega pelo [`super::service`].
 
 use super::rows::{self, ChannelSource, Conversation, Person, VoiceState};
+use super::space::{Space, lock};
 use crate::model::Connection;
 use screenflow_netroom::NetworkRoom;
 use screenflow_room::channels::{self, RoomChannel, RoomChannelKind};
 use screenflow_room::packet::{ChatImage, RoomChatMessage};
 use screenflow_room::presence::{ChannelNotifyMode, channel_notifications};
+use screenflow_room::net_time::NetTime;
 use screenflow_room::room_state::RoomPeer;
+use screenflow_room::spaces::SpaceChannel;
 use screenflow_room::{attachments::ChatReply, call, log, mentions};
 use screenflow_settings::settings::{AppSettings, SettingsStore};
 use std::collections::HashMap;
@@ -42,19 +45,25 @@ pub struct VoiceRow {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Arrived {
     pub message: RoomChatMessage,
-    /// O canal em que ela apareceu (o nome de agora, se ele foi renomeado).
+    /// O canal em que ela apareceu (o nome de agora, se ele foi renomeado; num servidor por rede, o id dele).
     pub channel: String,
+    /// O nome do canal como aparece.
+    pub channel_name: String,
     pub mentions_me: bool,
     /// O canal já está aberto na frente de quem usa.
     pub showing: bool,
 }
 
-/// Uma sala. A sala da rede é a única por enquanto; os servidores por rede usam a mesma estrutura.
+/// Uma sala: a da rede ou, com [`Space`], um servidor por rede. Nele os canais são de todo mundo e as linhas daqui usam o
+/// id do canal no lugar do nome ([`Server::display_name`] diz o nome).
 pub struct Server {
-    self_id: Uuid,
-    room: Option<Arc<NetworkRoom>>,
+    pub(super) self_id: Uuid,
+    pub(super) space: Option<Space>,
+    /// O número desta abertura da sala: o que chega de uma sala já fechada não conta.
+    pub(super) serial: u64,
+    pub(super) room: Option<Arc<NetworkRoom>>,
     /// Quem está na sala, em ordem de nome (inclusive quem está Invisível).
-    peers: Vec<RoomPeer>,
+    pub(super) peers: Vec<RoomPeer>,
     /// Quem aparece na lista.
     people: Vec<Person>,
     /// Os canais de texto pela chave do nome. Um canal que saiu da lista continua aqui enquanto tiver conversa.
@@ -101,9 +110,11 @@ fn text_name(name: Option<&str>) -> String {
 }
 
 impl Server {
-    pub fn new(self_id: Uuid, settings: &AppSettings) -> Self {
+    pub fn new(self_id: Uuid, settings: &AppSettings, space: Option<Space>) -> Self {
         let mut server = Self {
             self_id,
+            space,
+            serial: 0,
             room: None,
             peers: Vec::new(),
             people: Vec::new(),
@@ -129,7 +140,31 @@ impl Server {
 
     /// O nome do servidor (nada: a sala da rede).
     pub fn name(&self) -> Option<&str> {
-        None
+        self.space.as_ref().map(Space::name)
+    }
+
+    /// O nome que aparece, com a sala da rede.
+    pub fn title(&self) -> &str {
+        self.name().unwrap_or("Sala da rede")
+    }
+
+    /// O id do servidor (nada: a sala da rede).
+    pub fn id(&self) -> Option<Uuid> {
+        self.space.as_ref().map(|space| space.info.id)
+    }
+
+    pub fn space(&self) -> Option<&Space> {
+        self.space.as_ref()
+    }
+
+    /// Um servidor sem nenhum canal de texto: não há onde escrever.
+    pub fn has_no_text_channel(&self) -> bool {
+        self.is_space() && self.current().channel.is_default()
+    }
+
+    /// Alguém que está aqui agora.
+    pub fn person(&self, id: Uuid) -> Option<&Person> {
+        self.people.iter().find(|person| person.id == id)
     }
 
     pub fn people(&self) -> &[Person] {
@@ -176,15 +211,31 @@ impl Server {
 
     /// Por que a sala não está funcionando; nada quando está.
     pub fn error(&self) -> Option<String> {
+        if let Some(space) = &self.space {
+            if !space.info.connected {
+                return Some("Este servidor está desconectado. Clique com o botão direito nele e escolha Conectar.".into());
+            }
+            if space.info.secret.is_none() {
+                return Some("A chave deste servidor não abriu neste PC. Edite a rede (botão direito no servidor) e digite a senha de novo.".into());
+            }
+        }
         match &self.room {
             Some(room) if room.is_running() => None,
+            room if self.is_space() => Some(room.as_ref().and_then(|r| r.error()).unwrap_or_else(|| "O servidor ainda não abriu.".into())),
             room => Some(room.as_ref().and_then(|r| r.error()).unwrap_or_else(|| "A sala da rede ainda não abriu.".into())),
         }
     }
 
     pub fn connection(&self) -> Connection {
-        if !self.is_available() {
+        let space = self.space.as_ref();
+        if space.is_some_and(|s| !s.info.connected) {
+            Connection::Disconnected
+        } else if space.is_some_and(|s| s.info.secret.is_none()) {
+            Connection::NeedsKey
+        } else if !self.is_available() {
             Connection::Failed
+        } else if space.is_some_and(|s| s.info.manual_peers.is_empty() && !s.has_adapters()) {
+            Connection::NoNetwork
         } else if self.people.is_empty() {
             Connection::Searching
         } else {
@@ -230,18 +281,44 @@ impl Server {
     /// A sala abriu (ou tentou abrir): volta para o canal de texto em que você estava.
     pub fn attach(&mut self, room: Arc<NetworkRoom>, store: &mut SettingsStore) {
         self.room = Some(room);
-        if let Some(last) = store.current.last_text_channel.clone() {
+        let last = match &self.space {
+            Some(space) => space.info.last_text_channel.clone(),
+            None => store.current.last_text_channel.clone(),
+        };
+        if let Some(last) = last {
             self.select_text(store, Some(&last), false);
         }
         self.refresh(&store.current);
+        self.ensure_text(store);
+    }
+
+    /// Mostra as mensagens guardadas deste servidor.
+    pub(super) fn show_history(&mut self, settings: &AppSettings, messages: Vec<RoomChatMessage>) {
+        for mut message in messages {
+            message.history = true;
+            self.show_message(settings, message, false);
+        }
+    }
+
+    /// Tudo o que está nas conversas agora, em ordem.
+    pub(super) fn kept_messages(&self) -> Vec<RoomChatMessage> {
+        let mut all: Vec<RoomChatMessage> = self.text.values().flat_map(|row| row.talk.messages().iter().cloned()).collect();
+        all.sort_by_key(|message| message.time_ms);
+        all
     }
 
     /// Avisa que saiu e fecha a sala. As conversas continuam na tela.
     pub fn stop(&mut self, settings: &AppSettings) {
-        if let Some(room) = self.room.take() {
+        if let Some(room) = self.detach(settings) {
             room.stop();
         }
+    }
+
+    /// Larga a sala, para quem chamou fechar.
+    pub(super) fn detach(&mut self, settings: &AppSettings) -> Option<Arc<NetworkRoom>> {
+        let room = self.room.take();
         self.refresh(settings);
+        room
     }
 
     /// Relê quem está na sala e na voz.
@@ -252,7 +329,7 @@ impl Server {
             return self.show_voice(settings, Vec::new());
         };
         let before = std::mem::replace(&mut self.peers, room.peers());
-        if !room.via_server() {
+        if !self.is_space() && !room.via_server() {
             // Na sala direta, quem criou o canal muda o nome dele: a conversa vai junto.
             let changes: Vec<_> = (self.peers.iter())
                 .filter_map(|peer| Some((before.iter().find(|p| p.id == peer.id)?.presence.created_channels(), peer.presence.created_channels())))
@@ -263,7 +340,8 @@ impl Server {
                 self.follow_renames(settings, &old, &new);
             }
         }
-        self.people = self.peers.iter().filter(|peer| rows::is_shown(peer)).map(|peer| Person::new(peer, str::to_owned)).collect();
+        self.people = self.peers.iter().filter(|peer| rows::is_shown(peer)).map(|peer| Person::new(peer, |channel| self.voice_name(channel))).collect();
+        self.observe_members();
 
         let mut members: Vec<(String, VoiceState)> = Vec::new();
         for peer in &self.peers {
@@ -317,16 +395,20 @@ impl Server {
             row.current = own.as_deref().is_some_and(|own| channels::key(Some(own)) == key);
         }
         let counts: Vec<(String, usize)> = self.voice.iter().map(|row| (row.channel.name.clone(), row.members.len())).collect();
-        self.suggested = rows::suggested_voice_channel(&counts, settings.last_voice_channel.as_deref());
+        let last = match &self.space {
+            Some(space) => space.info.last_voice_channel.as_deref(),
+            None => settings.last_voice_channel.as_deref(),
+        };
+        self.suggested = rows::suggested_voice_channel(&counts, last);
     }
 
     // ───────────────────────── Canais ─────────────────────────
 
     /// A linha de um canal de texto, criada na primeira vez.
     fn text_row(&mut self, settings: &AppSettings, name: Option<&str>) -> &mut TextRow {
-        let clean = text_name(name);
+        let (clean, server) = (text_name(name), self.id());
         self.text.entry(channels::key(Some(&clean))).or_insert_with(|| TextRow {
-            notify: channel_notifications::get(Some(&settings.channel_notifications), &channel_notifications::key(None, Some(&clean))),
+            notify: channel_notifications::get(Some(&settings.channel_notifications), &channel_notifications::key(server, Some(&clean))),
             channel: RoomChannel::new(RoomChannelKind::Text, clean),
             talk: Conversation::default(),
             unread: 0,
@@ -337,6 +419,13 @@ impl Server {
     /// Monta as listas de canais: os padrão, os seus, os que o pessoal da sala criou, os de texto com conversa (mesmo que
     /// quem criou tenha saído) e os de voz com gente.
     fn rebuild(&mut self, settings: &AppSettings) {
+        if let Some((text, voice)) = self.space.as_ref().map(|space| {
+            let table = lock(&space.table);
+            let rows = |kind| table.visible(kind).into_iter().map(|c| c.id).collect::<Vec<_>>();
+            (rows(RoomChannelKind::Text), rows(RoomChannelKind::Voice))
+        }) {
+            return self.rebuild_space(settings, text, voice);
+        }
         let server = self.via_server();
         // Pelo servidor ScreenFlow, os canais são os dele: os de cada pessoa só valem na sala direta.
         let mine: &[RoomChannel] = if server { &[] } else { &settings.my_channels };
@@ -381,6 +470,30 @@ impl Server {
         let text: Vec<_> = channels::merge(RoomChannelKind::Text, &created).into_iter().map(|c| (source(&c), c)).collect();
         let voice: Vec<_> = channels::merge(RoomChannelKind::Voice, &created).into_iter().map(|c| (source(&c), c)).collect();
 
+        self.show_channels(settings, text, voice);
+    }
+
+    /// Os canais de um servidor por rede: os da tabela dele (a voz de uma chamada privada, só enquanto você está nela).
+    fn rebuild_space(&mut self, settings: &AppSettings, text: Vec<String>, mut voice: Vec<String>) {
+        voice.extend(self.voice_in_use.iter().find(|name| call::is_call_channel(Some(name))).cloned());
+        let source = ChannelSource::Space(self.title().to_owned());
+        let rows = |kind, ids: Vec<String>| {
+            ids.into_iter()
+                .map(|id| {
+                    let channel = match kind {
+                        RoomChannelKind::Text if channels::is_default_text(Some(&id)) => channels::default_text(),
+                        RoomChannelKind::Voice if channels::is_default_voice(Some(&id)) => channels::default_voice(),
+                        _ => RoomChannel::new(kind, id),
+                    };
+                    (source.clone(), channel)
+                })
+                .collect()
+        };
+        let (text, voice) = (rows(RoomChannelKind::Text, text), rows(RoomChannelKind::Voice, voice));
+        self.show_channels(settings, text, voice);
+    }
+
+    fn show_channels(&mut self, settings: &AppSettings, text: Vec<(ChannelSource, RoomChannel)>, voice: Vec<(ChannelSource, RoomChannel)>) {
         self.listed = text.iter().map(|(_, channel)| channel.key()).collect();
         for (source, channel) in text {
             self.text_row(settings, Some(&channel.name)).source = source;
@@ -405,7 +518,12 @@ impl Server {
         if key != self.current {
             self.current = key;
             self.rebuild(&store.current);
-            if store.current.last_text_channel != last {
+            if let Some(space) = &mut self.space {
+                if space.info.last_text_channel != last {
+                    space.info.last_text_channel = last;
+                    space.mark_dirty();
+                }
+            } else if store.current.last_text_channel != last {
                 store.current.last_text_channel = last;
                 save(store, "o canal aberto");
             }
@@ -431,12 +549,63 @@ impl Server {
 
     /// Um servidor por rede (e não a sala da rede).
     pub fn is_space(&self) -> bool {
-        false
+        self.space.is_some()
     }
 
     /// O nome do canal como ele aparece.
     pub fn display_name(&self, channel: &RoomChannel) -> String {
-        channel.name.clone()
+        let shown = self.space.as_ref().and_then(|space| lock(&space.table).name_of(channel.kind, Some(&channel.name)));
+        shown.unwrap_or_else(|| channel.name.clone())
+    }
+
+    /// O nome de um canal de voz como ele aparece.
+    pub fn voice_name(&self, channel: &str) -> String {
+        self.display_name(&RoomChannel::new(RoomChannelKind::Voice, channel))
+    }
+
+    /// Um servidor não tem o #geral: sem um canal aberto que exista, abre o primeiro (ou fica sem nenhum).
+    pub(super) fn ensure_text(&mut self, store: &mut SettingsStore) {
+        let Some(space) = &self.space else { return };
+        let current = &self.current().channel;
+        if !current.is_default() && lock(&space.table).name_of(RoomChannelKind::Text, Some(&current.name)).is_some() {
+            return;
+        }
+        let first = self.text_channels().map(|row| &row.channel).find(|channel| !channel.is_default()).map(|channel| channel.name.clone());
+        if first.is_some() || !current.is_default() {
+            self.select_text(store, first.as_deref(), false);
+        }
+    }
+
+    /// Os canais do servidor mudaram (aqui ou por alguém): quem estava numa voz apagada volta para a Geral.
+    pub(super) fn space_channels_changed(&mut self, store: &mut SettingsStore) {
+        let Some(space) = &mut self.space else { return };
+        space.mark_dirty();
+        if let Some(room) = &self.room
+            && let Some(voice) = room.voice_channel().filter(|v| !channels::is_default_voice(Some(v)) && !call::is_call_channel(Some(v)))
+            && lock(&space.table).name_of(RoomChannelKind::Voice, Some(&voice)).is_none()
+        {
+            room.move_voice(None);
+        }
+        self.refresh(&store.current);
+        self.ensure_text(store);
+    }
+
+    /// Você mudou um canal do servidor: guarda, manda para todo mundo dele e atualiza a lista.
+    fn space_channel_edited(&mut self, store: &mut SettingsStore, changed: SpaceChannel) {
+        if let Some(room) = &self.room {
+            room.publish_channels(&[changed]);
+        }
+        self.space_channels_changed(store);
+    }
+
+    /// O servidor (ou a sua voz nele) guarda o último canal de voz.
+    pub(super) fn remember_voice(&mut self, last: Option<String>) {
+        if let Some(space) = &mut self.space
+            && space.info.last_voice_channel != last
+        {
+            space.info.last_voice_channel = last;
+            space.mark_dirty();
+        }
     }
 
     /// Dá para mudar o nome do canal e apagá-lo.
@@ -445,12 +614,17 @@ impl Server {
             RoomChannelKind::Text => self.text.get(&channel.key()).map(|row| &row.source),
             RoomChannelKind::Voice => self.voice.iter().find(|row| row.channel.same(channel)).map(|row| &row.source),
         };
-        matches!(source, Some(ChannelSource::Mine | ChannelSource::OnServer))
+        matches!(source, Some(ChannelSource::Mine | ChannelSource::OnServer | ChannelSource::Space(_)))
     }
 
     /// O maior cargo da pessoa neste servidor.
-    pub fn role_title(&self, _person: Uuid) -> Option<String> {
-        None
+    pub fn role_title(&self, person: Uuid) -> Option<String> {
+        let rules = self.rules()?;
+        if rules.is_owner(person) {
+            return Some("Dono".into());
+        }
+        let names: Vec<&str> = rules.roles_of(person).iter().map(|role| role.name.as_str()).collect();
+        Some(if names.is_empty() { "Membro".into() } else { names.join(", ") })
     }
 
     /// Marca como lidos todos os canais (o menu do servidor).
@@ -462,7 +636,7 @@ impl Server {
 
     /// Como um canal de texto avisa: a escolha é só deste PC.
     pub fn set_channel_notify(&mut self, store: &mut SettingsStore, name: &str, mode: ChannelNotifyMode) {
-        let key = channel_notifications::key(None, Some(name));
+        let key = channel_notifications::key(self.id(), Some(name));
         let choices = &mut store.current.channel_notifications;
         let known = choices.iter().position(|(channel, _)| *channel == key);
         match (mode, known) {
@@ -485,6 +659,27 @@ impl Server {
 
     /// Cria um canal seu: aparece para todo mundo da sala enquanto você estiver nela. Um que já existe só é aberto.
     pub fn create_channel(&mut self, store: &mut SettingsStore, kind: RoomChannelKind, name: &str, front: bool) -> Result<(), String> {
+        if let Some(space) = &self.space {
+            // No servidor por rede, o canal fica guardado em todos os PCs dele (mesmo com você fora).
+            let clean = channels::clean_name(kind, Some(name));
+            let mut table = lock(&space.table);
+            let same = table.visible(kind).into_iter().find(|c| channels::same_name(Some(&c.name), Some(&clean)));
+            let (id, created) = match same {
+                Some(same) => (same.id, None),
+                None => {
+                    let created = table.create(kind, Some(name), self.self_id, NetTime::now().to_unix_ms())?;
+                    (created.id.clone(), Some(created))
+                }
+            };
+            drop(table);
+            if let Some(created) = created {
+                self.space_channel_edited(store, created);
+            }
+            if kind == RoomChannelKind::Text {
+                self.select_text(store, Some(&id), front);
+            }
+            return Ok(());
+        }
         let Some(channel) = channels::create(kind, Some(name)) else { return Err("Escolha um nome com letras ou números.".into()) };
         if !self.has_channel(&channel) {
             self.no_server_channels()?;
@@ -504,6 +699,12 @@ impl Server {
 
     /// Muda o nome de um canal seu. A conversa vai junto, e quem está na voz continua nele.
     pub fn rename_channel(&mut self, store: &mut SettingsStore, channel: &RoomChannel, name: &str) -> Result<(), String> {
+        if let Some(space) = &self.space {
+            // Só o nome que aparece muda: o canal, a conversa e quem está na voz continuam.
+            let edited = lock(&space.table).rename(channel.kind, Some(&channel.name), Some(name), self.self_id, NetTime::now().to_unix_ms())?;
+            self.space_channel_edited(store, edited);
+            return Ok(());
+        }
         if channel.is_default() {
             return Err("O #geral e a voz Geral não mudam de nome.".into());
         }
@@ -528,6 +729,11 @@ impl Server {
 
     /// Apaga um canal seu. Quem já conversou nele continua vendo a conversa até fechar o ScreenFlow.
     pub fn delete_channel(&mut self, store: &mut SettingsStore, channel: &RoomChannel, front: bool) -> Result<(), String> {
+        if let Some(space) = &self.space {
+            let deleted = lock(&space.table).delete(channel.kind, Some(&channel.name), self.self_id, NetTime::now().to_unix_ms())?;
+            self.space_channel_edited(store, deleted);
+            return Ok(());
+        }
         self.no_server_channels()?;
         let before = store.current.my_channels.len();
         store.current.my_channels.retain(|c| !c.same(channel));
@@ -637,6 +843,9 @@ impl Server {
 
     /// Manda no canal aberto. O texto só sai da caixa de escrever se isto der certo.
     pub fn send(&self, text: &str, image: Option<ChatImage>, reply: Option<ChatReply>) -> Result<(), String> {
+        if self.has_no_text_channel() {
+            return Err("Crie um canal de texto no servidor para conversar.".into());
+        }
         let refused = || self.error().unwrap_or_else(|| "A mensagem não foi enviada.".into());
         let room = self.room.as_ref().filter(|room| room.is_running()).ok_or_else(refused)?;
         let channel = &self.current().channel;
@@ -646,6 +855,18 @@ impl Server {
 
     /// Chegou uma mensagem (inclusive as suas e as antigas de antes de você entrar). Devolve a que conta como nova.
     pub fn receive(&mut self, settings: &AppSettings, message: RoomChatMessage, front: bool) -> Option<Arrived> {
+        let known = self.find_message(message.author_id, message.message_id).is_some();
+        if let Some(space) = self.space.as_ref().filter(|_| !known && !message.in_default_channel()) {
+            space.append_history(&message);
+        }
+        self.show_message(settings, message, front)
+    }
+
+    fn show_message(&mut self, settings: &AppSettings, message: RoomChatMessage, front: bool) -> Option<Arrived> {
+        // Os servidores não têm o "geral".
+        if self.is_space() && message.in_default_channel() {
+            return None;
+        }
         let name = self.channel_of(&message);
         let mine = message.author_id == self.self_id;
         let mentions_me = !mine && mentions::mentions(Some(message.caption()), Some(&settings.device_name));
@@ -665,7 +886,8 @@ impl Server {
         if !showing && let Some(row) = self.text.get_mut(&key) {
             row.unread += 1;
         }
-        Some(Arrived { message: copy, channel, mentions_me, showing })
+        let channel_name = self.display_name(&RoomChannel::new(RoomChannelKind::Text, channel.as_str()));
+        Some(Arrived { message: copy, channel, channel_name, mentions_me, showing })
     }
 
     /// O canal em que a mensagem aparece, seguindo os renomeados.
@@ -682,6 +904,9 @@ impl Server {
 
     /// Alguém excluiu uma mensagem.
     pub fn remove_message(&mut self, author: Uuid, message_id: u64) {
+        if let Some(space) = &self.space {
+            space.remove_from_history(author, message_id);
+        }
         for row in self.text.values_mut() {
             row.talk.remove(author, message_id);
         }

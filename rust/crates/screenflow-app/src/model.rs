@@ -245,7 +245,7 @@ pub struct ChatView {
     /// O que aparece no meio de um canal ainda sem mensagens: o título e o texto.
     pub empty: Option<Card>,
     /// A sala não está funcionando: este cartão aparece no lugar dos canais, da conversa e dos membros.
-    pub blocked: Option<Card>,
+    pub blocked: Option<Blocked>,
     pub banner: Option<KeyBanner>,
     /// As chamadas privadas deste PC (nada: não funcionam, e os botões não aparecem).
     pub call: Option<CallButtons>,
@@ -288,7 +288,34 @@ pub struct KeyBanner {
     pub text: String,
 }
 
-/// Um título e um texto.
+/// A cor de um nome pelo cargo.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NameColor {
+    /// Uma chave do tema.
+    Key(&'static str),
+    /// A cor escolhida para o cargo (RGB).
+    Rgb(i32),
+}
+
+impl NameColor {
+    pub fn ink(self, theme: &crate::theme::Theme) -> egui::Color32 {
+        match self {
+            Self::Key(key) => crate::ui::widgets::solid(theme, key),
+            Self::Rgb(rgb) => crate::ui::paint::color(rgb as u32 | 0xFF00_0000),
+        }
+    }
+}
+
+/// O cartão no lugar de um servidor que não está funcionando, e os botões que resolvem.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Blocked {
+    pub card: Card,
+    pub connect: bool,
+    /// O texto do botão que abre "Editar o servidor".
+    pub edit: Option<&'static str>,
+    pub remove: bool,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Card {
     pub title: String,
@@ -353,8 +380,8 @@ pub struct Message {
     pub mine: bool,
     /// O selo do cargo ao lado do nome (DONO, ADMIN, MODERADOR); vazio sem cargo.
     pub role_tag: String,
-    /// A cor do nome pelo cargo (uma chave do tema), quando o cargo tem cor.
-    pub name_color: Option<&'static str>,
+    /// A cor do nome pelo cargo.
+    pub name_color: Option<NameColor>,
     pub time_text: String,
     /// A linha do dia antes desta mensagem ("18 de dezembro de 2026"); vazio quando é o mesmo dia da anterior.
     pub day_text: String,
@@ -403,7 +430,11 @@ pub struct MemberRow {
     pub subtitle: String,
     /// "Ao vivo · …" fica na cor do destaque.
     pub subtitle_accent: bool,
-    pub name_color: Option<&'static str>,
+    pub name_color: Option<NameColor>,
+    /// A coroa do dono.
+    pub crown: bool,
+    /// Os cargos, para a dica.
+    pub role: String,
     pub offline: bool,
     pub can_message: bool,
 }

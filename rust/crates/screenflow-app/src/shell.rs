@@ -22,6 +22,8 @@ pub const RAIL_WIDTH: f32 = 72.0;
 pub enum Action {
     OpenDirect,
     OpenServer(String),
+    /// Botão direito num servidor.
+    ServerMenu(String),
     AddServer,
     DiscoverServers,
     HomeSection(HomeSection),
@@ -240,9 +242,14 @@ impl Shell {
                 ui.painter().text(tile.center(), Align2::CENTER_CENTER, glyph::NETWORK, icon(19.0), solid(theme, "OnAccent"));
             } else {
                 let index = server.palette();
-                self.gradients.fill_brush(ui.painter(), &format!("avatar{index}"), &avatar::brush(index), tile, radius);
-                let ink = color(avatar::PALETTE[index].2);
-                ui.painter().text(tile.center() + vec2(0.0, 0.5), Align2::CENTER_CENTER, server.initials(), font(15.0, Weight::Bold), ink);
+                if let Some(photo) = self.gradients.photo(&server.id) {
+                    let whole = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+                    ui.painter().add(egui::epaint::RectShape::filled(tile, radius, Color32::WHITE).with_texture(photo, whole));
+                } else {
+                    self.gradients.fill_brush(ui.painter(), &format!("avatar{index}"), &avatar::brush(index), tile, radius);
+                    let ink = color(avatar::PALETTE[index].2);
+                    ui.painter().text(tile.center() + vec2(0.0, 0.5), Align2::CENTER_CENTER, server.initials(), font(15.0, Weight::Bold), ink);
+                }
             }
             if opacity < 1.0 {
                 // Desligado: o ícone fica apagado (o fundo da coluna aparece por cima).
@@ -285,6 +292,8 @@ impl Shell {
             }
             if response.clicked() {
                 self.actions.push(Action::OpenServer(server.id.clone()));
+            } else if response.secondary_clicked() {
+                self.actions.push(Action::ServerMenu(server.id.clone()));
             }
             y = item.max.y;
             if server.network_room {

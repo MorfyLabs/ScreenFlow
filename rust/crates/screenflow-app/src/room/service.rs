@@ -1,32 +1,47 @@
-//! As salas deste PC por trás da tela (`RoomService.cs`): a porta dividida, a sala da rede e o que ela avisa. A rede roda
+//! As salas deste PC por trás da tela (`RoomService.cs`): a porta dividida, a sala da rede, os servidores por rede e o que
+//! eles avisam ([`super::spaces`] cuida da lista de servidores). A rede roda
 //! nas threads dela; o que ela avisa entra numa fila, que só a thread da tela esvazia ([`RoomService::poll`]).
 
 use super::direct::Routes;
 use super::rows::Person;
 use super::server::{Arrived, Server, peer_volume, save};
+use super::public::{self, PublicServers};
+use super::space::{RulesNews, Space};
 use crate::pictures::Faces;
 use screenflow_media::sticker_library::StickerLibrary;
 use screenflow_protocol::control::StreamMode;
 use screenflow_netroom::room::{MicrophoneOpener, RoomDirectPacket};
-use screenflow_netroom::{NetworkRoom, RoomEvent, RoomHub, RoomLocalState, RoomOptions};
+use screenflow_netroom::{NetworkRoom, RoomEvent, RoomHub, RoomLocalState, RoomOptions, SpaceOptions};
+use screenflow_net::{local_networks, tailscale_cli};
 use screenflow_room::blob::{MAX_AVATAR_BYTES, RoomBlobRef};
 use screenflow_room::blob_store::RoomBlobStore;
 use screenflow_room::private_room::RoomInvite;
+use screenflow_room::space_store::SpaceStore;
+use screenflow_room::spaces::{clean_peer, parse_ipv4};
 use screenflow_room::status::UserStatus;
 use screenflow_protocol::discovery::DiscoveryAnnouncement;
 use screenflow_room::{call, channels, log, status, text};
+use screenflow_security::signer::SpaceSigner;
 use screenflow_session::stream_audio::OutputOpener;
 use screenflow_settings::settings::{AppSettings, SettingsStore};
-use std::collections::HashMap;
-use std::net::IpAddr;
+use std::collections::{HashMap, HashSet};
+use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::{Duration, Instant, SystemTime};
 use uuid::Uuid;
 
 /// Quem liga e desliga a transmissão várias vezes seguidas não vira uma enxurrada de avisos.
 const LIVE_NOTICE_EVERY: Duration = Duration::from_secs(2 * 60);
+/// De quanto em quanto tempo os servidores conferem as redes, o dono e as imagens que faltam.
+const TICK_EVERY: Duration = Duration::from_secs(5);
+/// A lista do Tailscale é lida a cada tantas voltas dessas (30 segundos).
+const TAILSCALE_TICKS: u32 = 6;
+/// Depois de a rede mudar, os servidores chamam todo mundo de novo.
+const RECONNECT_AFTER: Duration = Duration::from_secs(2);
+/// A lista de servidores vai para o disco no máximo uma vez a cada tanto.
+const SAVE_EVERY: Duration = Duration::from_millis(800);
 
 /// Até onde a sala vai.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -61,22 +76,88 @@ pub struct RoomSetup {
 /// O que aconteceu na sala e pode virar aviso.
 #[derive(Clone)]
 pub enum News {
-    /// Uma mensagem de outra pessoa, num canal que avisa.
-    Message(Box<Arrived>),
+    /// Uma mensagem de outra pessoa, num canal que avisa, e o servidor dela (nada: a sala da rede).
+    Message(Option<(Uuid, String)>, Box<Arrived>),
     /// Alguém começou a transmitir.
     WentLive(Box<Person>),
     /// Um pacote do chat privado, e a sala por onde ele veio (a confirmação volta por ela).
     Direct(Box<RoomDirectPacket>, Arc<NetworkRoom>),
+    /// Os cargos de um servidor mudaram de um jeito que você precisa saber.
+    Rules(Uuid, String, RulesNews),
+    /// Alguém pediu para entrar na sua sala privada.
+    Pending(String),
+    /// A resposta a um pedido para entrar num servidor público (`true`: entrou).
+    Public(String, bool),
+}
+
+/// O que chega das outras threads.
+pub(super) enum Event {
+    /// Um aviso da sala com este número ([`Server::serial`]).
+    Room(u64, Box<RoomEvent>),
+    /// Passou mais um tempo ([`TICK_EVERY`]).
+    Tick,
+    /// Os PCs ligados agora na rede do Tailscale.
+    Tailscale(Vec<IpAddr>),
+    /// Um pacote dos servidores públicos.
+    Public(Vec<u8>, SocketAddr),
+}
+
+/// O que se guarda para abrir mais salas depois.
+struct Kit {
+    network: Network,
+    version: String,
+    data: PathBuf,
+    stickers: Arc<StickerLibrary>,
+    identity_key: Option<String>,
+    speaker: Option<OutputOpener>,
+    microphone: Option<MicrophoneOpener>,
+}
+
+/// A entrada num canal de voz que ainda falta fazer, fora da thread da tela: o microfone abre em `room`, e as salas de
+/// `leave` são deixadas antes.
+pub struct Join {
+    pub room: Arc<NetworkRoom>,
+    pub channel: String,
+    leave: Vec<Arc<NetworkRoom>>,
+}
+
+impl Join {
+    pub fn run(self) -> Result<(), String> {
+        for room in &self.leave {
+            room.leave_voice();
+        }
+        self.room.join_voice(None, Some(&self.channel))
+    }
 }
 
 impl std::fmt::Debug for News {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Message(arrived) => write!(f, "Message({arrived:?})"),
+            Self::Message(server, arrived) => write!(f, "Message({server:?}, {arrived:?})"),
             Self::WentLive(person) => write!(f, "WentLive({person:?})"),
             Self::Direct(packet, _) => write!(f, "Direct({})", packet.sender),
+            Self::Rules(id, _, news) => write!(f, "Rules({id}, {news:?})"),
+            Self::Pending(name) => write!(f, "Pending({name})"),
+            Self::Public(text, _) => write!(f, "Public({text})"),
         }
     }
+}
+
+/// Uma transmissão vista nas salas.
+#[derive(Clone, Debug)]
+pub struct LiveStream {
+    pub person: Uuid,
+    /// Todos os endereços em que ela atende.
+    pub addresses: Vec<IpAddr>,
+    /// O acesso do servidor, se ela for só para os membros dele.
+    pub access: Option<String>,
+}
+
+fn watch_addresses(peer: &screenflow_room::room_state::RoomPeer) -> Vec<IpAddr> {
+    let first = peer.watch_address();
+    let mut addresses = vec![first];
+    addresses.extend(peer.presence.live_addresses.iter().flatten().filter(|a| **a != first));
+    addresses
 }
 
 /// O que este PC está transmitindo e assistindo, para a sala.
@@ -94,32 +175,65 @@ pub struct OnAir {
     pub address: Option<IpAddr>,
     pub addresses: Vec<IpAddr>,
     pub watching: bool,
+    /// A transmissão é só para os membros deste servidor (nas outras salas ela não aparece).
+    pub only_for: Option<Uuid>,
+}
+
+/// O que falta fazer numa sala depois de ler todos os avisos dela.
+#[derive(Default)]
+struct After {
+    refresh: bool,
+    server: bool,
+    channels: bool,
+    rules: bool,
+    live: Vec<Uuid>,
 }
 
 pub struct RoomService {
     self_id: Uuid,
     /// A sala da rede: todo mundo com o ScreenFlow aberto no Radmin, no Tailscale ou na mesma rede.
-    open: Server,
+    network: Server,
+    /// Os servidores por rede, na ordem da lista.
+    pub(super) spaces: Vec<Server>,
+    /// O servidor aberto no chat (nada: a sala da rede).
+    active: Option<Uuid>,
+    /// A lista de servidores no disco.
+    pub(super) list: SpaceStore,
+    /// Quando a lista foi para o disco pela última vez.
+    saved: Option<Instant>,
+    kit: Kit,
+    signer: Arc<SpaceSigner>,
+    /// O número da última sala aberta.
+    serial: u64,
+    /// Enquanto existe, a volta de 5 segundos roda.
+    ticking: Option<Sender<()>>,
+    /// Os PCs do Tailscale que as salas chamam direto agora.
+    tailscale: Vec<IpAddr>,
+    /// Quando chamar todo mundo de novo (a rede mudou).
+    reconnect_at: Option<Instant>,
+    pub(super) public: PublicServers,
+    /// Quem já apareceu pedindo para entrar na sala privada.
+    pending_seen: HashSet<Uuid>,
     routes: Routes,
-    hub: Option<Arc<RoomHub>>,
-    sender: Sender<RoomEvent>,
-    events: Receiver<RoomEvent>,
+    pub(super) hub: Option<Arc<RoomHub>>,
+    sender: Sender<Event>,
+    events: Receiver<Event>,
     wake: Arc<dyn Fn() + Send + Sync>,
     /// As fotos e imagens deste PC (a mesma pasta da versão em C#).
-    blobs: Option<Arc<RoomBlobStore>>,
+    pub(super) blobs: Option<Arc<RoomBlobStore>>,
     faces: Faces,
     /// Alguma foto mudou ou chegou.
-    photos_changed: bool,
+    pub(super) photos_changed: bool,
     muted: bool,
     deafened: bool,
     /// O status que vale agora (o escolhido, ou Ausente por inatividade) e o programa que os outros veem.
     status: UserStatus,
     activity: Option<String>,
-    /// Ligando o microfone para entrar na voz.
-    joining: bool,
+    /// Ligando o microfone para entrar na voz desta sala.
+    joining: Option<u64>,
     /// Quando o último "está ao vivo" de cada pessoa saiu.
     live_noticed: HashMap<Uuid, Instant>,
-    changed: bool,
+    pub(super) changed: bool,
     on_air: OnAir,
 }
 
@@ -129,77 +243,287 @@ impl RoomService {
         let (sender, events) = channel();
         let faces = Faces::open(setup.data.join("fotos.txt"));
         let keep = store.current.avatar_id.clone().into_iter().chain(faces.iter().map(|(_, photo)| photo.to_owned())).collect();
+        let signer = open_signer(store);
+        let list = SpaceStore::open(setup.data.join("servers.json"));
+        let spaces: Vec<Server> = list
+            .spaces()
+            .iter()
+            .map(|info| Server::new(self_id, &store.current, Some(Space::new(info.clone(), signer.clone(), &setup.data))))
+            .collect();
+        let last = store.current.last_server_id;
+        let active = spaces.iter().find(|server| server.id() == last).or(spaces.first()).and_then(Server::id);
         let mut service = Self {
             self_id,
-            open: Server::new(self_id, &store.current),
+            network: Server::new(self_id, &store.current, None),
+            spaces,
+            active,
+            list,
+            saved: None,
+            signer,
+            serial: 0,
+            ticking: None,
+            tailscale: Vec::new(),
+            reconnect_at: None,
+            public: PublicServers::default(),
+            pending_seen: HashSet::new(),
             routes: setup.routes.clone(),
             hub: None,
             sender,
             events,
             wake: setup.wake.clone(),
             blobs: open_blobs(&setup.data.join("imagens"), keep),
+            kit: Kit {
+                network: setup.network,
+                version: setup.version,
+                data: setup.data,
+                stickers: setup.stickers,
+                identity_key: setup.identity_key,
+                speaker: setup.speaker,
+                microphone: setup.microphone,
+            },
             faces,
             photos_changed: true,
             muted: store.current.voice_muted,
             deafened: false,
             status: store.current.status,
             activity: None,
-            joining: false,
+            joining: None,
             live_noticed: HashMap::new(),
             changed: true,
             on_air: OnAir::default(),
         };
-        if setup.network != Network::Off {
+        if service.kit.network != Network::Off {
             // O id deste PC na sala precisa continuar o mesmo nas próximas vezes.
             save(store, "o id deste PC na sala");
-            service.start(&setup, store);
+            service.start(store);
         }
         service
     }
 
-    fn start(&mut self, setup: &RoomSetup, store: &mut SettingsStore) {
-        let port = if setup.network == Network::Real { u16::try_from(store.current.discovery_port).unwrap_or_default() } else { 0 };
+    fn start(&mut self, store: &mut SettingsStore) {
+        let port = if self.kit.network == Network::Real { u16::try_from(store.current.discovery_port).unwrap_or_default() } else { 0 };
         let hub = RoomHub::new(port);
         hub.start();
-        let mut options = self.options(setup, port);
-        options.hub = Some(hub.clone());
+        hub.set_public_packet_handler(Some(public::reader(self.sender.clone())));
         self.hub = Some(hub);
+        self.open_network(store);
+        for index in 0..self.spaces.len() {
+            self.open_space(store, index);
+        }
+        self.publish_routes();
+        if self.kit.network == Network::Real {
+            self.start_ticking();
+        }
+    }
+
+    /// A cada 5 segundos os servidores conferem o que precisam, e a cada 30 a lista do Tailscale é lida.
+    fn start_ticking(&mut self) {
+        let (stop, stopped) = channel::<()>();
+        let (sender, wake) = (self.sender.clone(), self.wake.clone());
+        let run = move || {
+            for tick in 0u32.. {
+                // Sem a placa do Tailscale ligada, nem abre o programa dele.
+                let look = tick % TAILSCALE_TICKS == 0;
+                let on = look && local_networks::space_adapters(None).iter().any(|a| local_networks::kind_of(a) == local_networks::NetworkKind::Tailscale);
+                let peers = look.then(|| if on { tailscale_cli::online_peers() } else { Vec::new() });
+                if peers.is_some_and(|peers| sender.send(Event::Tailscale(peers)).is_err()) || stopped.recv_timeout(TICK_EVERY) != Err(RecvTimeoutError::Timeout) {
+                    return;
+                }
+                if sender.send(Event::Tick).is_err() {
+                    return;
+                }
+                wake();
+            }
+        };
+        if std::thread::Builder::new().name("servidores".into()).spawn(run).is_ok() {
+            self.ticking = Some(stop);
+        }
+    }
+
+    fn open_network(&mut self, store: &mut SettingsStore) {
+        let options = self.options(&store.current, None);
         let room = Arc::new(NetworkRoom::new(options, self.local(&store.current)));
         open_room(&room, &store.current, self.muted);
+        room.set_created_channels(&store.current.my_channels);
+        // Quem está numa sala privada nunca cai na sala aberta da rede.
+        if let Some(invite) = RoomInvite::parse(store.current.private_room_code.as_deref()) {
+            let settings = &store.current;
+            room.use_private_room(Some(&invite), settings.private_room_approved_only, Some(guids(&settings.private_room_approved)));
+        }
         room.start();
         for address in store.current.room_peers.iter().filter_map(|peer| peer.parse::<IpAddr>().ok()) {
             room.add_manual_peer(address, None);
         }
-        self.open.attach(room, store);
-        self.publish_routes();
+        self.network.serial = self.serial;
+        self.network.attach(room, store);
     }
 
-    /// Alguém que está numa das salas agora.
+    /// Abre um servidor da lista (não faz nada com ele desconectado, sem a chave ou com as salas fechadas).
+    pub(super) fn open_space(&mut self, store: &mut SettingsStore, index: usize) {
+        if self.hub.is_none() {
+            return;
+        }
+        let Some(space) = self.spaces[index].space.as_mut().filter(|space| space.info.connected) else { return };
+        let Some(secret) = space.info.secret.clone() else { return };
+        // Os cargos e o dono abrem antes da sala: ela manda a certidão para quem chega.
+        space.open_governance();
+        let messages = space.open_history();
+        let (peers, adapter) = (space.info.manual_peers.clone(), space.info.adapter.clone());
+        let members = space.members.clone();
+        let options = SpaceOptions {
+            channels: space.table.clone(),
+            tag: space.info.tag(),
+            governance: space.governance.clone(),
+            pinned_member_key: Some(Arc::new(move |id| super::space::lock(&members).key_of(id))),
+        };
+        let options = self.options(&store.current, Some((options, adapter)));
+        let room = Arc::new(NetworkRoom::new(options, self.local(&store.current)));
+        open_room(&room, &store.current, self.muted);
+        room.use_space_key(&secret);
+        room.set_control_signer(Some(self.signer.clone()));
+        room.set_poll_signer(Some(self.signer.clone()));
+        room.preload(messages.iter().cloned());
+        room.start();
+        for (address, port) in peers.iter().filter_map(|peer| split_peer(peer)) {
+            room.add_manual_peer(address, port);
+        }
+        let server = &mut self.spaces[index];
+        server.serial = self.serial;
+        server.show_history(&store.current, messages);
+        server.attach(room, store);
+        self.call_tailscale(index);
+        self.changed = true;
+    }
+
+    /// O Tailscale não repassa broadcast: chama direto os PCs dele, se a rede do servidor inclui o Tailscale.
+    fn call_tailscale(&self, index: usize) {
+        let server = &self.spaces[index];
+        let Some((room, space)) = server.room().zip(server.space()) else { return };
+        if uses_tailscale(space.info.adapter.as_deref()) {
+            for address in &self.tailscale {
+                room.add_manual_peer(*address, None);
+            }
+        }
+    }
+
+    /// Chegou a lista nova dos PCs do Tailscale. Quem saiu dela deixa de ser chamado, menos quem foi digitado.
+    fn tailscale_changed(&mut self, settings: &AppSettings, peers: Vec<IpAddr>) {
+        let gone: Vec<IpAddr> = self.tailscale.iter().filter(|a| !peers.contains(a)).copied().collect();
+        self.tailscale = peers;
+        for address in gone {
+            for server in self.servers() {
+                let typed = match server.space() {
+                    Some(space) => space.info.manual_peers.iter().any(|peer| split_peer(peer).is_some_and(|(a, _)| a == address)),
+                    None => settings.room_peers.iter().any(|peer| peer.parse() == Ok(address)),
+                };
+                if let Some(room) = server.room().filter(|_| !typed) {
+                    room.remove_manual_peer(address);
+                }
+            }
+        }
+        // Pelo servidor ScreenFlow não precisa.
+        if let Some(room) = self.network.room().filter(|room| !room.via_server()) {
+            for address in &self.tailscale {
+                room.add_manual_peer(*address, None);
+            }
+        }
+        for index in 0..self.spaces.len() {
+            self.call_tailscale(index);
+        }
+    }
+
+    /// Alguém que está numa das salas agora (a aberta no chat primeiro).
     pub fn person(&self, id: Uuid) -> Option<&Person> {
-        self.servers().find_map(|server| server.people().iter().find(|p| p.id == id))
+        let mut found = self.servers().filter_map(|server| server.person(id));
+        let first = found.next()?;
+        // Quem está em dois servidores só aparece ao vivo naquele por onde transmite: esse vale mais.
+        Some(if first.live { first } else { found.find(|person| person.live).unwrap_or(first) })
     }
 
     /// As salas por onde o chat privado manda: a do chat primeiro.
-    fn publish_routes(&self) {
+    pub(super) fn publish_routes(&self) {
         self.routes.set(self.servers().filter_map(|server| server.room().cloned()).collect());
     }
 
     /// Todas as salas, a aberta no chat primeiro.
     pub fn servers(&self) -> impl Iterator<Item = &Server> {
-        std::iter::once(&self.open)
+        let active = self.active;
+        let all = || std::iter::once(&self.network).chain(&self.spaces);
+        all().filter(move |server| server.id() == active).chain(all().filter(move |server| server.id() != active))
     }
 
-    fn options(&self, setup: &RoomSetup, port: u16) -> RoomOptions {
+    fn servers_mut(&mut self) -> impl Iterator<Item = &mut Server> {
+        std::iter::once(&mut self.network).chain(&mut self.spaces)
+    }
+
+    /// Os servidores por rede, na ordem da lista.
+    pub fn spaces(&self) -> &[Server] {
+        &self.spaces
+    }
+
+    /// Os servidores com a chave aberta: dá para transmitir só para quem está neles.
+    pub fn scopes(&self) -> impl Iterator<Item = &Server> {
+        self.spaces.iter().filter(|server| server.space().is_some_and(|space| space.info.secret.is_some()))
+    }
+
+    pub fn server(&self, id: Option<Uuid>) -> Option<&Server> {
+        self.servers().find(|server| server.id() == id)
+    }
+
+    /// Para mexer num servidor. Conta como mudança: a tela é preenchida de novo.
+    pub fn server_mut(&mut self, id: Option<Uuid>) -> Option<&mut Server> {
+        self.changed = true;
+        self.servers_mut().find(|server| server.id() == id)
+    }
+
+    /// A chave com que este PC assina (a dos servidores e a da identidade de quem transmite).
+    pub fn signer(&self) -> Arc<SpaceSigner> {
+        self.signer.clone()
+    }
+
+    pub(super) fn new_space(&self, settings: &AppSettings, info: screenflow_room::spaces::RoomSpace) -> Server {
+        Server::new(self.self_id, settings, Some(Space::new(info, self.signer.clone(), &self.kit.data)))
+    }
+
+    /// Mostra um servidor no chat (nada: a sala da rede).
+    pub fn show_server(&mut self, store: &mut SettingsStore, id: Option<Uuid>, front: bool) {
+        if self.active == id || self.server(id).is_none() {
+            return;
+        }
+        self.active = id;
+        if store.current.last_server_id != id {
+            store.current.last_server_id = id;
+            save(store, "o servidor aberto");
+        }
+        if front {
+            self.active_mut().mark_read();
+        }
+        self.publish_routes();
+        self.changed = true;
+    }
+
+    /// Como uma sala abre. Cada abertura tem um número novo, que vai junto de tudo o que ela avisa.
+    fn options(&mut self, settings: &AppSettings, space: Option<(SpaceOptions, Option<String>)>) -> RoomOptions {
+        self.serial += 1;
+        let serial = self.serial;
+        let kit = &self.kit;
+        let port = if kit.network == Network::Real { u16::try_from(settings.discovery_port).unwrap_or_default() } else { 0 };
         let mut options = RoomOptions::new(self.self_id, port);
-        options.version = setup.version.clone();
-        options.identity_key = setup.identity_key.clone();
-        options.voice_output = setup.speaker.clone();
-        options.microphone = setup.microphone.clone();
-        if setup.network == Network::Loopback {
+        options.hub = self.hub.clone();
+        options.version = kit.version.clone();
+        options.identity_key = kit.identity_key.clone();
+        options.signing_key = Some(self.signer.public_key_text());
+        options.voice_output = kit.speaker.clone();
+        options.microphone = kit.microphone.clone();
+        if let Some((space, adapter)) = space {
+            options.space = Some(space);
+            options.broadcast_targets = Arc::new(move || local_networks::space_broadcasts(adapter.as_deref()));
+        }
+        if kit.network == Network::Loopback {
             options.broadcast_targets = Arc::new(Vec::new);
             options.is_local_network = Arc::new(|_| true);
         }
-        let (blobs, stickers) = (self.blobs.clone(), setup.stickers.clone());
+        let (blobs, stickers) = (self.blobs.clone(), kit.stickers.clone());
         // Uma figurinha que já está na biblioteca não é baixada de novo (o arquivo é o mesmo, conferido pelo hash).
         options.has_blob = Some(Arc::new(move |id| blobs.as_ref().is_some_and(|b| b.has(id)) || stickers.has(id)));
         // Quem pede um arquivo que este PC tem (a sua foto, uma imagem do chat) recebe daqui.
@@ -217,7 +541,7 @@ impl RoomService {
                 }
                 other => other,
             };
-            if sender.send(event).is_ok() {
+            if sender.send(Event::Room(serial, Box::new(event))).is_ok() {
                 wake();
             }
         }));
@@ -271,7 +595,14 @@ impl RoomService {
 
     /// Avisa que saiu e fecha as salas e a porta.
     pub fn stop(&mut self, settings: &AppSettings) {
-        self.open.stop(settings);
+        self.ticking = None;
+        if let Some(hub) = &self.hub {
+            hub.set_public_packet_handler(None);
+        }
+        self.save_spaces();
+        for server in self.servers_mut() {
+            server.stop(settings);
+        }
         self.publish_routes();
         if let Some(hub) = self.hub.take() {
             hub.dispose();
@@ -287,29 +618,55 @@ impl RoomService {
 
     /// O servidor aberto no chat.
     pub fn active(&self) -> &Server {
-        &self.open
+        self.server(self.active).unwrap_or(&self.network)
+    }
+
+    /// O servidor em que você está na voz (ou entrando nela).
+    pub fn voice_server(&self) -> Option<&Server> {
+        self.servers().find(|server| server.in_voice() || self.joining == Some(server.serial))
+    }
+
+    /// O servidor da chamada na tela: o da voz ou, fora dela, o aberto.
+    pub fn call_server(&self) -> &Server {
+        self.voice_server().unwrap_or_else(|| self.active())
     }
 
     /// Para mudar os canais do servidor aberto. Conta como mudança: a tela é preenchida de novo.
     pub fn active_mut(&mut self) -> &mut Server {
         self.changed = true;
-        &mut self.open
+        let active = self.active;
+        self.spaces.iter_mut().find(|server| server.id() == active).unwrap_or(&mut self.network)
     }
 
     /// As transmissões anunciadas nas redes deste PC.
     pub fn hosts(&self) -> Vec<DiscoveryAnnouncement> {
-        self.open.room().map(|room| room.hosts().into_iter().map(|host| host.announcement).collect()).unwrap_or_default()
+        let mut hosts: Vec<DiscoveryAnnouncement> = Vec::new();
+        for host in self.servers().filter_map(|server| server.room()).flat_map(|room| room.hosts()) {
+            if !hosts.iter().any(|h| h.key() == host.announcement.key()) {
+                hosts.push(host.announcement);
+            }
+        }
+        hosts.sort_by(|a, b| super::rows::by_name(&a.host_name, &b.host_name));
+        hosts
     }
 
-    /// De quem é a transmissão neste endereço, e os outros endereços em que ela atende.
-    pub fn live_stream_at(&self, host: &str) -> Option<(Uuid, Vec<IpAddr>)> {
+    /// De quem é a transmissão neste endereço (a que é só para membros primeiro: ela precisa do acesso do servidor).
+    pub fn live_stream_at(&self, host: &str) -> Option<LiveStream> {
         let address: IpAddr = host.parse().ok()?;
-        self.open.room()?.peers().into_iter().filter(|peer| peer.presence.live()).find_map(|peer| {
-            let first = peer.watch_address();
-            let mut addresses = vec![first];
-            addresses.extend(peer.presence.live_addresses.iter().flatten().filter(|a| **a != first));
-            addresses.contains(&address).then_some((peer.id, addresses))
-        })
+        let found = |members: bool| {
+            self.servers().filter_map(|server| server.room().map(|room| (server, room))).find_map(|(server, room)| {
+                room.peers().into_iter().filter(|peer| peer.presence.live()).find_map(|peer| {
+                    let only_members = server.is_space() && peer.presence.members_only();
+                    let addresses = watch_addresses(&peer);
+                    (only_members == members && addresses.contains(&address)).then(|| LiveStream {
+                        person: peer.id,
+                        addresses,
+                        access: only_members.then(|| server.stream_access(peer.id)).flatten(),
+                    })
+                })
+            })
+        };
+        found(true).or_else(|| found(false))
     }
 
     /// A porta em que as salas estão (nada com a rede desligada).
@@ -325,56 +682,149 @@ impl RoomService {
     /// Trata o que a rede avisou. `front`: o chat está aberto na frente de quem usa.
     pub fn poll(&mut self, store: &mut SettingsStore, front: bool) -> Vec<News> {
         let mut news = Vec::new();
-        let (mut refresh, mut server) = (false, false);
-        let mut live: Vec<Uuid> = Vec::new();
+        let mut after: HashMap<u64, After> = HashMap::new();
         while let Ok(event) = self.events.try_recv() {
-            self.changed = true;
             match event {
-                RoomEvent::PeersChanged
-                | RoomEvent::PeerJoined(_)
-                | RoomEvent::PeerLeft(_)
-                | RoomEvent::PeerJoinedVoice(_)
-                | RoomEvent::PeerLeftVoice(_)
-                | RoomEvent::VoiceChanged => refresh = true,
-                RoomEvent::PeerWentLive(peer) => {
-                    refresh = true;
-                    live.push(peer.id);
+                Event::Room(serial, event) => self.room_event(store, front, serial, *event, &mut after, &mut news),
+                Event::Tick => {
+                    for server in &mut self.spaces {
+                        self.changed |= server.space_tick();
+                        if let Some(blobs) = &self.blobs {
+                            server.fetch_images(blobs);
+                        }
+                    }
+                    self.public_tick(&mut news);
                 }
-                RoomEvent::ServerChanged => server = true,
-                RoomEvent::MessageReceived(message) => news.extend(self.open.receive(&store.current, message, front).map(|arrived| News::Message(Box::new(arrived)))),
-                RoomEvent::MessageDeleted(author, id) => self.open.remove_message(author, id),
-                RoomEvent::DirectReceived(packet) => news.extend(self.open.room().cloned().map(|room| News::Direct(Box::new(packet), room))),
-                RoomEvent::BlobReceived(..) => self.photos_changed = true,
-                RoomEvent::KeyChanged(invite) => {
-                    store.current.private_room_code = Some(invite.to_code());
-                    save(store, "a chave nova da sala privada");
-                }
-                // O que ainda não tem tela nesta versão (enquetes, Palco, transmissões por perto…).
-                _ => {}
+                Event::Public(data, from) => self.public_packet(store, &data, from, &mut news),
+                Event::Tailscale(peers) => self.tailscale_changed(&store.current, peers),
             }
         }
-        if server {
-            self.open.server_changed(&store.current);
-        } else if refresh {
-            self.open.refresh(&store.current);
-            self.look_at_photos();
+        for (serial, after) in after {
+            let blobs = self.blobs.clone();
+            let live = after.live.clone();
+            let Some(server) = self.by_serial(serial) else { continue };
+            if after.server {
+                server.server_changed(&store.current);
+            }
+            if after.channels {
+                server.space_channels_changed(store);
+            } else if after.refresh {
+                server.refresh(&store.current);
+            }
+            if after.rules {
+                let found = server.governance_changed();
+                if let Some(blobs) = &blobs {
+                    server.fetch_images(blobs);
+                }
+                server.refresh(&store.current);
+                let (id, name) = (server.id().unwrap_or_default(), server.title().to_owned());
+                news.extend(found.into_iter().map(|item| News::Rules(id, name.clone(), item)));
+                self.photos_changed = true;
+            }
+            self.look_at_photos(serial);
+            self.live_news(serial, live, &mut news);
         }
+        let now = Instant::now();
+        if self.reconnect_at.is_some_and(|at| now >= at) {
+            self.reconnect_at = None;
+            for room in self.spaces.iter().filter_map(|server| server.room()) {
+                room.reconnect();
+            }
+        }
+        if self.saved.is_none_or(|at| now - at >= SAVE_EVERY) {
+            self.save_spaces();
+        }
+        news
+    }
+
+    fn by_serial(&mut self, serial: u64) -> Option<&mut Server> {
+        self.servers_mut().find(|server| server.serial == serial && server.room.is_some())
+    }
+
+    fn room_event(&mut self, store: &mut SettingsStore, front: bool, serial: u64, event: RoomEvent, after: &mut HashMap<u64, After>, news: &mut Vec<News>) {
+        let active = self.active;
+        // De uma sala que já fechou: não conta mais.
+        let Some(server) = self.by_serial(serial) else { return };
+        let after = after.entry(serial).or_default();
+        match event {
+            RoomEvent::PeersChanged
+            | RoomEvent::PeerJoined(_)
+            | RoomEvent::PeerLeft(_)
+            | RoomEvent::PeerJoinedVoice(_)
+            | RoomEvent::PeerLeftVoice(_)
+            | RoomEvent::VoiceChanged
+            | RoomEvent::StageChanged => after.refresh = true,
+            RoomEvent::PeerWentLive(peer) => {
+                after.refresh = true;
+                after.live.push(peer.id);
+            }
+            RoomEvent::ServerChanged => after.server = true,
+            RoomEvent::SpaceChannelsChanged => after.channels = true,
+            RoomEvent::GovernanceChanged => after.rules = true,
+            RoomEvent::MessageReceived(message) => {
+                let front = front && server.id() == active;
+                let from = server.id().map(|id| (id, server.title().to_owned()));
+                news.extend(server.receive(&store.current, message, front).map(|arrived| News::Message(from, Box::new(arrived))));
+            }
+            RoomEvent::MessageDeleted(author, id) => server.remove_message(author, id),
+            RoomEvent::DirectReceived(packet) => news.extend(server.room().cloned().map(|room| News::Direct(Box::new(packet), room))),
+            RoomEvent::BlobReceived(..) => self.photos_changed = true,
+            RoomEvent::KeyChanged(invite) => {
+                store.current.private_room_code = Some(invite.to_code());
+                save(store, "a chave nova da sala privada");
+            }
+            RoomEvent::PendingChanged => {
+                let pending = server.room().map(|room| room.pending()).unwrap_or_default();
+                self.pending_seen.retain(|id| pending.contains_key(id));
+                for (id, name) in pending {
+                    if self.pending_seen.insert(id) {
+                        news.push(News::Pending(name));
+                    }
+                }
+            }
+            // As telas leem direto da sala o que falta: enquetes, reações, quem está digitando e as transmissões por perto.
+            RoomEvent::PollsChanged | RoomEvent::ReactionsChanged(..) | RoomEvent::TypingChanged | RoomEvent::HostsChanged | RoomEvent::BlobFailed(_) => {}
+        }
+        self.changed = true;
+    }
+
+    /// Quem começou a transmitir (sem repetir a mesma pessoa vista em duas salas).
+    fn live_news(&mut self, serial: u64, live: Vec<Uuid>, news: &mut Vec<News>) {
         let now = Instant::now();
         for id in live {
             let recent = self.live_noticed.get(&id).is_some_and(|last| now - *last < LIVE_NOTICE_EVERY);
-            if let Some(person) = self.open.people().iter().find(|p| p.id == id && p.live && !recent) {
+            let person = self.by_serial(serial).and_then(|server| server.person(id)).filter(|p| p.live && !recent).cloned();
+            if let Some(person) = person {
                 self.live_noticed.insert(id, now);
-                news.push(News::WentLive(Box::new(person.clone())));
+                news.push(News::WentLive(Box::new(person)));
             }
         }
-        news
+    }
+
+    /// Guarda no disco os servidores em que algo mudou.
+    pub(super) fn save_spaces(&mut self) {
+        let mut any = false;
+        for space in self.spaces.iter_mut().filter_map(|server| server.space.as_mut()).filter(|space| space.is_dirty()) {
+            let info = space.export();
+            if let Some(slot) = self.list.find_mut(info.id) {
+                *slot = info;
+                any = true;
+            }
+        }
+        if any {
+            self.saved = Some(Instant::now());
+            if !self.list.save() {
+                log::warn("A lista de servidores não foi guardada neste PC.");
+            }
+        }
     }
 
     // ───────────────────────── Fotos ─────────────────────────
 
     /// Lembra a foto de cada pessoa da sala e baixa as que faltam (da própria pessoa; depois, de quem tiver).
-    fn look_at_photos(&mut self) {
-        let (Some(room), Some(blobs)) = (self.open.room(), &self.blobs) else { return };
+    fn look_at_photos(&mut self, serial: u64) {
+        let Some(room) = self.by_serial(serial).and_then(|server| server.room().cloned()) else { return };
+        let Some(blobs) = &self.blobs else { return };
         let peers = room.peers();
         let mut changed = false;
         for peer in &peers {
@@ -396,11 +846,20 @@ impl RoomService {
         std::mem::take(&mut self.photos_changed).then(|| {
             let others = self.faces.iter().map(|(id, photo)| (Some(id), photo.to_owned()));
             let mine = settings.avatar_id.iter().flat_map(|photo| [(None, photo.clone()), (Some(self.self_id), photo.clone())]);
-            others.filter(|(id, _)| *id != Some(self.self_id)).chain(mine).collect()
+            // A foto de cada servidor entra pelo id dele.
+            let servers = self.spaces.iter().filter_map(|server| {
+                let icon = server.rules()?.profile.as_ref()?.icon.as_ref()?;
+                Some((server.id(), icon.id.clone()))
+            });
+            others.filter(|(id, _)| *id != Some(self.self_id)).chain(mine).chain(servers).collect()
         })
     }
 
     /// Um arquivo da pasta das imagens (uma foto, uma imagem do chat).
+    pub fn blobs(&self) -> Option<Arc<RoomBlobStore>> {
+        self.blobs.clone()
+    }
+
     pub fn blob(&self, id: &str) -> Option<Arc<Vec<u8>>> {
         self.blobs.as_ref()?.get(id)
     }
@@ -441,10 +900,17 @@ impl RoomService {
 
     /// Anuncia o que mudou no seu perfil.
     fn announce(&self, settings: &AppSettings) {
-        if let Some(room) = self.open.room() {
+        for server in self.servers() {
+            let Some(room) = server.room() else { continue };
             let before = room.local();
             let mut local = before.clone();
             self.write_profile(settings, &mut local);
+            if let Some(only) = self.on_air.only_for {
+                // Só para membros: nas outras salas, você não está ao vivo.
+                if server.id() == Some(only) { local.members_only = true } else { hide_live(&mut local) }
+            } else {
+                local.members_only = false;
+            }
             if local != before {
                 room.update_local(local);
             }
@@ -454,18 +920,19 @@ impl RoomService {
     // ───────────────────────── Voz ─────────────────────────
 
     pub fn in_voice(&self) -> bool {
-        self.open.in_voice()
+        self.servers().any(Server::in_voice)
     }
 
     /// Ligando o microfone para entrar na voz.
     pub fn joining(&self) -> bool {
-        self.joining
+        self.joining.is_some()
     }
 
     /// O nome do canal de voz em que você está, como ele aparece.
     pub fn voice_name(&self) -> Option<String> {
-        let channel = self.open.voice_channel()?;
-        Some(if call::is_call_channel(Some(&channel)) { "chamada privada".into() } else { channel })
+        let server = self.voice_server()?;
+        let channel = server.voice_channel()?;
+        Some(if call::is_call_channel(Some(&channel)) { "chamada privada".into() } else { server.voice_name(&channel) })
     }
 
     /// O programa que os outros veem você usando.
@@ -490,14 +957,13 @@ impl RoomService {
 
     /// O canal de voz em que você está.
     pub fn voice_channel(&self) -> Option<String> {
-        self.open.voice_channel()
+        self.voice_server()?.voice_channel()
     }
 
     /// A linha da voz na dica do ícone perto do relógio.
     pub fn voice_line(&self) -> String {
-        let channel = self.open.voice_channel().unwrap_or_default();
-        let others = self.open.voice_channels().iter().find(|row| row.current).map_or(0, |row| row.members.len().saturating_sub(1));
-        let name = if call::is_call_channel(Some(&channel)) { "chamada privada" } else { &channel };
+        let name = self.voice_name().unwrap_or_default();
+        let others = self.call_server().voice_channels().iter().find(|row| row.current).map_or(0, |row| row.members.len().saturating_sub(1));
         let who = match others {
             0 => " (só você)".to_owned(),
             1 => ", com 1 pessoa".into(),
@@ -513,47 +979,52 @@ impl RoomService {
         format!("Na voz: {name}{who}{sound}")
     }
 
-    /// Prepara a entrada num canal de voz: guarda o canal e devolve a sala em que o microfone vai abrir, fora da thread da
-    /// tela ([`Self::joined`] diz como acabou). Já na voz, só troca de canal.
-    pub fn join(&mut self, store: &mut SettingsStore, channel: &str) -> Result<Option<(Arc<NetworkRoom>, String)>, String> {
+    /// Prepara a entrada num canal de voz de um servidor (nada: a sala da rede): guarda o canal e devolve o que falta fazer
+    /// fora da thread da tela ([`Self::joined`] diz como acabou). Já na voz dele, só troca de canal.
+    pub fn join(&mut self, store: &mut SettingsStore, id: Option<Uuid>, channel: &str) -> Result<Option<Join>, String> {
         let clean = channels::clean_name(channels::RoomChannelKind::Voice, Some(channel));
         let name = if clean.is_empty() { channels::DEFAULT_VOICE_NAME.to_owned() } else { clean };
+        let Some(server) = self.server_mut(id) else { return Err("Esse servidor não está mais na lista.".into()) };
         // O canal de uma chamada privada não vira "o último canal de voz".
         if !call::is_call_channel(Some(&name)) {
             let last = (!channels::is_default_voice(Some(&name))).then(|| name.clone());
-            if store.current.last_voice_channel != last {
+            if server.is_space() {
+                server.remember_voice(last);
+            } else if store.current.last_voice_channel != last {
                 store.current.last_voice_channel = last;
                 save(store, "o último canal de voz");
             }
         }
-        let Some(room) = self.open.room().filter(|room| room.is_running()).cloned() else {
-            return Err(self.open.error().unwrap_or_else(|| "A sala está desligada.".into()));
+        let serial = server.serial;
+        let Some(room) = server.room().filter(|room| room.is_running()).cloned() else {
+            return Err(server.error().unwrap_or_else(|| "A sala está desligada.".into()));
         };
-        self.changed = true;
         if room.in_voice() {
             room.move_voice(Some(&name));
             return Ok(None);
         }
-        if std::mem::replace(&mut self.joining, true) {
+        if self.joining.is_some() {
             return Ok(None);
         }
-        Ok(Some((room, name)))
+        self.joining = Some(serial);
+        let leave = self.servers().filter_map(|server| server.room()).filter(|other| other.in_voice()).cloned().collect();
+        Ok(Some(Join { room, channel: name, leave }))
     }
 
     /// A entrada na voz acabou (bem ou mal).
     pub fn joined(&mut self) {
-        self.joining = false;
+        self.joining = None;
         self.changed = true;
     }
 
     /// A sala em que você está na voz.
     pub fn voice_room(&self) -> Option<Arc<NetworkRoom>> {
-        self.open.room().filter(|room| room.in_voice()).cloned()
+        self.servers().filter_map(|server| server.room()).find(|room| room.in_voice()).cloned()
     }
 
     /// Quem está falando agora no seu canal. Devolve se mudou.
     pub fn update_speaking(&mut self) -> bool {
-        let changed = self.open.update_speaking();
+        let changed = self.servers_mut().filter(|server| server.in_voice()).fold(false, |changed, server| server.update_speaking() | changed);
         self.changed |= changed;
         changed
     }
@@ -568,16 +1039,18 @@ impl RoomService {
             volumes.push((key, volume));
         }
         save(store, "o volume da pessoa");
-        if let Some(room) = self.open.room() {
-            room.set_peer_volume(id, volume as f32);
+        for server in self.servers_mut() {
+            if let Some(room) = server.room() {
+                room.set_peer_volume(id, volume as f32);
+            }
+            server.refresh(&store.current);
         }
-        self.open.refresh(&store.current);
         self.changed = true;
     }
 
     /// Os volumes do mixer mudaram.
     pub fn mixer_changed(&self, settings: &AppSettings) {
-        if let Some(room) = self.open.room() {
+        for room in self.servers().filter_map(|server| server.room()) {
             mixer_gains(room, settings);
         }
     }
@@ -612,10 +1085,13 @@ impl RoomService {
     }
 
     fn apply_voice_state(&mut self, store: &SettingsStore) {
-        if let Some(room) = self.open.room() {
-            room.set_voice_state(self.muted, self.deafened);
+        let (muted, deafened) = (self.muted, self.deafened);
+        for server in self.servers_mut() {
+            if let Some(room) = server.room() {
+                room.set_voice_state(muted, deafened);
+            }
+            server.refresh(&store.current);
         }
-        self.open.refresh(&store.current);
         self.changed = true;
     }
 
@@ -623,36 +1099,101 @@ impl RoomService {
 
     /// As configurações foram gravadas: o nome, a foto, o status, a voz e os canais valem na hora.
     pub fn settings_saved(&mut self, settings: &AppSettings) {
-        if let Some(room) = self.open.room().cloned() {
-            voice_settings(&room, settings);
+        for room in self.servers().filter_map(|server| server.room()) {
+            voice_settings(room, settings);
+        }
+        if let Some(room) = self.network.room() {
             room.set_created_channels(&settings.my_channels);
         }
         self.announce(settings);
-        self.open.refresh(settings);
+        for server in self.servers_mut() {
+            server.refresh(settings);
+        }
         self.changed = true;
     }
 
     /// As redes deste PC mudaram: as salas se anunciam de novo na hora.
     pub fn network_changed(&mut self) {
-        if let Some(room) = self.open.room() {
+        if let Some(room) = self.network.room() {
             room.announce_now();
         }
+        self.reconnect_at = Some(Instant::now() + RECONNECT_AFTER);
         self.changed = true;
     }
 
-    /// Chama um PC pelo IP (uma rede que não repassa os anúncios).
+    /// Chama um PC pelo IP (uma rede que não repassa os anúncios) no servidor aberto.
     pub fn add_peer(&mut self, store: &mut SettingsStore, address: &str) -> Result<(), String> {
-        let address: IpAddr = text::trim(address).parse().map_err(|_| "Digite um IP válido, por exemplo 26.12.34.56.".to_owned())?;
+        const BAD: &str = "Digite um IP válido, por exemplo 26.12.34.56.";
+        let server = self.active_mut();
+        if let Some(space) = &mut server.space {
+            let clean = clean_peer(Some(address)).ok_or(BAD)?;
+            let (address, port) = split_peer(&clean).ok_or(BAD)?;
+            if !space.info.manual_peers.contains(&clean) {
+                space.info.manual_peers.insert(0, clean);
+                space.info.manual_peers.truncate(screenflow_room::spaces::MAX_MANUAL_PEERS);
+                space.mark_dirty();
+            }
+            if let Some(room) = server.room() {
+                room.add_manual_peer(address, port);
+            }
+            return Ok(());
+        }
+        let address: IpAddr = text::trim(address).parse().map_err(|_| BAD.to_owned())?;
         let typed = address.to_string();
         if !store.current.room_peers.contains(&typed) {
             store.current.room_peers.insert(0, typed);
             save(store, "o PC adicionado pelo IP");
         }
-        if let Some(room) = self.open.room() {
+        if let Some(room) = self.network.room() {
             room.add_manual_peer(address, None);
         }
         Ok(())
     }
+}
+
+/// Tira a transmissão do que uma sala vê.
+fn hide_live(local: &mut RoomLocalState) {
+    local.live = false;
+    local.live_audio = false;
+    local.live_camera = false;
+    local.live_via_server = false;
+    local.viewers = 0;
+    local.pin_required = false;
+    local.live_address = None;
+    local.live_addresses.clear();
+    local.members_only = false;
+}
+
+/// A rede de um servidor inclui o Tailscale: a automática, todas ou a placa dele.
+fn uses_tailscale(adapter: Option<&str>) -> bool {
+    matches!(adapter, None | Some("*"))
+        || local_networks::space_adapters(adapter).iter().any(|a| local_networks::kind_of(a) == local_networks::NetworkKind::Tailscale)
+}
+
+/// "26.1.2.3" ou "26.1.2.3:47802".
+fn split_peer(peer: &str) -> Option<(IpAddr, Option<u16>)> {
+    let clean = clean_peer(Some(peer))?;
+    match clean.rsplit_once(':') {
+        Some((address, port)) => Some((parse_ipv4(address)?.into(), port.parse().ok())),
+        None => Some((parse_ipv4(&clean)?.into(), None)),
+    }
+}
+
+/// A chave de assinatura guardada, ou uma nova (guardada na hora).
+fn open_signer(store: &mut SettingsStore) -> Arc<SpaceSigner> {
+    let saved = store.current.signing_key.as_deref();
+    let signer = saved.and_then(SpaceSigner::import).unwrap_or_else(|| {
+        if saved.is_some() {
+            log::warn("A chave de assinatura dos servidores guardada não abriu: este PC passa a ter uma nova.");
+        }
+        SpaceSigner::create()
+    });
+    let exported = signer.export().to_vec();
+    if store.current.signing_key.as_ref() != Some(&exported) {
+        store.current.signing_key = Some(exported);
+        save(store, "a chave de assinatura");
+    }
+    Arc::new(signer)
 }
 
 /// O id deste PC nas salas. As configurações abertas sempre têm um (`AppSettings::normalize`).
@@ -674,10 +1215,9 @@ fn open_blobs(folder: &std::path::Path, keep: Vec<String>) -> Option<Arc<RoomBlo
     Some(blobs)
 }
 
-/// O que a sala da rede precisa saber antes de abrir.
+/// O que toda sala precisa saber antes de abrir.
 fn open_room(room: &NetworkRoom, settings: &AppSettings, muted: bool) {
     voice_settings(room, settings);
-    room.set_created_channels(&settings.my_channels);
     // O volume de cada pessoa que você ajustou continua o mesmo nas próximas vezes.
     for id in settings.peer_volumes.iter().filter_map(|(key, _)| text::parse_guid_n(key)) {
         room.set_peer_volume(id, peer_volume(settings, id) as f32);
@@ -685,10 +1225,6 @@ fn open_room(room: &NetworkRoom, settings: &AppSettings, muted: bool) {
     room.set_muted(muted);
     for id in guids(&settings.blocked_peers) {
         room.set_blocked(id, true);
-    }
-    // Quem está numa sala privada nunca cai na sala aberta da rede.
-    if let Some(invite) = RoomInvite::parse(settings.private_room_code.as_deref()) {
-        room.use_private_room(Some(&invite), settings.private_room_approved_only, Some(guids(&settings.private_room_approved)));
     }
 }
 
@@ -740,7 +1276,7 @@ mod tests {
         assert_eq!(ana.texts(), ["oi, bia"]);
         until("a mensagem chegar", &mut ana, &mut bia, |_, b| !b.texts().is_empty());
         assert_eq!((bia.texts(), bia.service.active().unread()), (vec!["oi, bia"], 1));
-        let Some(News::Message(arrived)) = bia.news.last() else { panic!("{:?}", bia.news) };
+        let Some(News::Message(None, arrived)) = bia.news.last() else { panic!("{:?}", bia.news) };
         assert_eq!((arrived.channel.as_str(), arrived.mentions_me, arrived.showing), ("geral", false, false));
         bia.server().mark_read();
         assert_eq!(bia.service.active().unread(), 0);
@@ -760,7 +1296,7 @@ mod tests {
     fn a_channel_goes_to_everyone_and_its_talk_follows_the_new_name() {
         let (mut ana, mut bia) = (Pc::open("Ana", |_| {}), Pc::open("Bia", |_| {}));
         meet(&mut ana, &mut bia);
-        ana.service.open.create_channel(&mut ana.store, RoomChannelKind::Text, "Jogos de Hoje", true).unwrap();
+        ana.service.network.create_channel(&mut ana.store, RoomChannelKind::Text, "Jogos de Hoje", true).unwrap();
         assert_eq!(ana.channels(), ["geral", "jogos-de-hoje"]);
         assert_eq!(ana.service.active().current().channel.name, "jogos-de-hoje");
         assert_eq!(ana.saved().last_text_channel.as_deref(), Some("jogos-de-hoje"));
@@ -773,19 +1309,19 @@ mod tests {
 
         // O canal da Bia continua sendo dela; só quem criou muda o nome.
         let channel = bia.service.active().text_channels().nth(1).unwrap().channel.clone();
-        assert_eq!(bia.service.open.rename_channel(&mut bia.store, &channel, "outro"), Err("Só quem criou o canal pode mudar o nome dele.".into()));
-        assert_eq!(ana.service.open.rename_channel(&mut ana.store, &channel, "GERAL"), Err("Já existe um canal com esse nome.".into()));
-        ana.service.open.rename_channel(&mut ana.store, &channel, "noite de jogos").unwrap();
+        assert_eq!(bia.service.network.rename_channel(&mut bia.store, &channel, "outro"), Err("Só quem criou o canal pode mudar o nome dele.".into()));
+        assert_eq!(ana.service.network.rename_channel(&mut ana.store, &channel, "GERAL"), Err("Já existe um canal com esse nome.".into()));
+        ana.service.network.rename_channel(&mut ana.store, &channel, "noite de jogos").unwrap();
         assert_eq!(ana.texts(), ["alguém joga?"], "a conversa vai junto");
         assert_eq!(ana.saved().last_text_channel.as_deref(), Some("noite-de-jogos"));
         until("o nome novo", &mut ana, &mut bia, |_, b| b.channels() == ["geral", "noite-de-jogos"]);
         assert_eq!(bia.service.active().unread(), 1, "a não lida também");
-        bia.service.open.select_text(&mut bia.store, Some("noite-de-jogos"), true);
+        bia.service.network.select_text(&mut bia.store, Some("noite-de-jogos"), true);
         assert_eq!((bia.texts(), bia.service.active().unread()), (vec!["alguém joga?"], 0));
 
         // Apagar um canal com conversa: some da lista de quem criou só quando ela sair da tela.
         let channel = ana.service.active().current().channel.clone();
-        ana.service.open.delete_channel(&mut ana.store, &channel, true).unwrap();
+        ana.service.network.delete_channel(&mut ana.store, &channel, true).unwrap();
         assert!(ana.saved().my_channels.is_empty());
         assert_eq!(ana.channels(), ["geral", "noite-de-jogos"]);
     }
@@ -803,14 +1339,14 @@ mod tests {
         };
         use screenflow_room::presence::ChannelNotifyMode;
         assert_eq!(say(&mut ana, &mut bia, "um"), (1, 1));
-        bia.service.open.set_channel_notify(&mut bia.store, "geral", ChannelNotifyMode::Muted);
+        bia.service.network.set_channel_notify(&mut bia.store, "geral", ChannelNotifyMode::Muted);
         assert_eq!(bia.service.active().unread(), 0, "silenciar tira a bolinha");
         assert_eq!(say(&mut ana, &mut bia, "@Bia dois"), (0, 1));
-        bia.service.open.set_channel_notify(&mut bia.store, "geral", ChannelNotifyMode::MentionsOnly);
+        bia.service.network.set_channel_notify(&mut bia.store, "geral", ChannelNotifyMode::MentionsOnly);
         assert_eq!(say(&mut ana, &mut bia, "três"), (0, 1));
         assert_eq!(say(&mut ana, &mut bia, "@bia quatro"), (1, 2));
         assert_eq!(bia.saved().channel_notifications.len(), 1);
-        bia.service.open.set_channel_notify(&mut bia.store, "geral", ChannelNotifyMode::All);
+        bia.service.network.set_channel_notify(&mut bia.store, "geral", ChannelNotifyMode::All);
         assert!(bia.saved().channel_notifications.is_empty());
     }
 

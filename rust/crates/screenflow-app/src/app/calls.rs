@@ -28,7 +28,10 @@ impl App {
             CallAction::ToggleDeafen => self.rooms.set_deafened(&mut self.store, !self.rooms.deafened()),
             CallAction::Dock(DockAction::OpenCall) => {}
             CallAction::Dock(action) => self.dock_action(ctx, action),
-            CallAction::Join(channel) => self.join_voice(ctx, &channel, true),
+            CallAction::Join(channel) => {
+                let server = self.rooms.call_server().id();
+                self.join_voice_of(ctx, server, &channel, true);
+            }
             CallAction::Focus(focus) => self.model.call.focus = focus,
             CallAction::Send(text) => match self.rooms.active_mut().send(&text, None, None) {
                 Ok(()) => self.model.call.draft.clear(),

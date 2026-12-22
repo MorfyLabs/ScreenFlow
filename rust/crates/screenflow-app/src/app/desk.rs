@@ -216,8 +216,9 @@ impl App {
             TrayCommand::ToggleDeafen => self.rooms.set_deafened(&mut self.store, !self.rooms.deafened()),
             TrayCommand::LeaveVoice => self.leave_voice(ctx),
             TrayCommand::JoinVoice => {
-                let channel = self.rooms.active().suggested_voice_channel().to_owned();
-                self.join_voice(ctx, &channel, false);
+                let server = self.rooms.active();
+                let (id, channel) = (server.id(), server.suggested_voice_channel().to_owned());
+                self.join_voice_of(ctx, id, &channel, false);
             }
             TrayCommand::OpenRoom => {
                 self.model.showing_direct = false;
@@ -261,13 +262,14 @@ impl App {
             unread => lines.push(format!("{unread} notificações não lidas")),
         }
         let room = self.rooms.active();
+        let unread: u32 = self.rooms.servers().map(|server| server.unread()).sum();
         if self.rooms.in_voice() {
             lines.push(self.rooms.voice_line());
             if badge == Badge::None {
                 badge = Badge::Voice;
             }
         } else {
-            match (self.model.direct_unread, room.unread()) {
+            match (self.model.direct_unread, unread) {
                 (1, _) => lines.push("1 mensagem direta nova".into()),
                 (direct, _) if direct > 1 => lines.push(format!("{direct} mensagens diretas novas")),
                 (_, 1) => lines.push("1 mensagem nova na sala".into()),
@@ -285,11 +287,12 @@ impl App {
                 menu.push(TrayRow::Item { command: TrayCommand::ToggleDeafen, text: "Som desligado".into(), checked: self.rooms.deafened() });
                 menu.push(row(TrayCommand::LeaveVoice, "Sair da voz"));
             } else {
-                menu.push(row(TrayCommand::JoinVoice, &format!("Entrar na voz ({})", room.suggested_voice_channel())));
+                menu.push(row(TrayCommand::JoinVoice, &format!("Entrar na voz ({})", room.voice_name(room.suggested_voice_channel()))));
             }
             menu.push(row(
                 TrayCommand::OpenRoom,
-                &match room.unread() {
+                &match unread {
+                    _ if room.is_space() => format!("Abrir {}", room.title()),
                     0 => "Abrir a sala da rede".to_owned(),
                     1 => "Abrir a sala da rede (1 nova)".into(),
                     n => format!("Abrir a sala da rede ({n} novas)"),

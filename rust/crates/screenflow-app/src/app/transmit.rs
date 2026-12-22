@@ -27,6 +27,7 @@ use screenflow_net::local_networks::{self, LocalNetworkAddress, NetworkKind};
 use screenflow_net::preference;
 use screenflow_net::radmin::HOME_PAGE;
 use screenflow_protocol::control::{Bye, StreamMode as WireMode};
+use screenflow_room::governance::permission;
 use screenflow_room::log;
 use screenflow_security::session::is_valid_pin;
 use screenflow_security::signer::SpaceSigner;
@@ -78,6 +79,13 @@ enum End {
     Switching(StreamMode),
 }
 
+/// O servidor escolhido em "Quem pode assistir".
+struct Scope {
+    id: Uuid,
+    access: String,
+    check: crate::room::space::ViewerCheck,
+}
+
 /// A transmissão no ar.
 struct Live {
     serial: u64,
@@ -87,6 +95,8 @@ struct Live {
     address: Ipv4Addr,
     /// Vai também pelo servidor: o nome dele na tela.
     server: Option<String>,
+    /// Só para quem está neste servidor.
+    only_for: Option<Uuid>,
     window_exe: Option<String>,
     statistics: Option<HostStatistics>,
     testing: HashSet<Uuid>,
@@ -357,24 +367,8 @@ impl App {
     }
 
     /// A chave com que este PC assina (a dos servidores e a da identidade de quem transmite).
-    pub(super) fn signer(&mut self) -> Arc<SpaceSigner> {
-        if let Some(signer) = &self.signer {
-            return signer.clone();
-        }
-        let saved = self.store.current.signing_key.as_deref();
-        let signer = Arc::new(saved.and_then(SpaceSigner::import).unwrap_or_else(|| {
-            if saved.is_some() {
-                log::warn("A chave de assinatura dos servidores guardada não abriu: este PC passa a ter uma nova.");
-            }
-            SpaceSigner::create()
-        }));
-        let exported = signer.export().to_vec();
-        if self.store.current.signing_key.as_ref() != Some(&exported) {
-            self.store.current.signing_key = Some(exported);
-            self.save("a chave de assinatura");
-        }
-        self.signer = Some(signer.clone());
-        signer
+    pub(super) fn signer(&self) -> Arc<SpaceSigner> {
+        self.rooms.signer()
     }
 
     /// A cópia pelo servidor ScreenFlow, se ligada: para onde vai e o nome do servidor. `Err`: falta o endereço.
@@ -422,7 +416,25 @@ impl App {
         let Some(adapter) = self.transmit.adapter().cloned() else {
             return self.transmit_error("Nenhuma rede ativa. Conecte o Radmin VPN ou o Tailscale e tente de novo.");
         };
-        let publish = match self.publish_target() {
+        // Só para quem está num servidor: precisa estar conectado nele, e os cargos precisam deixar transmitir.
+        let scope = match self.store.current.transmit_server.map(|id| self.rooms.scopes().find(|server| server.id() == Some(id))) {
+            None => None,
+            Some(server) => match server.filter(|server| server.space().is_some_and(|space| space.info.connected)) {
+                None => {
+                    return self.transmit_error("O servidor escolhido em \"Quem pode assistir\" não está conectado. Conecte ele no chat ou escolha outra opção.");
+                }
+                Some(server) if !server.can(permission::STREAM) => {
+                    let problem = format!("Os cargos de {} não deixam você transmitir nele. Peça para o dono ou para quem cuida dos cargos.", server.title());
+                    return self.transmit_error(problem);
+                }
+                Some(server) => match (server.id(), server.stream_access(self.rooms.self_id()), server.viewer_check()) {
+                    (Some(id), Some(access), Some(check)) => Some(Scope { id, access, check }),
+                    _ => return self.transmit_error("O servidor escolhido em \"Quem pode assistir\" não está conectado. Conecte ele no chat ou escolha outra opção."),
+                },
+            },
+        };
+        // A cópia pelo servidor ScreenFlow não confere quem é do servidor: com "só para membros", vai só direto.
+        let publish = match if scope.is_some() { Ok(None) } else { self.publish_target() } {
             Ok(publish) => publish,
             Err(problem) => return self.transmit_error(problem),
         };
@@ -510,13 +522,26 @@ impl App {
             .transmit
             .networks
             .iter()
-            .filter(|n| n.address != adapter.address && matches!(n.kind, NetworkKind::Radmin | NetworkKind::Tailscale))
+            // A rede local só quando a transmissão é só para membros: aí ninguém de fora entra.
+            .filter(|n| n.address != adapter.address && (matches!(n.kind, NetworkKind::Radmin | NetworkKind::Tailscale) || (scope.is_some() && n.kind == NetworkKind::Local)))
             .map(|n| IpAddr::V4(n.address))
             .take(screenflow_room::packet::MAX_LIVE_ADDRESSES - 1)
             .collect();
         // O Tailscale não repassa broadcast: o anúncio da transmissão vai direto para quem está na sala.
-        if let Some(room) = self.rooms.active().room().map(Arc::downgrade) {
-            options.announce_to = Some(Arc::new(move || room.upgrade().map(|room| room.peer_addresses()).unwrap_or_default()));
+        let rooms: Vec<_> = self.rooms.servers().filter_map(|server| server.room()).map(Arc::downgrade).collect();
+        options.announce_to = Some(Arc::new(move || {
+            let mut all = Vec::new();
+            for address in rooms.iter().filter_map(std::sync::Weak::upgrade).flat_map(|room| room.peer_addresses()) {
+                if !all.contains(&address) {
+                    all.push(address);
+                }
+            }
+            all
+        }));
+        let only_for = scope.as_ref().map(|scope| scope.id);
+        if let Some(Scope { access, check, .. }) = scope {
+            options.server_access = Some(access);
+            options.member_gate = Some(Arc::new(move |member, key| check(member, key).err()));
         }
 
         self.transmit.serial += 1;
@@ -558,6 +583,7 @@ impl App {
                             target,
                             address: adapter.address,
                             server,
+                            only_for,
                             window_exe,
                             statistics: None,
                             testing: HashSet::new(),
@@ -678,6 +704,7 @@ impl App {
         if let Some(live) = &self.transmit.live {
             let session = &live.session;
             on_air.live = true;
+            on_air.only_for = live.only_for;
             on_air.mode = wire(live.mode);
             on_air.summary = session.summary();
             on_air.audio = session.audio_enabled();
@@ -901,7 +928,10 @@ impl App {
             }
             Do::ViaServer(on) => settings.transmit_via_server = on,
             // Só para quem está num servidor: entra com a etapa dos servidores.
-            Do::Audience(_) => return,
+            Do::Audience(index) => {
+                let chosen = index.checked_sub(1).and_then(|index| self.rooms.scopes().nth(index)).and_then(|server| server.id());
+                self.store.current.transmit_server = chosen;
+            }
             Do::Approve(on) => settings.approve_each_viewer = on,
             Do::Pin => {
                 let pin = self.transmit.view.pin.trim().to_owned();

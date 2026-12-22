@@ -4,7 +4,7 @@
 
 mod strips;
 
-use crate::model::{Activity, Card, ChatView, Delivery, DirectPerson, Follow, MemberRow, Message};
+use crate::model::{Activity, Blocked, Card, ChatView, Delivery, DirectPerson, Follow, MemberRow, Message};
 use crate::theme::{Theme, tokens};
 use crate::ui::avatar::{self, Avatar};
 use crate::ui::fonts::{Weight, font, icon};
@@ -49,6 +49,10 @@ pub enum ChatAction {
     WatchActivity,
     /// "Apagar a conversa deste PC" no cartão da pessoa.
     RemoveConversation,
+    /// Os botões do cartão de um servidor que não está funcionando.
+    ConnectServer,
+    EditServer,
+    RemoveServer,
     AcceptKey,
     KeepKey,
     Dial,
@@ -76,7 +80,7 @@ pub fn show(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, chat: &mut Ch
     let mut actions = Vec::new();
     let full = ui.max_rect();
     if let Some(card) = &chat.blocked {
-        blocked(ui, theme, full, card);
+        blocked(ui, theme, gradients, full, card, &mut actions);
         return actions;
     }
     let people = (chat.people_width > 0.0).then(|| Rect::from_min_max(pos2(full.max.x - chat.people_width, full.min.y), full.max));
@@ -103,14 +107,17 @@ pub fn show(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, chat: &mut Ch
 }
 
 /// O cartão no lugar da conversa quando a sala não está funcionando (`ErrorPanel`).
-fn blocked(ui: &Ui, theme: &Theme, full: Rect, card: &Card) {
+fn blocked(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, full: Rect, blocked: &Blocked, actions: &mut Vec<ChatAction>) {
+    let card = &blocked.card;
     let slot = full.shrink(16.0);
     let left = slot.min.x + 29.0;
     let text_left = left + 44.0 + 18.0;
     let width = slot.max.x - 29.0 - text_left;
     let title = layout(ui, &card.title, font(tokens::FONT_SIZE_HEADING, Weight::SemiBold), solid(theme, "Text"), width);
     let text = Lines::new(ui, &card.text, Wrap::left(width, font(tokens::FONT_SIZE_BODY, Weight::Regular), solid(theme, "TextMuted"), 21.0));
-    let content = (title.size().y + 6.0 + text.height()).max(44.0);
+    let has_buttons = blocked.connect || blocked.edit.is_some() || blocked.remove;
+    let text_bottom = title.size().y + 6.0 + text.height();
+    let content = (text_bottom + if has_buttons { 18.0 + tokens::CONTROL_HEIGHT } else { 0.0 }).max(44.0);
     let rect = Rect::from_min_size(slot.min, vec2(slot.width(), content + 58.0));
     let top = rect.min.y + 29.0;
     ui.painter().rect(rect, tokens::RADIUS_XL, solid(theme, "CardGlass"), Stroke::new(1.0, solid(theme, "AmberSoft")), egui::StrokeKind::Inside);
@@ -118,6 +125,31 @@ fn blocked(ui: &Ui, theme: &Theme, full: Rect, card: &Card) {
     let title_height = title.size().y;
     ui.painter().galley(pos2(text_left, top), title, Color32::PLACEHOLDER);
     text.paint(ui.painter(), pos2(text_left, top + title_height + 6.0));
+    let (mut x, y) = (text_left, top + text_bottom + 18.0);
+    let mut slot = |ui: &Ui, label: &str, min: f32| {
+        let w = widgets::button_width(ui, label, 14.0, 18.0).max(min);
+        let rect = Rect::from_min_size(pos2(x, y), vec2(w, tokens::CONTROL_HEIGHT));
+        x += w + 10.0;
+        rect
+    };
+    if blocked.connect {
+        let rect = slot(ui, "Conectar", 120.0);
+        if widgets::primary_button(ui, theme, gradients, rect, "Conectar", 14.0).clicked() {
+            actions.push(ChatAction::ConnectServer);
+        }
+    }
+    if let Some(label) = blocked.edit {
+        let rect = slot(ui, label, 0.0);
+        if widgets::button(ui, theme, rect, label, 14.0).clicked() {
+            actions.push(ChatAction::EditServer);
+        }
+    }
+    if blocked.remove {
+        let rect = slot(ui, "Remover da lista", 0.0);
+        if widgets::ghost_button(ui, theme, rect, "Remover da lista", 14.0).clicked() {
+            actions.push(ChatAction::RemoveServer);
+        }
+    }
 }
 
 // ───────────────────────── Topo ─────────────────────────
@@ -404,15 +436,16 @@ fn message_row(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect
         let face = Rect::from_min_size(pos2(rect.min.x + 66.0 - 14.0 - 38.0, y + 2.0), vec2(38.0, 38.0));
         let photo = gradients.photo(&message.id);
         avatar::paint(ui.painter(), gradients, face, &Avatar { name: &message.author, palette: message.palette, photo, font_size: 15.0 });
-        let name_key = message.name_color.unwrap_or(if message.mine { "AccentText" } else { "Text" });
-        let name = widgets::text(ui, pos2(left, y), Align2::LEFT_TOP, &message.author, font(14.0, Weight::SemiBold), solid(theme, name_key));
+        let name_ink = message.name_color.map_or_else(|| solid(theme, if message.mine { "AccentText" } else { "Text" }), |color| color.ink(theme));
+        let name = widgets::text(ui, pos2(left, y), Align2::LEFT_TOP, &message.author, font(14.0, Weight::SemiBold), name_ink);
         let mut x = name.max.x;
         if !message.role_tag.is_empty() {
             let f = font(9.0, Weight::Bold);
             let w = widgets::text_width(ui, &message.role_tag, f.clone()) + 10.0;
             let pill = Rect::from_min_size(pos2(x + 8.0, name.center().y - 7.0), vec2(w, 14.0));
-            ui.painter().rect_filled(pill, 4.0, solid(theme, "AccentSoft"));
-            ui.painter().text(pill.center(), Align2::CENTER_CENTER, &message.role_tag, f, solid(theme, "AccentText"));
+            let ink = message.name_color.map_or_else(|| solid(theme, "AccentText"), |color| color.ink(theme));
+            ui.painter().rect_filled(pill, 4.0, ink.gamma_multiply(0.16));
+            ui.painter().text(pill.center(), Align2::CENTER_CENTER, &message.role_tag, f, ink);
             x = pill.max.x;
         }
         let time = widgets::text(ui, pos2(x + 9.0, name.center().y + 1.0), Align2::LEFT_CENTER, &message.time_text, font(tokens::FONT_SIZE_CAPTION, Weight::Regular), solid(theme, "TextSubtle"));
@@ -691,7 +724,11 @@ fn member_row(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, left: f32, 
     let (slot, _) = ui.allocate_exact_size(vec2(width + 16.0, 42.0 + 1.0), Sense::hover());
     let row = Rect::from_min_size(pos2(left, slot.min.y), vec2(width, 42.0));
     let response = widgets::hit(ui, row);
-    let response = if member.offline { response.on_hover_text("Offline") } else { response.on_hover_text("Ver perfil") };
+    let response = response.on_hover_text(match (member.offline, member.role.is_empty()) {
+        (true, _) => "Offline",
+        (false, true) => "Ver perfil",
+        (false, false) => &member.role,
+    });
     let hovered = response.hovered();
     let opacity = if member.offline { 0.45 } else { 1.0 };
     if hovered && !member.offline {
@@ -716,10 +753,14 @@ fn member_row(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, left: f32, 
         // Apagado: o fundo da coluna aparece por cima do avatar (a linha toda fica com 45%).
         painter.circle_filled(face.center(), 16.0, solid(theme, "Background").gamma_multiply(1.0 - opacity));
     }
-    let name_key = member.name_color.unwrap_or("Text");
+    let name_ink = member.name_color.map_or_else(|| solid(theme, "Text"), |color| color.ink(theme));
     let has_subtitle = !member.subtitle.is_empty();
     let name_y = if has_subtitle { row.center().y - 17.0 } else { row.center().y - 9.0 };
-    widgets::text_trimmed(ui, pos2(x, name_y), &member.name, font(14.0, Weight::SemiBold), fade(solid(theme, name_key)), max_w);
+    let crown = if member.crown { 20.0 } else { 0.0 };
+    let name = widgets::text_trimmed(ui, pos2(x, name_y), &member.name, font(14.0, Weight::SemiBold), fade(name_ink), max_w - crown);
+    if member.crown {
+        widgets::text(ui, pos2(name.max.x + 5.0, name.center().y), Align2::LEFT_CENTER, "👑", font(12.0, Weight::Regular), fade(solid(theme, "Amber")));
+    }
     if has_subtitle {
         let key = if member.subtitle_accent { "AccentText" } else { "TextSubtle" };
         widgets::text_trimmed(ui, pos2(x, name_y + 18.0), &member.subtitle, font(11.5, Weight::Regular), fade(solid(theme, key)), max_w);

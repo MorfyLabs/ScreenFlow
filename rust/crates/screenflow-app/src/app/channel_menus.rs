@@ -86,29 +86,40 @@ impl App {
     /// "Configurações da rede" e o que mais vale para a sala da rede.
     pub(super) fn network_room_menu(&mut self, ctx: &Context) {
         let mut menu = MenuRows::default();
-        if self.rooms.active().unread() > 0 {
-            menu.item("Marcar tudo como lido", "\u{E8FB}", |app, _| app.rooms.active_mut().mark_all_read());
-        }
+        menu.item_if(self.rooms.active().unread() > 0, "Marcar tudo como lido", "\u{E8FB}", |app, _| app.rooms.active_mut().mark_all_read());
         menu.item("Configurações da rede", "\u{E713}", |app, _| app.open_settings(Nav::Network));
         menu.item("Adicionar alguém pelo IP…", "\u{E8FA}", |app, _| app.ask_peer());
+        menu.separator()
+            .item("Adicionar um servidor…", "\u{E710}", |app, _| app.add_server())
+            .item("Descobrir servidores na rede…", "\u{E774}", |app, _| app.discover_servers());
         self.open_menu(ctx, menu);
     }
 
     /// Chama alguém pelo IP: para quem não aparece sozinho na lista.
     pub(super) fn ask_peer(&mut self) {
+        let space = self.rooms.active().is_space();
         let dialog = Dialog {
             tile: Tile::Cyan,
             glyph: "\u{E8FA}",
             title: "Adicionar alguém pelo IP".into(),
-            message: "Não está vendo alguém? Digite o IP do Radmin ou do Tailscale dessa pessoa.".into(),
+            message: if space {
+                "Alguém do servidor não aparece? Digite o IP do Radmin ou do Tailscale dessa pessoa. O IP fica guardado no servidor."
+            } else {
+                "Não está vendo alguém? Digite o IP do Radmin ou do Tailscale dessa pessoa."
+            }
+            .into(),
             field: Some(dialog::Field { hint: "ex.: 26.12.34.56".into(), max: 64, ..Default::default() }),
             confirm: "Adicionar".into(),
             cancel: "Cancelar".into(),
             danger: false,
         };
-        self.ask(dialog, |app, _, address| match app.rooms.add_peer(&mut app.store, &address) {
+        self.ask(dialog, move |app, _, address| match app.rooms.add_peer(&mut app.store, &address) {
             Ok(()) => {
-                let text = format!("Chamando {}. Se o ScreenFlow estiver aberto lá, a pessoa aparece na lista em alguns segundos.", address.trim());
+                let text = if space {
+                    format!("Chamando {}. Se a pessoa estiver no servidor, ela aparece em alguns segundos (o IP fica guardado no servidor).", address.trim())
+                } else {
+                    format!("Chamando {}. Se o ScreenFlow estiver aberto lá, a pessoa aparece na lista em alguns segundos.", address.trim())
+                };
                 app.toasts.push(ToastKind::Success, text);
             }
             Err(problem) => app.toasts.push(ToastKind::Warning, problem),

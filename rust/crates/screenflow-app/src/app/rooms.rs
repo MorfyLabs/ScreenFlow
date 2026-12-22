@@ -27,9 +27,10 @@ impl App {
         self.chat_in_front = front;
         for item in news {
             match item {
-                News::Message(arrived) => self.channel_message(ctx, None, &arrived),
+                News::Message(server, arrived) => self.channel_message(ctx, server, &arrived),
                 News::WentLive(person) => self.went_live(ctx, &person),
                 News::Direct(packet, room) => self.direct.receive(&packet, &room),
+                other => self.server_news(ctx, other),
             }
         }
         self.sync_photos(ctx);
@@ -50,8 +51,9 @@ impl App {
 
     /// Os avisos do canal aberto saem das não lidas do sininho junto com as mensagens dele.
     fn channel_notices_seen(&self) {
-        let channel = &self.rooms.active().current().channel.name;
-        self.center.mark_read_by_target(&NotificationTarget::channel_of(None, Some(channel)));
+        let server = self.rooms.active();
+        let channel = &server.current().channel.name;
+        self.center.mark_read_by_target(&NotificationTarget::channel_of(server.id(), Some(channel)));
     }
 
     /// O que foi pedido na coluna dos canais.
@@ -84,7 +86,7 @@ impl App {
             }
             ChannelAction::CreateText => self.create_channel(RoomChannelKind::Text),
             ChannelAction::CreateVoice => self.create_channel(RoomChannelKind::Voice),
-            ChannelAction::ServerMenu => self.network_room_menu(ctx),
+            ChannelAction::ServerMenu => self.server_menu(ctx, self.rooms.active().id()),
         }
     }
 
@@ -101,9 +103,12 @@ impl App {
     }
 
     /// Mostra um canal de texto de um servidor (nada: a sala da rede), o destino de um aviso.
-    pub(super) fn open_channel(&mut self, _ctx: &Context, _server: Option<uuid::Uuid>, channel: Option<&str>) {
-        self.model.showing_direct = false;
-        self.model.page = None;
+    pub(super) fn open_channel(&mut self, _ctx: &Context, server: Option<uuid::Uuid>, channel: Option<&str>) {
+        // Um servidor que já saiu da lista: mostra o que está aberto.
+        if self.rooms.server(server).is_none() || (server.is_none() && !self.rooms.spaces().is_empty()) {
+            return self.show_server(self.rooms.active().id());
+        }
+        self.show_server(server);
         self.rooms.active_mut().select_text(&mut self.store, channel, true);
     }
 
@@ -131,6 +136,21 @@ impl App {
                 if let Some(person) = id.parse().ok().and_then(|id| self.rooms.person(id)) {
                     let (id, name) = (person.id, person.name.clone());
                     self.open_direct(ctx, id, &name);
+                }
+            }
+            ChatAction::ConnectServer => {
+                if let Some(id) = self.rooms.active().id() {
+                    self.rooms.set_server_connected(&mut self.store, id, true);
+                }
+            }
+            ChatAction::EditServer => {
+                if let Some(id) = self.rooms.active().id() {
+                    self.edit_server(id);
+                }
+            }
+            ChatAction::RemoveServer => {
+                if let Some(id) = self.rooms.active().id() {
+                    self.remove_server(id);
                 }
             }
             ChatAction::Send(text) if !direct => match self.rooms.active_mut().send(&text, None, None) {

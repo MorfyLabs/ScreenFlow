@@ -1,13 +1,15 @@
 //! O que cada linha da sala mostra (`RoomRows.cs`): textos, ordem e agrupamento. São funções puras: a hora e o fuso
 //! entram de fora ([`Clock`]) e nada aqui sabe da rede nem da tela.
 
-use crate::model::{Activity, Connection, MemberGroup, MemberRow, Message, VoiceMember};
+use crate::model::{Activity, Connection, MemberGroup, MemberRow, Message, NameColor, VoiceMember};
 use crate::ui::avatar::{Status, palette_index};
 use screenflow_protocol::control::StreamMode;
 use screenflow_room::archive::LocalTime;
 use screenflow_room::channels::{self, RoomChannel, RoomChannelKind};
 use screenflow_room::packet::{PresenceFlags, RoomChatMessage};
 use screenflow_room::room_state::RoomPeer;
+use screenflow_room::rules::SpaceGovernanceState;
+use screenflow_room::spaces::SpaceKnownMember;
 use screenflow_room::status::UserStatus;
 use screenflow_room::{call, culture, text};
 use std::cmp::Ordering;
@@ -263,6 +265,70 @@ pub fn network_members(me: MemberRow, people: &[Person]) -> Vec<MemberGroup> {
     let mut members = vec![me];
     members.append(&mut others);
     vec![MemberGroup { title: format!("ONLINE — {}", members.len()), members }]
+}
+
+/// Quantas pessoas offline aparecem.
+const MAX_OFFLINE: usize = 40;
+
+/// A cor e o selo de quem tem cargo num servidor.
+pub fn role_of(rules: &SpaceGovernanceState, id: Uuid) -> Option<(NameColor, String)> {
+    if rules.is_owner(id) {
+        return Some((NameColor::Key("Amber"), "DONO".into()));
+    }
+    let top = rules.roles_of(id).first().map(|role| role.name.to_uppercase())?;
+    Some((rules.color_of(id).map_or(NameColor::Key("Cyan"), NameColor::Rgb), top))
+}
+
+/// A coluna dos membros de um servidor por rede: um grupo por cargo (o dono em cima, quem não tem cargo embaixo) e, no
+/// fim, quem já passou por ele e não está agora.
+pub fn space_members(me: MemberRow, people: &[Person], rules: &SpaceGovernanceState, known: &[SpaceKnownMember], now: i64) -> Vec<MemberGroup> {
+    let mine: Option<Uuid> = me.id.parse().ok();
+    let mut groups: Vec<(i32, String, Vec<MemberRow>)> = Vec::new();
+    let everyone = mine.map(|id| (id, me)).into_iter().chain(people.iter().map(|person| (person.id, member_row(person))));
+    let mut here = HashSet::new();
+    for (id, mut row) in everyone {
+        here.insert(id);
+        let roles = rules.roles_of(id);
+        let (rank, title) = match roles.first() {
+            _ if rules.is_owner(id) => (i32::MAX, "Dono".to_owned()),
+            Some(top) => (top.position, top.name.clone()),
+            None => (0, "Membro".into()),
+        };
+        row.crown = rank == i32::MAX;
+        row.name_color = role_of(rules, id).map(|(color, _)| color);
+        row.role = if row.crown { title.clone() } else { roles.iter().map(|role| role.name.as_str()).collect::<Vec<_>>().join(", ") };
+        match groups.iter_mut().find(|(r, t, _)| *r == rank && *t == title) {
+            Some((_, _, members)) => members.push(row),
+            None => groups.push((rank, title, vec![row])),
+        }
+    }
+    groups.sort_by_key(|(rank, ..)| std::cmp::Reverse(*rank));
+    let mut groups: Vec<MemberGroup> = groups.into_iter().map(|(_, title, members)| group(&title.to_uppercase(), members)).collect();
+
+    let mut away: Vec<&SpaceKnownMember> = known.iter().filter(|m| !here.contains(&m.id) && !rules.is_excluded(m.id, now)).collect();
+    away.sort_by_key(|member| std::cmp::Reverse(member.last_seen.to_unix_ms()));
+    away.truncate(MAX_OFFLINE);
+    if !away.is_empty() {
+        let rows = away.into_iter().map(|member| {
+            let owner = rules.is_owner(member.id);
+            MemberRow {
+                id: member.id.to_string(),
+                name: member.name.clone(),
+                palette: palette(member.id),
+                offline: true,
+                crown: owner,
+                name_color: owner.then_some(NameColor::Key("Amber")),
+                ..Default::default()
+            }
+        });
+        groups.push(group("OFFLINE", rows.collect()));
+    }
+    groups
+}
+
+fn group(title: &str, mut members: Vec<MemberRow>) -> MemberGroup {
+    members.sort_by(|a, b| by_name(&a.name, &b.name));
+    MemberGroup { title: format!("{title} — {}", members.len()), members }
 }
 
 /// O cartão de atividade: quem está na festa de música ou, sem festa, quem está transmitindo.

@@ -10,7 +10,9 @@ mod menus;
 mod notices;
 mod photos;
 mod private_calls;
+mod roles;
 mod rooms;
+mod servers;
 mod transmit;
 mod voice;
 mod watch;
@@ -40,7 +42,6 @@ use screenflow_room::net_time::NetTime;
 use screenflow_room::notifications::{
     NotificationCenter, NotificationKind, NotificationPersistence, NotificationRecord, NotificationStore, NotificationTargetType, PopupLimiter,
 };
-use screenflow_security::signer::SpaceSigner;
 use screenflow_session::speaker_output::{AudioRole, OutputRole};
 use screenflow_settings::settings::SettingsStore;
 use screenflow_settings::startup::StartupOptions;
@@ -94,6 +95,8 @@ enum Command {
     Transmit,
     /// Um site, no navegador.
     Open(&'static str),
+    /// "Cargos" de um servidor.
+    Roles(Uuid),
 }
 
 pub struct App {
@@ -110,6 +113,8 @@ pub struct App {
     direct: DirectService,
     /// O que ficou escrito pela metade em cada conversa privada.
     drafts: HashMap<Uuid, String>,
+    /// O que ficou escrito em cada servidor (nada: a sala da rede).
+    server_drafts: HashMap<Option<Uuid>, String>,
     menu: Option<menus::OpenMenu>,
     /// As janelas com conteúdo próprio, a de cima por último.
     windows: Vec<Box<dyn windows::Window>>,
@@ -145,7 +150,6 @@ pub struct App {
     watching: watch::Watching,
     transmit: transmit::Transmit,
     /// Quem assina por este PC (a chave é criada na primeira vez).
-    signer: Option<Arc<SpaceSigner>>,
     /// Gravar as configurações daqui a pouco (o que muda a cada pixel arrastado).
     save_at: Option<Instant>,
 }
@@ -209,7 +213,6 @@ impl App {
             watching: watch::Watching::new(store_color.as_deref()),
             save_at: None,
             transmit: transmit::Transmit::new(setup.platform.studio()),
-            signer: None,
             platform: setup.platform,
             images: settings::Images::default(),
             machine: screenflow_settings::dotnet::machine_name(),
@@ -217,6 +220,7 @@ impl App {
             calls: private_calls::PrivateCalls::new(self_id, &direct),
             direct,
             drafts: HashMap::new(),
+            server_drafts: HashMap::new(),
             menu: None,
             windows: Vec::new(),
             chat_in_front: false,
@@ -378,6 +382,7 @@ impl App {
             Command::Watch(person) => self.watch_person(ctx, person),
             Command::Transmit => self.open_transmit(ctx),
             Command::Open(site) => self.open_link(site),
+            Command::Roles(id) => self.open_roles(id, roles::Section::Server),
         }
     }
 
@@ -695,10 +700,7 @@ impl App {
                 model.page = None;
                 crate::pages::home::select_section(&mut model.home, &mut model.home_section, section);
             }
-            Action::OpenServer(_) => {
-                self.model.showing_direct = false;
-                self.model.page = None;
-            }
+            Action::OpenServer(id) => self.show_server(id.parse().ok()),
             Action::OpenMixer => {
                 if let Some(button) = self.shell.mixer_button {
                     self.model.quick_mixer.toggle(ctx, button, &self.store.current.mixer);
@@ -720,7 +722,9 @@ impl App {
             Action::ToggleDeafen => self.rooms.set_deafened(&mut self.store, !self.rooms.deafened()),
             Action::Channel(action) => self.channel_action(ctx, action),
             Action::Dock(action) => self.dock_action(ctx, action),
-            _ => {}
+            Action::ServerMenu(id) => self.server_menu(ctx, id.parse().ok()),
+            Action::AddServer => self.add_server_menu(ctx),
+            Action::DiscoverServers => self.discover_servers(),
         }
     }
 }

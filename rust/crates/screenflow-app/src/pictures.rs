@@ -87,6 +87,23 @@ pub fn make_avatar(source: &DynamicImage) -> Result<Vec<u8>, String> {
     jpeg(&render(&crop, 128, 128), 60)
 }
 
+/// Um emoji de servidor: um PNG quadrado com transparência, a imagem inteira no meio.
+pub fn make_emoji(source: &DynamicImage) -> Result<Vec<u8>, String> {
+    for side in [96u32, 72, 56, 40] {
+        let scale = (f64::from(side) / f64::from(source.width())).min(f64::from(side) / f64::from(source.height()));
+        let size = |value: u32| ((f64::from(value) * scale).round() as u32).max(1);
+        let small = imageops::resize(&source.to_rgba8(), size(source.width()), size(source.height()), FilterType::CatmullRom);
+        let mut square = RgbaImage::new(side, side);
+        imageops::overlay(&mut square, &small, i64::from(side - small.width()) / 2, i64::from(side - small.height()) / 2);
+        let mut data = Vec::new();
+        square.write_to(&mut Cursor::new(&mut data), ImageFormat::Png).map_err(|_| "Não deu para usar essa imagem como emoji.")?;
+        if data.len() <= screenflow_room::governance::MAX_EMOJI_BYTES as usize {
+            return Ok(data);
+        }
+    }
+    Err("Não deu para deixar a imagem pequena o bastante para ser um emoji.".into())
+}
+
 /// Uma imagem pronta para mandar pela sala.
 #[derive(Clone)]
 pub struct Prepared {

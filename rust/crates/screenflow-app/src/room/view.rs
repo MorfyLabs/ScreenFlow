@@ -5,22 +5,28 @@
 use super::rows::{self, Clock, SelfState};
 use super::server::Server;
 use super::service::RoomService;
-use crate::model::{Card, ChatView, Me, MemberRow, Model, RailServer, ServerView, TextChannel, VoiceChannel, VoiceDock};
+use super::spaces::network_label;
+use crate::model::{Blocked, Card, ChatView, Me, MemberRow, Model, RailServer, ServerView, TextChannel, VoiceChannel, VoiceDock};
+use screenflow_room::net_time::NetTime;
 use screenflow_room::presence::ChannelNotifyMode;
+use screenflow_room::spaces::SpaceKeySource;
 use screenflow_room::status;
 use screenflow_protocol::control::StreamMode;
 use screenflow_settings::settings::AppSettings;
 
 /// O id da sala da rede na coluna dos servidores.
 pub const NETWORK_ROOM: &str = "rede";
-/// O nome da sala da rede.
-pub const NETWORK_ROOM_NAME: &str = "Sala da rede";
 
 /// Passa para a janela o que as salas sabem agora.
 pub fn fill(rooms: &RoomService, settings: &AppSettings, clock: &Clock, model: &mut Model) {
     let server = rooms.active();
     model.me = me(rooms, settings);
-    model.servers = vec![rail_server(server)];
+    // A sala da rede só aparece enquanto não há nenhum servidor.
+    model.servers = if rooms.spaces().is_empty() {
+        vec![rail_server(server, true)]
+    } else {
+        rooms.spaces().iter().map(|space| rail_server(space, space.id() == server.id())).collect()
+    };
     channels(server, &mut model.server);
     model.voice = voice_dock(rooms);
     conversation(rooms, settings, clock, &mut model.chat);
@@ -39,34 +45,47 @@ fn me(rooms: &RoomService, settings: &AppSettings) -> Me {
     }
 }
 
-fn rail_server(server: &Server) -> RailServer {
+/// O id de um servidor na coluna.
+pub fn rail_id(server: &Server) -> String {
+    server.id().map_or_else(|| NETWORK_ROOM.to_owned(), |id| id.to_string())
+}
+
+fn label_of(server: &Server) -> String {
+    server.space().map(|space| network_label(space.info.adapter.as_deref()).to_owned()).unwrap_or_default()
+}
+
+fn rail_server(server: &Server, selected: bool) -> RailServer {
     let (connection, unread, in_voice) = (server.connection(), server.unread(), server.in_voice());
-    let status = rows::connection_text(connection, server.online_count(), false);
+    let space = server.space();
+    let chosen = space.is_some_and(|space| space.info.adapter.as_deref().is_some_and(|name| name != "*"));
+    let status = rows::connection_text(connection, server.online_count(), chosen);
     RailServer {
-        id: NETWORK_ROOM.into(),
-        name: NETWORK_ROOM_NAME.into(),
-        network_room: true,
+        id: rail_id(server),
+        name: server.title().to_owned(),
+        color: space.map_or(0, |space| space.rules.profile.as_ref().map_or(space.info.color, |profile| profile.color)),
+        network_room: space.is_none(),
+        network_label: label_of(server),
         unread,
-        selected: true,
+        selected,
         in_voice,
         connection,
-        hint: rows::rail_hint(NETWORK_ROOM_NAME, &status, in_voice, unread),
-        ..Default::default()
+        hint: rows::rail_hint(server.title(), &status, in_voice, unread),
     }
 }
 
 fn channels(server: &Server, view: &mut ServerView) {
     let via_server = server.via_server();
-    view.name = NETWORK_ROOM_NAME.into();
+    view.name = server.title().to_owned();
+    view.network_label = label_of(server);
     view.text = server
         .text_channels()
         .map(|row| TextChannel {
             id: row.channel.key(),
-            name: row.channel.name.clone(),
+            name: server.display_name(&row.channel),
             topic: rows::topic(&row.channel, &row.source, via_server),
             unread: row.unread,
             selected: server.is_current(row),
-            announcements: rows::is_announcements(&row.channel.name),
+            announcements: rows::is_announcements(&server.display_name(&row.channel)),
             notify_badge: match row.notify {
                 ChannelNotifyMode::All => "",
                 ChannelNotifyMode::MentionsOnly => "@",
@@ -80,26 +99,26 @@ fn channels(server: &Server, view: &mut ServerView) {
         .iter()
         .map(|row| VoiceChannel {
             id: row.channel.key(),
-            name: row.channel.name.clone(),
+            name: server.display_name(&row.channel),
             members: row.members.iter().map(|member| member.row("")).collect(),
             current: row.current,
             time_text: String::new(),
-            hint: rows::voice_hint(&row.channel.name, row.current, row.members.len(), &row.source),
+            hint: rows::voice_hint(&server.display_name(&row.channel), row.current, row.members.len(), &row.source),
         })
         .collect();
 }
 
 fn voice_dock(rooms: &RoomService) -> Option<VoiceDock> {
-    let server = rooms.active();
+    let server = rooms.voice_server()?;
     if rooms.joining() {
-        let text = format!("{} · {NETWORK_ROOM_NAME}", server.suggested_voice_channel());
+        let text = format!("{} · {}", server.voice_name(server.suggested_voice_channel()), server.title());
         return Some(VoiceDock { connecting: true, text, ..Default::default() });
     }
-    let channel = server.voice_channel()?;
+    let channel = rooms.voice_name()?;
     let on_air = rooms.on_air();
     let live = |mode| on_air.live && on_air.mode == mode;
     Some(VoiceDock {
-        text: format!("{channel} · {NETWORK_ROOM_NAME}"),
+        text: format!("{channel} · {}", server.title()),
         ping: server.voice_ping(),
         screen_live: live(StreamMode::Screen),
         camera_live: live(StreamMode::Camera),
@@ -112,26 +131,36 @@ fn voice_dock(rooms: &RoomService) -> Option<VoiceDock> {
 fn conversation(rooms: &RoomService, settings: &AppSettings, clock: &Clock, chat: &mut ChatView) {
     let (server, me) = (rooms.active(), rooms.self_id());
     let row = server.current();
-    let name = &row.channel.name;
-    chat.title = name.clone();
-    chat.topic = rows::topic(&row.channel, &row.source, server.via_server());
+    let name = server.display_name(&row.channel);
+    let nowhere = server.has_no_text_channel();
+    chat.topic = if nowhere { String::new() } else { rows::topic(&row.channel, &row.source, server.via_server()) };
     chat.show_messages(
-        format!("{NETWORK_ROOM}/{}", row.channel.key()),
+        format!("{}/{}", rail_id(server), row.channel.key()),
         rows::message_rows(row.talk.messages(), me, &settings.device_name, clock),
     );
-    let (title, text) = rows::empty_channel(name, false);
-    chat.empty = Some(Card { title, text: text.into() });
-    chat.blocked = server.error().map(|error| Card {
-        title: "A sala da rede está desligada".into(),
-        text: format!(
-            "{error} Feche o programa que está usando a porta UDP {} (ou mude a porta de descoberta em Configurações) e abra o ScreenFlow de novo.",
-            settings.discovery_port
-        ),
+    if let Some(rules) = server.rules() {
+        for (row, message) in chat.messages.iter_mut().zip(row.talk.messages()) {
+            if let Some((color, tag)) = rows::role_of(rules, message.author_id) {
+                (row.name_color, row.role_tag) = (Some(color), tag);
+            }
+        }
+    }
+    chat.empty = Some(if nowhere {
+        Card {
+            title: "Este servidor ainda não tem canal de texto".into(),
+            text: "Crie um canal de texto no botão + ao lado de \"Canais de texto\" na lista da esquerda. As conversas do servidor acontecem nos canais que você criar.".into(),
+        }
+    } else {
+        let (title, text) = rows::empty_channel(&name, server.is_space());
+        Card { title, text: text.into() }
     });
+    chat.closed = nowhere.then(|| "Crie um canal de texto para conversar".into());
+    chat.title = if nowhere { "Sem canal de texto".into() } else { name };
+    chat.blocked = blocked(server, settings);
     // Num canal criado, quem está numa versão antiga não vê (eles só têm o #geral).
-    chat.hint = old_version_hint(if row.channel.is_default() { 0 } else { server.old_version_count() });
+    chat.hint = old_version_hint(if row.channel.is_default() || server.is_space() { 0 } else { server.old_version_count() });
     let on_air = rooms.on_air();
-    let state = SelfState { status: rooms.status(), voice: server.voice_channel(), muted: rooms.microphone_off(), deafened: rooms.deafened(), live_summary: on_air.live.then(|| on_air.summary.clone()), watching: on_air.watching };
+    let state = SelfState { status: rooms.status(), voice: server.voice_channel().map(|channel| server.voice_name(&channel)), muted: rooms.microphone_off(), deafened: rooms.deafened(), live_summary: on_air.live.then(|| on_air.summary.clone()), watching: on_air.watching };
     let mine = MemberRow {
         id: me.to_string(),
         name: settings.device_name.clone(),
@@ -141,7 +170,38 @@ fn conversation(rooms: &RoomService, settings: &AppSettings, clock: &Clock, chat
         ..Default::default()
     };
     chat.activity = rows::activity(server.people());
-    chat.groups = rows::network_members(mine, server.people());
+    chat.groups = match server.space() {
+        Some(space) => {
+            let known = super::space::lock(&space.members).all();
+            rows::space_members(mine, server.people(), &space.rules, &known, NetTime::now().to_unix_ms())
+        }
+        None => rows::network_members(mine, server.people()),
+    };
+}
+
+/// O cartão no lugar de um servidor que não está funcionando.
+fn blocked(server: &Server, settings: &AppSettings) -> Option<Blocked> {
+    let error = server.error()?;
+    let Some(space) = server.space() else {
+        let text = format!(
+            "{error} Feche o programa que está usando a porta UDP {} (ou mude a porta de descoberta em Configurações) e abra o ScreenFlow de novo.",
+            settings.discovery_port
+        );
+        return Some(Blocked { card: Card { title: "A sala da rede está desligada".into(), text }, ..Default::default() });
+    };
+    let name = server.title();
+    if !space.info.connected {
+        let text = "Desconectado, você não aparece para ninguém do servidor e não recebe nada dele. A conversa guardada neste PC continua aqui para quando conectar de novo.";
+        return Some(Blocked { card: Card { title: format!("{name} está desconectado"), text: text.into() }, connect: true, edit: Some("Editar o servidor"), remove: true });
+    }
+    if space.info.secret.is_none() {
+        let start = "A chave do servidor fica protegida pela sua conta do Windows e não abriu aqui (outra conta ou outro PC).";
+        let network = space.info.key_source == SpaceKeySource::Network;
+        let text = if network { format!("{start} Digite a senha da rede de novo para abrir.") } else { format!("{start} Cole o convite do servidor de novo para abrir.") };
+        let edit = if network { "Digitar a senha de novo" } else { "Colar o convite de novo" };
+        return Some(Blocked { card: Card { title: format!("A chave de {name} não abriu neste PC"), text }, connect: false, edit: Some(edit), remove: true });
+    }
+    Some(Blocked { card: Card { title: format!("{name} não abriu"), text: error }, connect: false, edit: Some("Editar o servidor"), remove: true })
 }
 
 fn old_version_hint(people: usize) -> String {
@@ -235,8 +295,8 @@ mod tests {
         let mut model = Model::default();
         fill(&rooms, &store.current, &Clock::local(), &mut model);
         let blocked = model.chat.blocked.as_ref().unwrap();
-        assert_eq!(blocked.title, "A sala da rede está desligada");
-        assert!(blocked.text.starts_with("A sala da rede ainda não abriu. Feche o programa que está usando a porta UDP 47802"), "{}", blocked.text);
+        assert_eq!(blocked.card.title, "A sala da rede está desligada");
+        assert!(blocked.card.text.starts_with("A sala da rede ainda não abriu. Feche o programa que está usando a porta UDP 47802"), "{}", blocked.card.text);
         assert_eq!(model.servers[0].connection, Connection::Failed);
         assert!(model.is_blocked());
         model.showing_direct = true;

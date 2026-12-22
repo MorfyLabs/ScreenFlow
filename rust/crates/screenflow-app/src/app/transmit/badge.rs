@@ -63,7 +63,7 @@ impl App {
             1 => "1 pessoa".into(),
             n => format!("{n} pessoas"),
         };
-        let room = self.rooms.active().people();
+        let room: Vec<_> = self.rooms.servers().flat_map(|server| server.people()).collect();
         let mut faces = Vec::new();
         for (name, link) in people.iter().take(FACES) {
             let person = room.iter().find(|p| p.name.trim().to_lowercase() == name.to_lowercase());

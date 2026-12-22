@@ -168,7 +168,7 @@ impl App {
         };
         let author = &message.author_name;
         let (server_id, server_name) = server.unzip();
-        let channel = (!channels::is_default_text(Some(&arrived.channel))).then(|| format!("#{}", arrived.channel));
+        let channel = (!channels::is_default_text(Some(&arrived.channel))).then(|| format!("#{}", arrived.channel_name));
         let place = match (channel, server_name) {
             (None, None) => None,
             (Some(channel), None) => Some(channel),

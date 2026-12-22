@@ -5,6 +5,9 @@ pub mod direct;
 pub mod rows;
 pub mod server;
 pub mod service;
+pub mod public;
+pub mod space;
+pub mod spaces;
 #[cfg(test)]
 pub mod testing;
 pub mod view;

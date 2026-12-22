@@ -1,7 +1,7 @@
 //! O modo `--capturas pasta` (como o da 1.8.5): fotografa as telas com os dados de demonstração, sem janela e sem placa de
 //! vídeo, para comparar com as fotos da versão em C# no CI.
 
-use crate::model::{Card, Follow};
+use crate::model::{Blocked, Card, Follow};
 use crate::shell::Shell;
 use crate::theme::{Mode, Theme, tokens};
 use crate::pages::settings::Nav;
@@ -166,9 +166,14 @@ fn photograph(scene: &Scene, props: &Props) -> egui::ColorImage {
             model.chat.empty = Some(Card { title, text: text.into() });
         }
         Center::Blocked => {
-            model.chat.blocked = Some(Card {
+            model.chat.blocked = Some(Blocked {
+                connect: false,
+                edit: None,
+                remove: false,
+                card: Card {
                 title: "A sala da rede está desligada".into(),
                 text: "A porta UDP 47802 já está em uso por outro programa. Feche o programa que está usando a porta UDP 47802 (ou mude a porta de descoberta em Configurações) e abra o ScreenFlow de novo.".into(),
+                },
             });
         }
         Center::Writing => {
