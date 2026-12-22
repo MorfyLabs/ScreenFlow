@@ -14,4 +14,5 @@ pub mod preference;
 pub mod radmin;
 pub mod sender;
 pub mod tailscale;
+pub mod tailscale_cli;
 pub mod weblink;

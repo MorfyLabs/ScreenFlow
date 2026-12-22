@@ -24,6 +24,7 @@ pub mod file_transfer;
 pub mod files;
 pub mod friends;
 pub mod governance;
+pub mod history;
 pub mod json;
 pub mod json_doc;
 pub mod klipy;

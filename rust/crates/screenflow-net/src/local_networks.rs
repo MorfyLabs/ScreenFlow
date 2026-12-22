@@ -118,16 +118,54 @@ pub fn radmin_broadcasts_from(adapters: &[AdapterAddress], include_lan: bool) ->
 
 /// [`radmin_broadcasts_from`] com as placas deste PC.
 pub fn radmin_broadcasts(include_lan: bool) -> Vec<IpAddr> {
+    radmin_broadcasts_from(&adapters(), include_lan)
+}
+
+/// As placas ligadas deste PC, com a máscara (sem loopback nem 169.254.x).
+pub fn adapters() -> Vec<AdapterAddress> {
     let Ok(interfaces) = if_addrs::get_if_addrs() else { return Vec::new() };
-    let adapters: Vec<AdapterAddress> = interfaces
+    interfaces
         .into_iter()
         .filter(|nic| !nic.is_loopback())
         .filter_map(|nic| match nic.addr {
-            if_addrs::IfAddr::V4(v4) => Some(AdapterAddress { mask: Some(v4.netmask), address: v4.ip, adapter: nic.name, is_up: true }),
+            if_addrs::IfAddr::V4(v4) if !v4.ip.is_link_local() => {
+                Some(AdapterAddress { mask: Some(v4.netmask), address: v4.ip, adapter: nic.name, is_up: true })
+            }
             _ => None,
         })
-        .collect();
-    radmin_broadcasts_from(&adapters, include_lan)
+        .collect()
+}
+
+/// De que rede é uma placa.
+pub fn kind_of(adapter: &AdapterAddress) -> NetworkKind {
+    classify(Some(&adapter.adapter), None, IpAddr::V4(adapter.address))
+}
+
+/// As placas por onde um servidor por rede fala: nada = o Tailscale e o Radmin VPN (o Tailscale primeiro), "*" = todas,
+/// senão a placa com esse nome.
+pub fn space_adapters(adapter: Option<&str>) -> Vec<AdapterAddress> {
+    let mut up = adapters();
+    match adapter {
+        None => {
+            up.retain(|a| matches!(kind_of(a), NetworkKind::Tailscale | NetworkKind::Radmin));
+            up.sort_by_key(kind_of);
+        }
+        Some("*") => {}
+        Some(name) => up.retain(|a| a.adapter.to_lowercase() == name.to_lowercase()),
+    }
+    up
+}
+
+/// Os broadcasts de [`space_adapters`], sem repetidos.
+pub fn space_broadcasts(adapter: Option<&str>) -> Vec<IpAddr> {
+    let mut result: Vec<IpAddr> = Vec::new();
+    for a in space_adapters(adapter) {
+        let broadcast = IpAddr::V4(crate::radmin::broadcast_for(a.address, a.mask));
+        if !result.contains(&broadcast) {
+            result.push(broadcast);
+        }
+    }
+    result
 }
 
 /// Os IPv4 das placas deste PC, com a máscara (sem loopback).

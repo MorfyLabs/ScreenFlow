@@ -268,7 +268,7 @@ pub enum ArchiveEntry {
     Deleted(Uuid, u64),
 }
 
-fn read_reply(object: &Map<String, Value>) -> Read<Option<ChatReply>> {
+pub(crate) fn read_reply(object: &Map<String, Value>) -> Read<Option<ChatReply>> {
     let author_id = guid_field(object, "AuthorId")?;
     let message_id = u64_field(object, "MessageId")?;
     let author_name = string_field(object, "AuthorName")?;

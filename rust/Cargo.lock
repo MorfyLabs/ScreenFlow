@@ -2896,6 +2896,7 @@ dependencies = [
  "windows",
  "windows-sys 0.59.0",
  "winresource",
+ "zeroize",
 ]
 
 [[package]]
@@ -2986,6 +2987,7 @@ dependencies = [
  "rand_core",
  "screenflow-protocol",
  "screenflow-security",
+ "serde",
  "serde_json",
  "sha2",
  "socket2",

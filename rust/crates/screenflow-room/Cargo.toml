@@ -17,6 +17,7 @@ zeroize = "1"
 icu_collator = "2"
 icu_locale_core = "2"
 url = "2"
+serde = "1"
 serde_json = { version = "1", features = ["raw_value"] }
 screenflow-protocol = { path = "../screenflow-protocol" }
 screenflow-security = { path = "../screenflow-security" }
