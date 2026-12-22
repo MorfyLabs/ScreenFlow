@@ -190,6 +190,11 @@ impl Platform for Windows {
         Some(crate::win::media_info::video_preview)
     }
 
+    fn system_media(&self) -> Option<Box<dyn crate::desk::SystemMedia>> {
+        let session = crate::win::system_media::Session::new(self.window?, self.events.waker())?;
+        Some(Box::new(session))
+    }
+
     fn web_view(&self, parent: &crate::web_player::WebParent, content: &crate::web_player::WebContent, wake: Box<dyn Fn()>) -> Option<Box<dyn crate::web_player::WebView>> {
         crate::win::web_view::open(self.window, parent, content, wake)
     }

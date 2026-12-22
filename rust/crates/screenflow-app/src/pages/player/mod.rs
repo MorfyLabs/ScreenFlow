@@ -21,6 +21,7 @@ use egui::{Align2, Color32, Context, CursorIcon, Key, Pos2, Rect, Sense, Stroke,
 use screenflow_control::area::ScreenRect;
 use screenflow_control::gate::RemoteControlScope;
 use screenflow_media::layout;
+use crate::desk::{MediaButton, NowPlaying};
 use screenflow_protocol::control::{AudioApps, ControlGrant, MediaCommand, MediaState, RemoteState, StreamConfig, StreamMode};
 use screenflow_protocol::seek::{self, SeekPhase, SeekRange, SeekTracker};
 use screenflow_session::viewer::{ConnectionState, ViewerEvent, ViewerSession, ViewerStatistics};
@@ -480,6 +481,62 @@ impl Player {
         } else {
             self.change_volume(self.before_mute, actions);
         }
+    }
+
+    // ───────────────────────── Controles de mídia do sistema ─────────────────────────
+
+    fn controls_host_media(&self) -> bool {
+        self.remote_on && self.remote.can_control_media && self.media.available()
+    }
+
+    /// O que o Windows mostra: a música de quem transmite (com a capa) ou a própria transmissão.
+    pub fn now_playing(&self, label: &str) -> NowPlaying {
+        let name = self.session.host_name();
+        let host = if name.is_empty() { label.to_owned() } else { name };
+        let connecting = !self.connected();
+        let here = !self.silent && self.volume > 0.001;
+        if !(self.remote_on && self.media.available()) {
+            let title = if self.is_party() { format!("Festa de música de {host}") } else { format!("Transmissão de {host}") };
+            let artist = "ScreenFlow · ao vivo".into();
+            return NowPlaying { title, artist, album: host, connecting, playing: here, can_play_pause: true, ..Default::default() };
+        }
+        let (media, remote) = (&self.media, self.controls_host_media());
+        let or_app = |text: &String| if text.is_empty() { media.app_name.clone() } else { text.clone() };
+        NowPlaying {
+            title: or_app(&media.title),
+            artist: or_app(&media.artist),
+            album: format!("{host} · ScreenFlow"),
+            cover: media.cover.clone(),
+            connecting,
+            playing: if remote { media.playing } else { here },
+            can_play_pause: !remote || media.can_play_pause,
+            can_previous: remote && media.can_previous,
+            can_next: remote && media.can_next,
+            can_seek: remote && !self.seek_range().is_empty(),
+            position: self.session.media_position().round(),
+            duration: media.duration_seconds.round(),
+        }
+    }
+
+    /// Os botões mexem na música de quem transmite quando a pessoa deixa; senão, tocar e pausar ligam e desligam o som aqui.
+    pub fn media_button(&mut self, button: MediaButton) -> Vec<PlayerAction> {
+        let mut actions = Vec::new();
+        if self.controls_host_media() {
+            match button {
+                MediaButton::Play if !self.media.playing => self.media_command(MediaCommand::PLAY_PAUSE),
+                MediaButton::Pause if self.media.playing => self.media_command(MediaCommand::PLAY_PAUSE),
+                MediaButton::Next if self.media.can_next => self.media_command(MediaCommand::NEXT),
+                MediaButton::Previous if self.media.can_previous => self.media_command(MediaCommand::PREVIOUS),
+                MediaButton::Seek(seconds) => self.seek_to(seconds),
+                _ => {}
+            }
+            return actions;
+        }
+        let muted = self.silent || self.volume <= 0.001;
+        if (button == MediaButton::Play && muted) || (button == MediaButton::Pause && !muted) {
+            self.toggle_mute(&mut actions);
+        }
+        actions
     }
 
     // ───────────────────────── Desenho ─────────────────────────

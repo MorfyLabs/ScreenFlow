@@ -11,6 +11,7 @@ pub mod overlays;
 pub mod presence;
 pub mod remote;
 pub mod shell;
+pub mod system_media;
 pub mod taskbar;
 pub mod toast;
 pub mod window;

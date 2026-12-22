@@ -1099,6 +1099,17 @@ impl RoomService {
     }
 
     /// A entrada na voz acabou (bem ou mal).
+    /// Sai e volta para o mesmo canal: é assim que o microfone escolhido agora entra no lugar do outro.
+    pub fn rejoin(&mut self) -> Option<Join> {
+        if self.joining.is_some() {
+            return None;
+        }
+        let server = self.servers().find(|server| server.in_voice())?;
+        let (serial, room, channel) = (server.serial, server.room()?.clone(), server.voice_channel()?);
+        self.joining = Some(serial);
+        Some(Join { leave: vec![room.clone()], room, channel })
+    }
+
     pub fn joined(&mut self) {
         self.joining = None;
         self.changed = true;

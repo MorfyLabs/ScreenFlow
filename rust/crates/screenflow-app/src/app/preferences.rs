@@ -2,6 +2,7 @@
 
 use super::App;
 use crate::desk::FileDialog;
+use crate::model::ArchivePill;
 use crate::pages::settings::{Nav, PrivateAction, Tab};
 use crate::ui::toast::ToastKind;
 use egui::Context;
@@ -91,6 +92,19 @@ impl App {
         ((status.0.to_owned(), status.1), folder)
     }
 
+    /// O aviso no topo da conversa. Os servidores guardam o histórico neles, e não na pasta.
+    pub(super) fn archive_pill(&self) -> Option<ArchivePill> {
+        if self.rooms.active().is_space() {
+            return None;
+        }
+        if let Some(problem) = self.rooms.archive_problem() {
+            return Some(ArchivePill { text: "Chat não guardado", tip: problem.to_owned(), problem: true });
+        }
+        let folder = self.rooms.archive_folder()?;
+        let text = if self.store.current.chat_archive_folder.is_some() { "Guardado na pasta" } else { "Guardado no Google Drive" };
+        Some(ArchivePill { text, tip: format!("As conversas ficam guardadas em {}. Clique para abrir a pasta.", folder.display()), problem: false })
+    }
+
     /// Liga, desliga ou muda a pasta: vale na hora.
     pub(super) fn set_archive(&mut self, on: bool, folder: Option<String>) {
         self.store.current.chat_archive_enabled = on;
@@ -118,9 +132,12 @@ impl App {
     }
 
     pub(super) fn open_archive(&mut self) {
+        if self.rooms.archive_folder().is_none() {
+            return self.open_settings(Nav::Voice);
+        }
         let opened = self.rooms.archive_folder().is_some_and(|folder| self.platform.open(&folder.to_string_lossy()).is_ok());
         if !opened {
-            self.toasts.push(ToastKind::Warning, "Não deu para abrir a pasta do chat.");
+            self.toasts.push(ToastKind::Warning, "O Windows não abriu a pasta do chat guardado.");
         }
     }
 

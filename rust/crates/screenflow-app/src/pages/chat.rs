@@ -78,6 +78,8 @@ pub enum ChatAction {
     /// Mandar este texto. Ele só sai da caixa de escrever depois que a mensagem foi aceita.
     Send(String),
     Attach,
+    /// Abrir a pasta do chat guardado.
+    Archive,
     Stickers,
     Gifs,
     RecordVoice,
@@ -335,7 +337,8 @@ fn header(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect, cha
     let notify = button(32.0);
     let threads = button(32.0);
     let pins = button(32.0);
-    people_toggle(ui, theme, toggle, chat, "Mostrar ou esconder quem está na rede", actions);
+    let tip = if chat.space { "Mostrar ou esconder quem está no servidor" } else { "Mostrar ou esconder quem está na rede" };
+    people_toggle(ui, theme, toggle, chat, tip, actions);
     if widgets::icon_button(ui, theme, notify, if chat.silent { "\u{E7ED}" } else { glyph::BELL }, 14.0, &chat.notify_tip).clicked() {
         actions.push(ChatAction::Notifications);
     }
@@ -345,7 +348,23 @@ fn header(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect, cha
     if widgets::icon_button(ui, theme, pins, g::PIN, 14.0, "Mensagens fixadas").clicked() {
         actions.push(ChatAction::Pins);
     }
-    let limit = pins.min.x - 8.0;
+    let mut limit = pins.min.x - 8.0;
+    if let Some(archive) = &chat.archive {
+        let f = font(12.0, Weight::SemiBold);
+        let width = widgets::text_width(ui, archive.text, f.clone()) + 24.0 + 19.0 + 2.0;
+        let pill = Rect::from_min_size(pos2(limit - width, cy - 13.0), vec2(width, 26.0));
+        // Numa janela estreita o nome do canal vale mais.
+        if pill.min.x > inner.min.x + 200.0 {
+            let (ink, fill, border) = if archive.problem { ("Amber", "AmberSoft", "AmberSoft") } else { ("AccentText", "AccentSoft", "AccentBorder") };
+            widgets::pill(ui, pill, solid(theme, fill), solid(theme, border));
+            ui.painter().text(pos2(pill.min.x + 19.0, cy), Align2::CENTER_CENTER, "\u{E753}", icon(12.0), solid(theme, ink));
+            widgets::text(ui, pos2(pill.min.x + 32.0, cy), Align2::LEFT_CENTER, archive.text, f, solid(theme, ink));
+            if widgets::hit(ui, pill).on_hover_text(&archive.tip).clicked() {
+                actions.push(ChatAction::Archive);
+            }
+            limit = pill.min.x - 8.0;
+        }
+    }
     // A esquerda: # nome | assunto.
     let hash = widgets::text(ui, pos2(inner.min.x, cy - 1.0), Align2::LEFT_CENTER, "#", font(20.0, Weight::Regular), solid(theme, "TextSubtle"));
     let title_x = hash.max.x + 7.0;

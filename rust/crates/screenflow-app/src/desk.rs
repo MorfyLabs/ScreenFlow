@@ -152,3 +152,39 @@ pub enum Pasted {
 
 /// O que a pessoa escolheu no seletor (nada: cancelou).
 pub type Picked = Box<dyn FnOnce(Vec<PathBuf>) + Send>;
+
+/// O que o Windows mostra do player no painel do volume e na tela de bloqueio.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct NowPlaying {
+    pub title: String,
+    pub artist: String,
+    pub album: String,
+    /// A capa em base64, como veio do host.
+    pub cover: Option<String>,
+    /// Ainda conectando: o Windows mostra o player parado.
+    pub connecting: bool,
+    pub playing: bool,
+    pub can_play_pause: bool,
+    pub can_previous: bool,
+    pub can_next: bool,
+    pub can_seek: bool,
+    /// Em segundos.
+    pub position: f64,
+    pub duration: f64,
+}
+
+/// Um botão apertado no painel do Windows ou numa tecla de mídia.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum MediaButton {
+    Play,
+    Pause,
+    Next,
+    Previous,
+    Seek(f64),
+}
+
+/// O player nos controles de mídia do Windows. Sai deles quando é solto.
+pub trait SystemMedia {
+    fn update(&mut self, state: NowPlaying);
+    fn take(&mut self) -> Vec<MediaButton>;
+}

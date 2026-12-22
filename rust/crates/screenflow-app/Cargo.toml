@@ -48,6 +48,8 @@ webview2-com = "0.39"
 windows = { version = "0.62", features = [
     "Data_Xml_Dom",
     "Foundation",
+    "Media",
+    "Storage_Streams",
     "UI_Notifications",
     "Win32_Foundation",
     "Win32_Globalization",
@@ -68,6 +70,7 @@ windows = { version = "0.62", features = [
     "Win32_System_SystemInformation",
     "Win32_System_Threading",
     "Win32_System_Variant",
+    "Win32_System_WinRT",
     "Win32_UI_HiDpi",
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_Input_XboxController",

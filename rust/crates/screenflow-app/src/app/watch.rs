@@ -26,6 +26,7 @@ use screenflow_room::net_time::NetTime;
 use screenflow_security::host_auth::{HostIdentityCheck, HostKeyStore, HostTrustDecision, pins};
 use screenflow_security::signer;
 use screenflow_security::stream_access::create_member_proof;
+use crate::desk::SystemMedia;
 use screenflow_session::viewer::{ConnectionState, ViewerHooks, ViewerOptions, ViewerSession, ViewerStatistics};
 use screenflow_settings::settings::{ServerRole, StoredHostKey};
 use std::collections::HashMap;
@@ -116,6 +117,9 @@ pub(super) struct Watching {
     found: Vec<DiscoveryAnnouncement>,
     /// O ícone das janelas separadas, na cor do tema.
     icon: Option<Arc<egui::IconData>>,
+    /// O player com som nos controles de mídia do Windows, e quando eles foram atualizados.
+    system: Option<Box<dyn SystemMedia>>,
+    system_at: Option<Instant>,
 }
 
 impl Watching {
@@ -133,6 +137,8 @@ impl Watching {
             next_sessions: None,
             found: Vec::new(),
             icon: None,
+            system: None,
+            system_at: None,
         }
     }
 
@@ -430,7 +436,36 @@ impl App {
     // ───────────────────────── A cada volta ─────────────────────────
 
     /// Trata o que as transmissões avisaram.
+    /// Conta para o Windows o que está tocando e faz o que foi pedido nas teclas de mídia.
+    fn sync_system_media(&mut self, ctx: &Context) {
+        let wanted = self.store.current.system_media_controls;
+        let Some((id, state)) = self.active_player().filter(|_| wanted).map(|w| (w.id, w.player.now_playing(w.request.label()))) else {
+            (self.watching.system, self.watching.system_at) = (None, None);
+            return;
+        };
+        if self.watching.system.is_none() {
+            if self.watching.system_at.is_some() {
+                // O Windows não deixou: não insiste a cada quadro.
+                return;
+            }
+            self.watching.system_at = Some(Instant::now());
+            self.watching.system = self.platform.system_media();
+        }
+        let Some(system) = &mut self.watching.system else { return };
+        let buttons = system.take();
+        if buttons.is_empty() {
+            return system.update(state);
+        }
+        for button in buttons {
+            let Some(watched) = self.watching.players.iter_mut().find(|w| w.id == id) else { return };
+            for action in watched.player.media_button(button) {
+                self.player_action(ctx, id, action);
+            }
+        }
+    }
+
     pub(super) fn sync_watch(&mut self, ctx: &Context) {
+        self.sync_system_media(ctx);
         if self.watching.players.is_empty() {
             return;
         }

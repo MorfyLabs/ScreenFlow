@@ -191,6 +191,11 @@ pub trait Platform {
         None
     }
 
+    /// O player nos controles de mídia do sistema (nada: não existem aqui).
+    fn system_media(&self) -> Option<Box<dyn crate::desk::SystemMedia>> {
+        None
+    }
+
     /// Abre uma página num pedaço de uma janela. Nada: a janela ainda não existe (ou este sistema não sabe).
     fn web_view(&self, _parent: &WebParent, _content: &WebContent, _wake: Box<dyn Fn()>) -> Option<Box<dyn WebView>> {
         None

@@ -195,6 +195,7 @@ fn conversation(rooms: &RoomService, settings: &AppSettings, clock: &Clock, chat
     chat.polls = super::polls::cards(server, me, clock.now_ms);
     chat.emojis = social::emojis(server);
     chat.names = server.people().iter().map(|person| person.name.clone()).chain([mentions::EVERYONE.to_owned()]).filter(|name| !name.is_empty()).collect();
+    chat.space = server.is_space();
     chat.silent = row.notify == ChannelNotifyMode::Muted;
     chat.notify_tip = format!("Avisos deste canal: {}", channel_notifications::label(row.notify));
     chat.empty = Some(if nowhere {

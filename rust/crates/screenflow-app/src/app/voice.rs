@@ -25,6 +25,8 @@ pub(super) struct VoiceKeys {
     since: Option<Instant>,
     /// O canal da última volta: quem entra no Palco entra ouvindo.
     channel: Option<String>,
+    /// O microfone escolhido quando a voz abriu.
+    microphone: Option<Option<String>>,
 }
 
 impl App {
@@ -56,6 +58,22 @@ impl App {
                 }
             },
         );
+    }
+
+    /// O microfone mudou nas configurações: troca na hora, sem sair do canal.
+    fn sync_microphone(&mut self) {
+        let wanted = &self.store.current.microphone_id;
+        if self.voice_keys.microphone.get_or_insert_with(|| wanted.clone()) == wanted {
+            return;
+        }
+        let Some(join) = self.rooms.rejoin() else { return };
+        self.voice_keys.microphone = Some(wanted.clone());
+        self.jobs.run("trocar o microfone", move || join.run(), |app, ctx, result| {
+            app.rooms.joined();
+            if let Err(problem) = result {
+                app.voice_problem(ctx, problem);
+            }
+        });
     }
 
     fn voice_problem(&mut self, ctx: &Context, problem: String) {
@@ -140,8 +158,10 @@ impl App {
             self.voice_keys.since = None;
             self.voice_keys.next_speaking = None;
             self.voice_keys.channel = None;
+            self.voice_keys.microphone = None;
             return;
         }
+        self.sync_microphone();
         self.sync_stage();
         let now = Instant::now();
         let seconds = (now - *self.voice_keys.since.get_or_insert(now)).as_secs();

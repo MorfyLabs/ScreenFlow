@@ -289,6 +289,18 @@ pub struct ChatView {
     /// Este canal não avisa, e a dica do botão dos avisos.
     pub silent: bool,
     pub notify_tip: String,
+    /// O aviso de que as conversas ficam guardadas (nada: não ficam).
+    pub archive: Option<ArchivePill>,
+    /// A conversa é de um servidor (e não da rede).
+    pub space: bool,
+}
+
+/// "Guardado no Google Drive", no topo da conversa.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ArchivePill {
+    pub text: &'static str,
+    pub tip: String,
+    pub problem: bool,
 }
 
 /// Uma enquete do servidor, em cima da caixa de escrever.

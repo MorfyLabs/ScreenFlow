@@ -64,6 +64,11 @@ impl Events {
         (self.wake)();
     }
 
+    /// O toque que acorda a tela.
+    pub fn waker(&self) -> Arc<dyn Fn() + Send + Sync> {
+        self.wake.clone()
+    }
+
     pub fn take(&self) -> Vec<DeskEvent> {
         std::mem::take(&mut self.queue.lock().unwrap())
     }

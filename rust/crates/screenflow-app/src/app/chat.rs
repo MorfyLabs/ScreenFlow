@@ -604,6 +604,7 @@ impl App {
                 }
             }
             ChatAction::Attach => self.attach_menu(ctx),
+            ChatAction::Archive => self.open_archive(),
             ChatAction::Drop(paths) => self.attach_files(direct, paths),
             ChatAction::RemoveFile(id) => self.remove_file(direct, id),
             ChatAction::File(share, act) => self.file_action(ctx, &share, act),

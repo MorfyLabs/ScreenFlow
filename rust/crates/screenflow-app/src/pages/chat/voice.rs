@@ -6,7 +6,7 @@ use crate::theme::Theme;
 use crate::ui::fonts::{Weight, font, icon};
 use crate::ui::paint::Gradients;
 use crate::ui::widgets::{self, solid};
-use egui::{Align2, Color32, CursorIcon, Key, Modifiers, Pos2, Rect, Sense, Stroke, Ui, pos2, vec2};
+use egui::{Align2, Color32, CursorIcon, EventFilter, Key, Modifiers, Pos2, Rect, Sense, Stroke, Ui, pos2, vec2};
 
 /// O player: a onda (26), o tempo e as margens.
 pub(super) const HEIGHT: f32 = 62.0;
@@ -58,7 +58,19 @@ pub(super) fn show(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, at: Po
         ui.painter().text(button.center(), Align2::CENTER_CENTER, glyph, icon(14.0), ink.gamma_multiply(fade));
     }
     if press.clicked() && card.state != VoiceState::Broken {
+        press.request_focus();
         act(VoiceAct::Toggle);
+    }
+    // As setas no botão do player andam 5 segundos para trás ou para frente.
+    if ready && press.has_focus() {
+        let filter = EventFilter { horizontal_arrows: true, ..Default::default() };
+        ui.memory_mut(|m| m.set_focus_lock_filter(press.id, filter));
+        if ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::ArrowLeft)) {
+            act(VoiceAct::Back);
+        }
+        if ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::ArrowRight)) {
+            act(VoiceAct::Forward);
+        }
     }
     let speed = Rect::from_min_size(pos2(rect.max.x - 11.0 - 42.0, rect.min.y + 10.0), vec2(42.0, 24.0));
     let chip = widgets::hit(ui, speed).on_hover_text("Velocidade (sem mudar o tom da voz)");

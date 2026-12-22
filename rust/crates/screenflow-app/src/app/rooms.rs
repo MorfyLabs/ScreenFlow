@@ -49,6 +49,10 @@ impl App {
                 self.model.chat.polls = crate::room::polls::cards(self.rooms.active(), self.rooms.self_id(), Clock::local().now_ms);
             }
         }
+        let archive = self.archive_pill();
+        if self.model.chat.archive != archive {
+            self.model.chat.archive = archive;
+        }
         let changed = self.rooms.take_changed() || punished;
         if punished {
             self.restriction_at = Some(Instant::now());
