@@ -89,7 +89,6 @@ pub fn peer_volume(settings: &AppSettings, id: Uuid) -> f64 {
     settings.peer_volumes.iter().find(|(peer, _)| *peer == key).map_or(1.0, |(_, volume)| *volume)
 }
 
-/// Grava as configurações; o que não deu vai para o registro.
 /// O que vai numa mensagem além do texto.
 #[derive(Default)]
 pub struct Extras {
@@ -99,6 +98,7 @@ pub struct Extras {
     pub sticker: Option<ChatSticker>,
 }
 
+/// Grava as configurações; o que não deu vai para o registro.
 pub(super) fn save(store: &mut SettingsStore, what: &str) {
     if let Err(error) = store.save() {
         log::warn(&format!("Não deu para guardar {what}: {error}"));

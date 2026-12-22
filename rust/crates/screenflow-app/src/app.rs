@@ -18,6 +18,7 @@ mod rooms;
 mod servers;
 mod transmit;
 mod voice;
+mod voice_notes;
 mod watch;
 mod channel_menus;
 mod people;
@@ -127,6 +128,7 @@ pub struct App {
     compose: [chat::Compose; 2],
     pictures: chat::ChatPictures,
     files: files::Files,
+    voices: voice_notes::VoiceNotes,
     /// Quando o aviso de um castigo foi refeito pela última vez.
     restriction_at: Option<Instant>,
     menu: Option<menus::OpenMenu>,
@@ -228,7 +230,13 @@ impl App {
         };
         let rooms = RoomService::new(room, &mut store);
         let jobs = jobs::Jobs::new(wake.clone());
-        let files = if setup.network == Network::Off { files::Files::default() } else { files::Files::open(&setup.data, files_key(&mut store), store.current.file_port, direct.routes().clone(), &jobs.post()) };
+        let (files, voices) = if setup.network == Network::Off {
+            Default::default()
+        } else {
+            let key = files_key(&mut store);
+            let voices = voice_notes::VoiceNotes::open(&setup.data, &key);
+            (files::Files::open(&setup.data, key, store.current.file_port, direct.routes().clone(), &jobs.post()), voices)
+        };
         let store_color = store.current.color_theme.clone();
         let mut app = App {
             shell,
@@ -255,6 +263,7 @@ impl App {
             compose: Default::default(),
             pictures: Default::default(),
             files,
+            voices,
             restriction_at: None,
             menu: None,
             windows: Vec::new(),
@@ -403,6 +412,7 @@ impl App {
         }
         self.end_calls();
         self.files.stop();
+        self.close_voices();
         self.rooms.stop(&self.store.current);
         if let Some(persistence) = &mut self.persistence {
             persistence.close();

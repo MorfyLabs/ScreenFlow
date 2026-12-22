@@ -1,7 +1,7 @@
 //! O que cada linha da sala mostra (`RoomRows.cs`): textos, ordem e agrupamento. São funções puras: a hora e o fuso
 //! entram de fora ([`Clock`]) e nada aqui sabe da rede nem da tela.
 
-use crate::model::{Activity, Connection, MemberGroup, MemberRow, Message, NameColor, TextPart, VoiceMember};
+use crate::model::{Activity, Connection, MemberGroup, MemberRow, Message, NameColor, TextPart, VoiceCard, VoiceMember};
 use crate::ui::avatar::{Status, palette_index};
 use screenflow_protocol::control::StreamMode;
 use screenflow_room::archive::LocalTime;
@@ -621,6 +621,7 @@ pub fn message_rows(messages: &[RoomChatMessage], me: Uuid, name: &str, clock: &
                 body,
                 full_time: full_time(clock, message.time_ms),
                 file: message.file.as_ref().filter(|file| file.is_valid()).map(|file| Box::new(crate::app::file_card(file, message.author_id, &message.author_name, mine))),
+                voice: message.voice.as_ref().filter(|voice| voice.is_valid()).map(|voice| Box::new(VoiceCard { voice: voice.clone(), author: message.author_id, mine, ..Default::default() })),
                 invite: invite.map(|(_, invite)| {
                     let name = if invite.name.is_empty() { "um servidor" } else { &invite.name };
                     format!("Convite para entrar em {name}")

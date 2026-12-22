@@ -49,6 +49,17 @@ fn text(error: windows::core::Error) -> String {
     if message.trim().is_empty() { format!("{:?}", error.code()) } else { message.trim().to_string() }
 }
 
+/// Por que o microfone não abriu, para mostrar a quem usa.
+fn microphone_problem(error: windows::core::Error) -> String {
+    match error.code().0 as u32 {
+        0x8007_0490 => "Nenhum microfone foi encontrado. Conecte um microfone (ou fone com microfone) e tente de novo.".into(),
+        0x8007_0005 => "O Windows bloqueou o microfone. Abra Configurações › Privacidade e segurança › Microfone e permita o acesso dos aplicativos da área de trabalho.".into(),
+        0x8889_0004 => "O microfone foi desconectado. Conecte de novo e tente outra vez.".into(),
+        0x8889_000A => "Outro programa está usando o microfone sozinho. Feche-o e tente de novo.".into(),
+        _ => format!("O microfone não abriu: {}", text(error)),
+    }
+}
+
 /// Um evento do Windows (auto-reset) que fecha ao sair.
 struct Event(HANDLE);
 
@@ -130,7 +141,7 @@ impl WasapiCapture {
         // SAFETY: chamadas COM com objetos válidos; o formato devolvido pelo GetMixFormat é liberado com CoTaskMemFree
         // depois do Initialize, que o copia.
         unsafe {
-            let enumerator: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).map_err(text)?;
+            let enumerator: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).map_err(microphone_problem)?;
             let chosen = device_id.and_then(|id| match enumerator.GetDevice(&HSTRING::from(id)) {
                 Ok(device) => Some(device),
                 Err(error) => {
@@ -140,23 +151,23 @@ impl WasapiCapture {
             });
             let device = match chosen {
                 Some(device) => device,
-                None => enumerator.GetDefaultAudioEndpoint(eCapture, eConsole).map_err(text)?,
+                None => enumerator.GetDefaultAudioEndpoint(eCapture, eConsole).map_err(microphone_problem)?,
             };
             let name = crate::devices::friendly_name(&device).unwrap_or_else(|_| "Microfone".into());
-            let client: IAudioClient = device.Activate(CLSCTX_ALL, None).map_err(text)?;
-            let mix = client.GetMixFormat().map_err(text)?;
+            let client: IAudioClient = device.Activate(CLSCTX_ALL, None).map_err(microphone_problem)?;
+            let mix = client.GetMixFormat().map_err(microphone_problem)?;
             let format = describe(mix);
             let flags = AUDCLNT_STREAMFLAGS_EVENTCALLBACK | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
             let initialized = client.Initialize(AUDCLNT_SHAREMODE_SHARED, flags, REFTIMES_PER_MS * MICROPHONE_BUFFER_MS, 0, mix, None);
             CoTaskMemFree(Some(mix as *const _));
-            initialized.map_err(text)?;
+            initialized.map_err(microphone_problem)?;
             // Como o NAudio com evento: espera até 3 vezes a duração real do buffer.
-            let frames = client.GetBufferSize().map_err(text)?;
+            let frames = client.GetBufferSize().map_err(microphone_problem)?;
             let actual = 10_000_000i64 * frames as i64 / format.sample_rate.max(1) as i64;
             let wait = (3 * actual / REFTIMES_PER_MS).max(1) as u32;
             let event = Arc::new(Shared(Event::new()?));
-            client.SetEventHandle(event.0.0).map_err(text)?;
-            let capture: IAudioCaptureClient = client.GetService().map_err(text)?;
+            client.SetEventHandle(event.0.0).map_err(microphone_problem)?;
+            let capture: IAudioCaptureClient = client.GetService().map_err(microphone_problem)?;
             Ok((Self::new(client, capture, format, Pace::Event(event.clone(), wait), Some(event), "ScreenFlow microfone"), name))
         }
     }

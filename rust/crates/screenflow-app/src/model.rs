@@ -267,6 +267,8 @@ pub struct ChatView {
     /// Uma imagem pronta para mandar ("1920 × 1080 · 320 KB…").
     pub attachment: Option<String>,
     pub files: Vec<PendingRow>,
+    /// Gravando uma mensagem de voz, ou ouvindo antes de mandar.
+    pub voice: Option<VoiceBar>,
     /// Um castigo por enquete: o que aparece em cima da caixa de escrever.
     pub restriction: Option<Restriction>,
     /// Quem dá para chamar com @.
@@ -472,6 +474,7 @@ pub struct Message {
     /// "Convite para entrar em Clube".
     pub invite: Option<String>,
     pub file: Option<Box<FileCard>>,
+    pub voice: Option<Box<VoiceCard>>,
     pub reactions: Vec<Reaction>,
     /// Dá para reagir e responder (só nos canais).
     pub can_react: bool,
@@ -479,6 +482,54 @@ pub struct Message {
     pub mentions_me: bool,
     /// Só nas minhas mensagens diretas: a linha "Enviada"/"Entregue" embaixo da última.
     pub delivery: Option<Delivery>,
+}
+
+/// Onde está o arquivo de uma mensagem de voz.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum VoiceState {
+    /// Ainda não chegou neste PC.
+    #[default]
+    Waiting,
+    Ready,
+    /// Quem mandou saiu da sala, ou a rede falhou: dá para pedir de novo.
+    Failed,
+    /// Chegou, mas não abre.
+    Broken,
+}
+
+/// O player de uma mensagem de voz.
+#[derive(Clone, Debug, Default)]
+pub struct VoiceCard {
+    /// O nome dela entre as mensagens de voz (vazio: o do arquivo).
+    pub key: String,
+    pub voice: screenflow_room::attachments::ChatVoice,
+    pub author: Uuid,
+    pub mine: bool,
+    /// A gravação que ainda não foi mandada.
+    pub preview: bool,
+    pub state: VoiceState,
+    pub playing: bool,
+    pub loading: bool,
+    /// Tocando, ou parada no meio.
+    pub started: bool,
+    pub unplayed: bool,
+    pub progress: f32,
+    pub time: String,
+    pub speed: String,
+}
+
+/// A barra de gravar uma mensagem de voz, no lugar da caixa de escrever.
+#[derive(Clone, Debug, Default)]
+pub struct VoiceBar {
+    /// Parada, para ouvir antes de mandar.
+    pub preview: Option<Box<VoiceCard>>,
+    pub paused: bool,
+    pub clock: String,
+    /// Está acabando o tempo.
+    pub ending: bool,
+    pub levels: Vec<u8>,
+    pub hint: String,
+    pub hint_warning: bool,
 }
 
 /// O cartão de um arquivo do chat: o que ele é e como está neste PC.

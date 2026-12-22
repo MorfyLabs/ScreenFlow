@@ -9,6 +9,7 @@ mod info;
 mod popups;
 mod row;
 mod strips;
+mod voice;
 
 use crate::model::{Activity, Blocked, Card, ChatView, Delivery, DirectPerson, Follow, MemberRow};
 use crate::theme::{Theme, tokens};
@@ -48,6 +49,19 @@ pub enum FileAct {
     Menu,
 }
 
+/// O que dá para fazer com uma mensagem de voz.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VoiceAct {
+    /// Tocar, pausar, continuar ou pedir o arquivo de novo.
+    Toggle,
+    /// Pular para um ponto, em milésimos.
+    Seek(u16),
+    Back,
+    Forward,
+    Speed,
+    Menu,
+}
+
 /// O que foi pedido na conversa.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ChatAction {
@@ -57,6 +71,13 @@ pub enum ChatAction {
     Stickers,
     Gifs,
     RecordVoice,
+    PauseVoice,
+    /// Parar e ouvir antes de mandar.
+    StopVoice,
+    DiscardVoice,
+    SendVoice,
+    /// Um botão do player de uma mensagem de voz.
+    Voice(String, VoiceAct),
     Pins,
     Threads,
     Notifications,
@@ -482,6 +503,9 @@ const FOOTER: f32 = 6.0 + 17.0;
 
 impl Block {
     fn measure(ui: &Ui, theme: &Theme, width: f32, chat: &ChatView) -> Self {
+        if let Some(voice) = &chat.voice {
+            return Block { field: 0.0, line: 0.0, strips: strips::height(ui, theme, width - 32.0, chat), height: voice::bar_height(voice) - 8.0, footer: true };
+        }
         // As margens da caixa, o anexar e, à direita, figurinhas, GIF, microfone e enviar.
         let field = width - 2.0 * (16.0 + 6.0) - (34.0 + 2.0) - 3.0 * (34.0 + 2.0) - (34.0 + 4.0) - if chat.emojis.is_empty() { 0.0 } else { 34.0 + 2.0 };
         let f = font(tokens::FONT_SIZE_BODY, Weight::Regular);
@@ -524,8 +548,14 @@ fn composer(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect, b
     widgets::divider(ui, theme, Rect::from_min_size(rect.min, vec2(rect.width(), 1.0)));
     strips::show(ui, theme, gradients, rect.min + vec2(16.0, 1.0 + 12.0), rect.width() - 32.0, chat, actions);
     let boxed = Rect::from_min_size(rect.min + vec2(16.0, 1.0 + 12.0 + block.strips), vec2(rect.width() - 32.0, block.height + 8.0));
-    ui.painter().rect_filled(boxed, 10.0, solid(theme, "SurfaceRaised"));
     chat.composer_row = Some(boxed);
+    if let Some(bar) = &chat.voice {
+        voice::composer(ui, theme, gradients, boxed, bar, actions);
+        let ink = solid(theme, if bar.hint_warning { "Amber" } else { "TextSubtle" });
+        widgets::text_trimmed(ui, pos2(boxed.min.x + 2.0, boxed.max.y + 6.0), &bar.hint, font(tokens::FONT_SIZE_CAPTION, Weight::Regular), ink, boxed.width() - 4.0);
+        return;
+    }
+    ui.painter().rect_filled(boxed, 10.0, solid(theme, "SurfaceRaised"));
     let row = Rect::from_min_max(boxed.min + vec2(6.0, 4.0), boxed.max - vec2(6.0, 4.0));
     let open = chat.closed.is_none() && !chat.restriction.as_ref().is_some_and(|r| r.closed);
     // Os botões ficam embaixo quando a caixa cresce.

@@ -232,7 +232,7 @@ pub fn decode_file(value: &[u8]) -> Option<ChatFile> {
 // ---------------------------------------------------------------- mensagem de voz
 
 /// Uma mensagem de voz anexada: o arquivo (vai pela sala como as imagens), a duração e a forma da onda.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Default, Clone, Debug, PartialEq, Eq)]
 pub struct ChatVoice {
     pub id: String,
     pub size: i32,

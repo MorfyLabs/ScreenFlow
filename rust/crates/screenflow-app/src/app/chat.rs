@@ -19,7 +19,7 @@ use crate::ui::toast::ToastKind;
 use crate::ui::widgets::{self, solid};
 use egui::{Align2, ColorImage, Context, Rect, Sense, TextureHandle, TextureOptions, Ui, vec2};
 use crate::room::server::Extras;
-use screenflow_room::attachments::{ChatFile, ChatReply};
+use screenflow_room::attachments::{ChatFile, ChatReply, ChatSticker, ChatVoice};
 use screenflow_room::blob::RoomBlobRef;
 use screenflow_room::control::{ChatActivity, REACTION_EMOJIS};
 use screenflow_room::direct::{self, DirectImage, DirectPayload};
@@ -45,6 +45,8 @@ pub(super) struct Compose {
     pub reply: Option<ChatReply>,
     pub image: Option<Prepared>,
     pub files: Vec<PendingFile>,
+    /// Uma gravação parada, para ouvir antes de mandar.
+    pub voice: Option<super::voice_notes::Recorded>,
 }
 
 /// As imagens sendo abertas.
@@ -82,6 +84,7 @@ impl App {
 
     /// Guarda o que está pronto na conversa aberta, para voltar a ela depois.
     pub(super) fn take_compose(&mut self, direct: bool) -> Compose {
+        self.park_recording(direct);
         let text = std::mem::take(&mut self.view(direct).composer);
         let compose = std::mem::take(self.compose(direct));
         self.show_compose(direct);
@@ -105,8 +108,9 @@ impl App {
             format!("{} · escreva uma legenda se quiser e aperte Enter", rows::image_info(image.width as i32, image.height as i32, image.data.len()))
         });
         let files = compose.files.iter().map(PendingFile::row).collect();
+        let voice = self.voice_bar(direct);
         let view = self.view(direct);
-        (view.reply, view.attachment, view.files) = (reply, attachment, files);
+        (view.reply, view.attachment, view.files, view.voice) = (reply, attachment, files, voice);
     }
 
     // ───────────────────────── Mandar ─────────────────────────
@@ -177,6 +181,18 @@ impl App {
         let reply = self.compose[0].reply.clone();
         self.rooms.active_mut().send_with(&text, Extras { image, file, ..Default::default() }, reply)?;
         self.compose[0].reply = None;
+        Ok(())
+    }
+
+    /// Manda uma mensagem de voz ou uma figurinha, sozinha na mensagem.
+    pub(super) fn send_attachment(&mut self, direct: bool, voice: Option<ChatVoice>, sticker: Option<ChatSticker>) -> Result<(), String> {
+        if direct {
+            return self.direct.send(&DirectPayload { voice, sticker, ..DirectPayload::text("") });
+        }
+        let reply = self.compose[0].reply.clone();
+        self.rooms.active_mut().send_with("", Extras { voice, sticker, ..Default::default() }, reply)?;
+        self.compose[0].reply = None;
+        self.show_compose(false);
         Ok(())
     }
 
@@ -280,6 +296,7 @@ impl App {
     /// Abre, fora da thread da tela, as imagens que ela quis mostrar.
     pub(super) fn sync_pictures(&mut self, changed: bool) {
         for id in self.rooms.take_failed() {
+            self.voices.failed(&id);
             self.shell.set_picture(&id, None);
         }
         if changed {
@@ -537,6 +554,7 @@ impl App {
             self.rooms.active_mut().select_text(&mut self.store, Some(&channel), true);
             crate::room::view::fill(&self.rooms, &self.store.current, &Clock::local(), &mut self.model);
             self.fill_files();
+            self.fill_voices();
         }
         self.model.chat.follow.jump = false;
         self.model.chat.go_to = Some(id.to_owned());
@@ -575,6 +593,12 @@ impl App {
             ChatAction::Drop(paths) => self.attach_files(direct, paths),
             ChatAction::RemoveFile(id) => self.remove_file(direct, id),
             ChatAction::File(share, act) => self.file_action(ctx, &share, act),
+            ChatAction::RecordVoice => self.record_voice(direct),
+            ChatAction::PauseVoice => self.pause_recording(direct),
+            ChatAction::StopVoice => self.stop_recording(),
+            ChatAction::DiscardVoice => self.discard_voice(direct),
+            ChatAction::SendVoice => self.send_voice(direct),
+            ChatAction::Voice(id, act) => self.voice_action(ctx, &id, act),
             ChatAction::JoinInvite(id) => self.join_invite(&id),
             ChatAction::MessageMenu(id) => self.message_menu(ctx, &id),
             ChatAction::Pins => self.model.chat.info = Some(social::pinned(self.rooms.active(), self.rooms.pins(), &Clock::local())),

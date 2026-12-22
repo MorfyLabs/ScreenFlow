@@ -58,6 +58,10 @@ impl App {
         }
         if changed || direct_changed || files_changed {
             self.fill_files();
+        }
+        // Depois de as mensagens novas aparecerem: é aí que os arquivos delas são pedidos.
+        if self.sync_voices(ctx, changed || direct_changed) || changed || direct_changed || files_changed {
+            self.fill_voices();
             ctx.request_repaint();
         }
         for direct in [false, true] {
