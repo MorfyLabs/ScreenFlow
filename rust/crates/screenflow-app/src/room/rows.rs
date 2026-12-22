@@ -477,6 +477,15 @@ impl Conversation {
         true
     }
 
+    /// Junta a conversa de outro canal (ele mudou de nome), na ordem de horário.
+    pub fn absorb(&mut self, other: Conversation) {
+        let known = other.seen;
+        for message in other.messages {
+            self.insert(message);
+        }
+        self.seen.extend(known);
+    }
+
     /// Tira uma mensagem (excluída por alguém). Ela não volta se chegar de novo pelo histórico de outro PC.
     pub fn remove(&mut self, author: Uuid, message_id: u64) -> Option<RoomChatMessage> {
         let index = self.messages.iter().position(|m| m.author_id == author && m.message_id == message_id)?;

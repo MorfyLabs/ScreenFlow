@@ -2,3 +2,5 @@
 //! as linhas que a tela mostra, os servidores, as mensagens e quem está neles.
 
 pub mod rows;
+pub mod server;
+pub mod service;

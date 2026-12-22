@@ -19,6 +19,7 @@ screenflow-media = { path = "../screenflow-media" }
 screenflow-room = { path = "../screenflow-room" }
 screenflow-settings = { path = "../screenflow-settings" }
 screenflow-net = { path = "../screenflow-net" }
+screenflow-netroom = { path = "../screenflow-netroom" }
 screenflow-protocol = { path = "../screenflow-protocol" }
 screenflow-update = { path = "../screenflow-update" }
 uuid = "1"
