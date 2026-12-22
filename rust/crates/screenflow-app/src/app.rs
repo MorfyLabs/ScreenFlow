@@ -24,6 +24,7 @@ use crate::room::service::{Network, RoomService, RoomSetup};
 use crate::shell::{Action, Shell};
 use crate::sounds::SoundPlayer;
 use crate::theme::{Mode, Theme, tokens};
+use crate::ui::dialog::Dialog;
 use crate::ui::toast::{ToastKind, Toasts};
 use crate::updates::{self, Source, UpdateEvent, UpdateService, current_version};
 use egui::{CursorIcon, Pos2, Rect, ResizeDirection, ViewportCommand};
@@ -33,6 +34,7 @@ use screenflow_room::net_time::NetTime;
 use screenflow_room::notifications::{
     NotificationCenter, NotificationKind, NotificationPersistence, NotificationRecord, NotificationStore, NotificationTargetType, PopupLimiter,
 };
+use screenflow_security::signer::SpaceSigner;
 use screenflow_session::speaker_output::{AudioRole, OutputRole};
 use screenflow_settings::settings::SettingsStore;
 use screenflow_settings::startup::StartupOptions;
@@ -82,6 +84,10 @@ enum Command {
     Notice(String),
     /// Assistir a transmissão de alguém da sala.
     Watch(Uuid),
+    /// A tela "Transmissão".
+    Transmit,
+    /// Um site, no navegador.
+    Open(&'static str),
 }
 
 pub struct App {
@@ -124,6 +130,9 @@ pub struct App {
     /// As perguntas esperando resposta, uma de cada vez.
     asks: Vec<asks::Ask>,
     watching: watch::Watching,
+    transmit: transmit::Transmit,
+    /// Quem assina por este PC (a chave é criada na primeira vez).
+    signer: Option<Arc<SpaceSigner>>,
     /// Gravar as configurações daqui a pouco (o que muda a cada pixel arrastado).
     save_at: Option<Instant>,
 }
@@ -182,6 +191,8 @@ impl App {
             asks: Vec::new(),
             watching: watch::Watching::new(store_color.as_deref()),
             save_at: None,
+            transmit: transmit::Transmit::new(setup.platform.studio()),
+            signer: None,
             platform: setup.platform,
             images: settings::Images::default(),
             machine: screenflow_settings::dotnet::machine_name(),
@@ -222,6 +233,7 @@ impl App {
         self.finish_jobs(ctx);
         self.sync_voice(ctx);
         self.sync_watch(ctx);
+        self.sync_transmit(ctx);
         if self.save_at.is_some_and(|at| now >= at) {
             self.save("as escolhas do player");
         }
@@ -246,8 +258,13 @@ impl App {
         if self.model.center() == Center::Watch {
             self.fill_watch(&ctx);
         }
+        match self.model.center() {
+            Center::Transmit => self.fill_transmit(&ctx),
+            _ => self.transmit_hidden(),
+        }
+        let mut transmit = Vec::new();
         let (mut chat, mut home, mut call, mut watch, mut player) = (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
-        let (me, watching) = (self.rooms.self_id().to_string(), &mut self.watching);
+        let (me, watching, studio) = (self.rooms.self_id().to_string(), &mut self.watching, &mut self.transmit);
         self.shell.show(ui, &mut self.model, |ui, theme, gradients, model| match model.center() {
             Center::Home => {
                 home = crate::pages::home::show(ui, theme, gradients, &mut model.home);
@@ -258,7 +275,7 @@ impl App {
                 call = crate::pages::call::show(ui, theme, gradients, model, &me, &streams, &mut draw);
             }
             Center::Watch => watch = crate::pages::watch::show(ui, theme, gradients, &mut model.watch),
-            Center::Transmit => {}
+            Center::Transmit => transmit = studio.show(ui, theme, gradients),
             Center::Direct => chat = crate::pages::chat::show(ui, theme, gradients, &mut model.direct_chat),
             Center::Channel => chat = crate::pages::chat::show(ui, theme, gradients, &mut model.chat),
         });
@@ -277,6 +294,9 @@ impl App {
         for (id, action) in player {
             self.player_action(&ctx, id, action);
         }
+        for action in transmit {
+            self.transmit_action(&ctx, action);
+        }
         self.sync_control();
         self.model.notifications_unread = self.center.unread_count().max(0) as u32;
         self.show_notices(ui, &ctx);
@@ -289,6 +309,8 @@ impl App {
             }
         }
         self.show_settings(ui, &ctx);
+        self.show_picker(ui, &ctx);
+        self.show_remote_control(ui, &ctx);
         self.show_asks(ui, &ctx);
         self.show_toasts(ui, &ctx);
         for action in std::mem::take(&mut self.shell.actions) {
@@ -323,6 +345,7 @@ impl App {
     pub fn on_exit(&mut self) {
         self.platform.set_tray(None);
         self.stop_watching();
+        self.close_broadcast();
         if self.save_at.is_some() {
             self.save("as escolhas do player");
         }
@@ -339,6 +362,8 @@ impl App {
             Command::Settings(nav) => self.open_settings(nav),
             Command::Notice(id) => self.open_notice(ctx, &id),
             Command::Watch(person) => self.watch_person(ctx, person),
+            Command::Transmit => self.open_transmit(ctx),
+            Command::Open(site) => self.open_link(site),
         }
     }
 
@@ -411,7 +436,11 @@ impl App {
     /// Baixa e instala a versão encontrada, com a tela "Atualizações" aberta para mostrar o andamento.
     fn install_update(&mut self) {
         self.open_settings(Nav::Updates);
-        self.updates.install();
+        if !self.transmit.is_live() {
+            return self.updates.install();
+        }
+        let text = "A transmissão vai ser encerrada e o ScreenFlow reabre na versão nova em alguns segundos.";
+        self.confirm(Dialog::confirm("Atualizar agora?", text, "Atualizar", false), |app, _| app.updates.install());
     }
 
     fn updates_action(&mut self, action: UpdatesAction) {
@@ -506,6 +535,10 @@ impl App {
                     self.presence_settings_saved();
                     self.sounds_changed();
                     self.stream_speaker_changed();
+                    self.audio_options_changed();
+                    if self.transmit.is_live() {
+                        self.quality_changed(None);
+                    }
                 }
                 if let Some(problem) = problem {
                     self.model.settings.start_with_windows = !start;
@@ -539,10 +572,13 @@ impl App {
             SettingsAction::Updates(action) => self.updates_action(action),
             SettingsAction::ChoosePhoto => self.choose_photo(),
             SettingsAction::RemovePhoto => self.remove_photo(),
+            SettingsAction::OpenTransmit => {
+                self.model.settings.open = false;
+                self.open_transmit(ctx);
+            }
             // Ainda não passados para a versão em Rust: não fazem nada em vez de fingir.
             SettingsAction::AutoConfigure
             | SettingsAction::OpenPresence
-            | SettingsAction::OpenTransmit
             | SettingsAction::MicTest
             | SettingsAction::MicMonitor
             | SettingsAction::Archive(_)

@@ -5,6 +5,7 @@ use super::rows::Person;
 use super::server::{Arrived, Server, peer_volume, save};
 use crate::pictures::Faces;
 use screenflow_media::sticker_library::StickerLibrary;
+use screenflow_protocol::control::StreamMode;
 use screenflow_netroom::room::MicrophoneOpener;
 use screenflow_netroom::{NetworkRoom, RoomEvent, RoomHub, RoomLocalState, RoomOptions};
 use screenflow_room::blob::{MAX_AVATAR_BYTES, RoomBlobRef};
@@ -62,6 +63,23 @@ pub enum News {
     WentLive(Box<Person>),
 }
 
+/// O que este PC está transmitindo e assistindo, para a sala.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct OnAir {
+    pub live: bool,
+    pub mode: StreamMode,
+    /// "tela e áudio".
+    pub summary: String,
+    pub audio: bool,
+    pub camera: bool,
+    pub viewers: i32,
+    pub via_server: bool,
+    pub pin_required: bool,
+    pub address: Option<IpAddr>,
+    pub addresses: Vec<IpAddr>,
+    pub watching: bool,
+}
+
 pub struct RoomService {
     self_id: Uuid,
     /// A sala da rede: todo mundo com o ScreenFlow aberto no Radmin, no Tailscale ou na mesma rede.
@@ -85,6 +103,7 @@ pub struct RoomService {
     /// Quando o último "está ao vivo" de cada pessoa saiu.
     live_noticed: HashMap<Uuid, Instant>,
     changed: bool,
+    on_air: OnAir,
 }
 
 impl RoomService {
@@ -111,6 +130,7 @@ impl RoomService {
             joining: false,
             live_noticed: HashMap::new(),
             changed: true,
+            on_air: OnAir::default(),
         };
         if setup.network != Network::Off {
             // O id deste PC na sala precisa continuar o mesmo nas próximas vezes.
@@ -186,7 +206,33 @@ impl RoomService {
         });
         local.status = self.status;
         local.activity = self.activity.clone();
+        let on_air = &self.on_air;
+        local.live = on_air.live;
+        local.live_mode = on_air.mode;
+        local.live_audio = on_air.audio;
+        local.live_camera = on_air.camera;
+        local.live_via_server = on_air.via_server;
+        local.viewers = on_air.viewers;
+        local.pin_required = on_air.pin_required;
+        local.live_address = on_air.address;
+        local.live_addresses.clone_from(&on_air.addresses);
+        local.watching = on_air.watching;
+        local.control_port = settings.control_port;
         local.custom_status = Some(status::clean_custom(settings.custom_status.as_deref())).filter(|text| !text.is_empty());
+    }
+
+    /// O que você está transmitindo e assistindo, para a sala inteira ver.
+    pub fn set_on_air(&mut self, settings: &AppSettings, on_air: OnAir) {
+        if self.on_air == on_air {
+            return;
+        }
+        self.on_air = on_air;
+        self.announce(settings);
+        self.changed = true;
+    }
+
+    pub fn on_air(&self) -> &OnAir {
+        &self.on_air
     }
 
     /// Avisa que saiu e fecha as salas e a porta.

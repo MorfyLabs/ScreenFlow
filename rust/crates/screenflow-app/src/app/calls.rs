@@ -15,9 +15,6 @@ impl App {
         self.model.settings.open = false;
     }
 
-    /// Os pedidos de controle remoto deste PC.
-    pub(super) fn open_remote_control(&mut self, _ctx: &Context) {}
-
     pub(super) fn call_action(&mut self, ctx: &Context, action: CallAction) {
         match action {
             CallAction::Watch(id) => {

@@ -22,6 +22,9 @@ pub mod snapshot;
 pub mod sounds;
 #[cfg(windows)]
 pub mod startup_win;
+pub mod studio;
+#[cfg(windows)]
+mod studio_win;
 pub mod sticker_art;
 pub mod theme;
 pub mod ui;

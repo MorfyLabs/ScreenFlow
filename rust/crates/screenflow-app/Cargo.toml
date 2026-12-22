@@ -37,6 +37,8 @@ rand_core = { version = "0.6", features = ["getrandom"] }
 eframe = { version = "0.38", default-features = false, features = ["wgpu", "default_fonts", "clipboard"] }
 raw-window-handle = "0.6"
 screenflow-winaudio = { path = "../screenflow-winaudio" }
+screenflow-segment = { path = "../screenflow-segment" }
+screenflow-wincontrol = { path = "../screenflow-wincontrol" }
 screenflow-wincapture = { path = "../screenflow-wincapture" }
 screenflow-windows = { path = "../screenflow-windows" }
 windows = { version = "0.62", features = [

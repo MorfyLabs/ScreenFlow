@@ -8,6 +8,7 @@ use super::service::RoomService;
 use crate::model::{Card, ChatView, Me, MemberRow, Model, RailServer, ServerView, TextChannel, VoiceChannel, VoiceDock};
 use screenflow_room::presence::ChannelNotifyMode;
 use screenflow_room::status;
+use screenflow_protocol::control::StreamMode;
 use screenflow_settings::settings::AppSettings;
 
 /// O id da sala da rede na coluna dos servidores.
@@ -95,7 +96,16 @@ fn voice_dock(rooms: &RoomService) -> Option<VoiceDock> {
         return Some(VoiceDock { connecting: true, text, ..Default::default() });
     }
     let channel = server.voice_channel()?;
-    Some(VoiceDock { text: format!("{channel} · {NETWORK_ROOM_NAME}"), ping: server.voice_ping(), ..Default::default() })
+    let on_air = rooms.on_air();
+    let live = |mode| on_air.live && on_air.mode == mode;
+    Some(VoiceDock {
+        text: format!("{channel} · {NETWORK_ROOM_NAME}"),
+        ping: server.voice_ping(),
+        screen_live: live(StreamMode::Screen),
+        camera_live: live(StreamMode::Camera),
+        party_live: live(StreamMode::AudioOnly),
+        ..Default::default()
+    })
 }
 
 /// O canal aberto e, à direita, quem está na sala.
@@ -120,7 +130,8 @@ fn conversation(rooms: &RoomService, settings: &AppSettings, clock: &Clock, chat
     });
     // Num canal criado, quem está numa versão antiga não vê (eles só têm o #geral).
     chat.hint = old_version_hint(if row.channel.is_default() { 0 } else { server.old_version_count() });
-    let state = SelfState { status: rooms.status(), voice: server.voice_channel(), muted: rooms.microphone_off(), deafened: rooms.deafened(), ..Default::default() };
+    let on_air = rooms.on_air();
+    let state = SelfState { status: rooms.status(), voice: server.voice_channel(), muted: rooms.microphone_off(), deafened: rooms.deafened(), live_summary: on_air.live.then(|| on_air.summary.clone()), watching: on_air.watching };
     let mine = MemberRow {
         id: me.to_string(),
         name: settings.device_name.clone(),

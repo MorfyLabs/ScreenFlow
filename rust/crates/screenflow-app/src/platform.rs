@@ -150,6 +150,11 @@ pub trait Platform {
         None
     }
 
+    /// O que o Windows faz para quem transmite (nada: este PC não transmite).
+    fn studio(&self) -> Option<Arc<dyn crate::studio::Studio>> {
+        None
+    }
+
     /// Copia uma imagem para a área de transferência.
     fn copy_image(&self, _image: &image::RgbaImage) -> bool {
         false

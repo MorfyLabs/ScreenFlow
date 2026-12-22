@@ -132,6 +132,15 @@ fn render(source: &DynamicImage, width: u32, height: u32) -> RgbImage {
     })
 }
 
+/// A capa de uma música em JPEG de até 160 px de largura, para mandar a quem assiste.
+pub fn cover(data: &[u8]) -> Option<Vec<u8>> {
+    const WIDTH: u32 = 160;
+    let source = load(data).ok()?;
+    let width = source.width().min(WIDTH);
+    let height = (u64::from(source.height()) * u64::from(width) / u64::from(source.width().max(1))).clamp(1, 640) as u32;
+    jpeg(&render(&source, width, height), 82).ok()
+}
+
 fn jpeg(image: &RgbImage, quality: u8) -> Result<Vec<u8>, String> {
     let mut data = Vec::new();
     image::codecs::jpeg::JpegEncoder::new_with_quality(&mut data, quality).encode_image(image).map_err(|error| format!("A imagem não ficou pronta: {error}"))?;

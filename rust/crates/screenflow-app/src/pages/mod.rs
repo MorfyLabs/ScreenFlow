@@ -1,6 +1,7 @@
 //! As telas que abrem no centro da moldura.
 
 pub mod call;
+pub mod go_live;
 pub mod home;
 pub mod notices;
 pub mod player;
@@ -8,5 +9,6 @@ pub mod quick_mixer;
 pub mod chat;
 pub mod settings;
 pub mod stickers;
+pub mod transmit;
 pub mod updates;
 pub mod watch;

@@ -3,6 +3,8 @@
 pub mod clipboard;
 pub mod dialogs;
 pub mod instance;
+pub mod layered;
+pub mod overlays;
 pub mod presence;
 pub mod remote;
 pub mod shell;

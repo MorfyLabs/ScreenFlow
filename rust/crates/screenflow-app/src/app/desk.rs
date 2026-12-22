@@ -117,6 +117,14 @@ impl App {
 
     // ───────────────────────── A janela ─────────────────────────
 
+    /// Uma transmissão acabou: a janela que estava escondida ou minimizada volta, se a opção está ligada.
+    pub(super) fn show_after_session(&mut self, ctx: &Context) {
+        let minimized = ctx.input_for(egui::ViewportId::ROOT, |i| i.viewport().minimized.unwrap_or(false));
+        if self.store.current.show_window_when_session_ends && (self.desk.hidden || minimized) {
+            self.show_window(ctx);
+        }
+    }
+
     /// Fechar (X ou Alt+F4) manda para a bandeja, com a opção ligada e o ícone lá. Minimizar fica na barra de tarefas.
     fn close_requested(&mut self, ctx: &Context) {
         if !self.desk.has_tray || !self.store.current.minimize_to_tray {

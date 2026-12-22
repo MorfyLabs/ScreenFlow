@@ -183,25 +183,36 @@ pub fn combo_at(ui: &mut Ui, theme: &Theme, rect: Rect, id: &str, selected: usiz
         .show(ui.ctx(), |area| {
             area.spacing_mut().item_spacing = egui::Vec2::ZERO;
             let item_h = 9.0 + 18.0 + 9.0;
-            let height = item_h * options.len() as f32 + 8.0;
-            let (frame, _) = area.allocate_exact_size(vec2(rect.width(), height), Sense::hover());
+            let full = item_h * options.len() as f32;
+            // Uma lista grande (as janelas abertas) rola, sem passar do fim da tela.
+            let shown = full.min((area.ctx().content_rect().max.y - rect.max.y - 20.0).clamp(item_h * 4.0, item_h * 9.0));
+            let (frame, _) = area.allocate_exact_size(vec2(rect.width(), shown + 8.0), Sense::hover());
             area.painter().add(Shape::Rect(RectShape::filled(frame.translate(vec2(0.0, 6.0)), 12.0, Color32::from_black_alpha(90)).with_blur_width(18.0)));
             area.painter().rect(frame, 12.0, solid(theme, "SurfaceRaised"), Stroke::new(1.0, solid(theme, "BorderStrong")), egui::StrokeKind::Inside);
-            for (i, option) in options.iter().enumerate() {
-                let item = Rect::from_min_size(pos2(frame.min.x + 4.0, frame.min.y + 4.0 + item_h * i as f32), vec2(frame.width() - 8.0, item_h));
-                let r = widgets::hit(area, item);
-                if r.hovered() {
-                    area.painter().rect_filled(item, 8.0, solid(theme, "SurfaceHover"));
-                }
-                let ink = if i == selected { solid(theme, "AccentText") } else { solid(theme, "Text") };
-                widgets::text_trimmed(area, pos2(item.min.x + 12.0, item.center().y - 9.0), option, font(14.0, Weight::Medium), ink, item.width() - 44.0);
-                if i == selected {
-                    area.painter().text(pos2(item.max.x - 16.0, item.center().y), Align2::CENTER_CENTER, widgets::glyph::CHECK, icon(12.0), ink);
-                }
-                if r.clicked() {
-                    picked = Some(i);
-                }
-            }
+            let inside = frame.shrink(4.0);
+            area.scope_builder(UiBuilder::new().max_rect(inside), |area| {
+                widgets::scroll(area, "opcoes").max_height(shown).show(area, |area| {
+                    let (list, _) = area.allocate_exact_size(vec2(inside.width(), full), Sense::hover());
+                    for (i, option) in options.iter().enumerate() {
+                        let item = Rect::from_min_size(pos2(list.min.x, list.min.y + item_h * i as f32), vec2(list.width(), item_h));
+                        if !area.is_rect_visible(item) {
+                            continue;
+                        }
+                        let r = widgets::hit(area, item);
+                        if r.hovered() {
+                            area.painter().rect_filled(item, 8.0, solid(theme, "SurfaceHover"));
+                        }
+                        let ink = if i == selected { solid(theme, "AccentText") } else { solid(theme, "Text") };
+                        widgets::text_trimmed(area, pos2(item.min.x + 12.0, item.center().y - 9.0), option, font(14.0, Weight::Medium), ink, item.width() - 44.0);
+                        if i == selected {
+                            area.painter().text(pos2(item.max.x - 16.0, item.center().y), Align2::CENTER_CENTER, widgets::glyph::CHECK, icon(12.0), ink);
+                        }
+                        if r.clicked() {
+                            picked = Some(i);
+                        }
+                    }
+                });
+            });
         });
     let clicked_outside = ui.input(|i| i.pointer.any_click()) && !area.response.contains_pointer() && !response.contains_pointer();
     if picked.is_some() || clicked_outside {

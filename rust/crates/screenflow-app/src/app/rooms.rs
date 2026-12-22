@@ -10,6 +10,7 @@ use crate::room::service::News;
 use crate::room::view;
 use crate::ui::toast::ToastKind;
 use egui::Context;
+use screenflow_media::stream_mode::StreamMode;
 use screenflow_room::log;
 use screenflow_room::notifications::NotificationTarget;
 
@@ -74,7 +75,9 @@ impl App {
             DockAction::Leave => self.leave_voice(ctx),
             DockAction::OpenCall => self.open_call(ctx),
             DockAction::Remote => self.toggle_control(ctx),
-            _ => log::info("Isso ainda não foi passado para esta versão."),
+            DockAction::Screen => self.quick_broadcast(ctx, StreamMode::Screen),
+            DockAction::Camera => self.quick_broadcast(ctx, StreamMode::Camera),
+            DockAction::Party => self.quick_broadcast(ctx, StreamMode::AudioOnly),
         }
     }
 

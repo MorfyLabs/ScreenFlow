@@ -655,12 +655,21 @@ impl App {
         }
         if self.watching.players.is_empty() {
             self.model.watch.state = None;
+            self.show_after_session(ctx);
             // Sem transmissões, a chamada continua na tela se você está na voz; senão volta para a página.
             if self.model.page == Some(Page::Call) && !self.rooms.in_voice() {
                 self.model.page = None;
             }
         }
         ctx.request_repaint();
+    }
+
+    /// Fecha a sua própria transmissão, se ela estava aberta aqui.
+    pub(super) fn close_self_player(&mut self, ctx: &Context) {
+        let own: Vec<u64> = self.watching.players.iter().filter(|w| w.player.is_self).map(|w| w.id).collect();
+        for id in own {
+            self.close_player(ctx, id);
+        }
     }
 
     fn close_all_players(&mut self, ctx: &Context) {

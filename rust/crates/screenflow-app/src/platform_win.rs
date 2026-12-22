@@ -4,6 +4,8 @@ use crate::desk::{DeskEvent, FileDialog, Hotkeys, NativeNotice, Picked, Tray, Wa
 use crate::pages::settings::Device;
 use crate::platform::{CaptureNote, Frame, KeyWatch, Platform, RemoteCapture};
 use crate::startup_win;
+use crate::studio::Studio;
+use crate::studio_win::WindowsStudio;
 use crate::win::shell::{Events, Shell};
 use crate::win::window::{self, Handle};
 use crate::win::{clipboard, dialogs, remote, taskbar};
@@ -34,12 +36,13 @@ pub struct Windows {
     events: Events,
     shell: Shell,
     playback: Arc<WindowsPlayback>,
+    studio: Arc<WindowsStudio>,
 }
 
 impl Windows {
     /// `window`: a janela do app; `data`: a pasta de dados; `events`: por onde chega o que vem de fora da janela.
     pub fn new(window: Option<Handle>, data: PathBuf, events: Events) -> Self {
-        Windows { window, data, shell: Shell::start(events.clone()), events, playback: Arc::default() }
+        Windows { window, data, shell: Shell::start(events.clone()), events, playback: Arc::default(), studio: Arc::default() }
     }
 }
 
@@ -156,6 +159,10 @@ impl Platform for Windows {
 
     fn playback(&self) -> Option<Arc<dyn PlaybackBackend>> {
         Some(self.playback.clone())
+    }
+
+    fn studio(&self) -> Option<Arc<dyn Studio>> {
+        Some(self.studio.clone())
     }
 
     fn capture_input(&self, session: Arc<ViewerSession>, gamepad_only: bool, notify: Arc<dyn Fn(CaptureNote) + Send + Sync>) -> Option<Box<dyn RemoteCapture>> {

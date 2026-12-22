@@ -19,6 +19,16 @@ impl App {
         self.asks.push(Ask { dialog, owner: Some(owner), then: Box::new(then) });
     }
 
+    /// Uma pergunta do app; `then` só roda se a pessoa confirmou.
+    pub(super) fn confirm(&mut self, dialog: Dialog, then: impl FnOnce(&mut App, &Context) + Send + 'static) {
+        let then: Then = Box::new(move |app, ctx, answer| {
+            if answer.is_some() {
+                then(app, ctx);
+            }
+        });
+        self.asks.push(Ask { dialog, owner: None, then });
+    }
+
     /// As perguntas de um player que fechou somem sem resposta.
     pub(super) fn drop_asks_of(&mut self, owner: u64) {
         self.asks.retain(|ask| ask.owner != Some(owner));
