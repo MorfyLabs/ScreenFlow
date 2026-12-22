@@ -10,7 +10,6 @@ using ScreenFlow.Core.Protocol;
 using ScreenFlow.Core.Security;
 using ScreenFlow.Infrastructure.Media;
 using ScreenFlow.Infrastructure.Network;
-using ScreenFlow.Infrastructure.Rendering;
 
 namespace ScreenFlow.Infrastructure.Session;
 
@@ -21,7 +20,7 @@ public enum ConnectionState { Idle, Connecting, WaitingApproval, Connected, Reco
 public sealed record ViewerOptions(string Host, int ControlPort, string DeviceName, string? Pin, float Volume, VideoCodec[] Decoders, int MaxWidth, int MaxHeight, int MaxFps,
     bool AudioOutput = true, string? StreamId = null, bool ViaServer = false,
     IReadOnlyList<string>? AlternateHosts = null, string? ServerAccess = null, Func<byte[], Core.Room.StreamMemberProof?>? MemberProof = null,
-    string? SelfViewToken = null, string? SpeakerId = null);
+    string? SelfViewToken = null);
 
 // (1.7.2) SelfViewToken: quem transmite vendo a própria tela (HostSession.SelfViewToken do mesmo processo).
 
@@ -45,8 +44,8 @@ public sealed class HostLeftException(ByeMessage farewell) : Exception(farewell.
 
 /// <summary>
 /// Conecta num host pelo IP, faz o handshake, recebe vídeo e áudio por UDP, decodifica e reconecta sozinho
-/// com backoff se a conexão cair. Com um <see cref="Presenter"/>, o vídeo é desenhado direto na GPU.
-/// Quando o host manda a câmera junto com a tela, ela chega numa segunda faixa e sai em <see cref="CameraFrameReady"/>.
+/// com backoff se a conexão cair. O vídeo é desenhado pelo decoder que <see cref="OpenDecoder"/> abre.
+/// Quando o host manda a câmera junto com a tela, ela chega numa segunda faixa e tem um decoder próprio.
 /// </summary>
 public sealed class ViewerSession : IAsyncDisposable
 {
@@ -61,8 +60,8 @@ public sealed class ViewerSession : IAsyncDisposable
     private AudioPlayer? _audio;
     private ViewerStatistics? _lastStats;
     private volatile StreamConfigMessage? _config;
-    private volatile D3D11VideoPresenter? _presenter;
-    private bool? _gpuRendering;
+    private volatile bool _surfaceChanged;
+    private volatile bool _cameraSurfaceChanged;
     private volatile ActiveConnection? _connection;
     private volatile bool _remoteAvailable;
     private volatile RemoteStateMessage _remote = RemoteStateMessage.Disabled;
@@ -76,7 +75,6 @@ public sealed class ViewerSession : IAsyncDisposable
         _options = options;
         _pin = options.Pin;
         _volume = options.Volume;
-        _speakerId = options.SpeakerId;
     }
 
     public ConnectionState State { get; private set; } = ConnectionState.Idle;
@@ -89,23 +87,26 @@ public sealed class ViewerSession : IAsyncDisposable
     /// <summary>Nível e espectro do áudio que está tocando (para o visualizador da festa de música).</summary>
     public AudioMeter? AudioMeter => _audio?.Meter;
 
-    /// <summary>Player na GPU. Definido pela janela do player; null usa a CPU (<see cref="FrameReady"/>).</summary>
-    public D3D11VideoPresenter? Presenter
+    /// <summary>
+    /// Abre o decoder de uma faixa (a tela ou a câmera junto). No celular é o MediaCodec desenhando na Surface do player; null
+    /// (ou devolver null) descarta o vídeo, como numa sessão que só ouve.
+    /// </summary>
+    public Func<DecoderRequest, IVideoDecoder?>? OpenDecoder { get; set; }
+
+    /// <summary>A Surface do player foi criada, trocada ou destruída: o decoder da faixa é aberto de novo no próximo quadro.</summary>
+    public void SurfaceChanged(int track = VideoTrack.Main)
     {
-        get => _presenter;
-        set => _presenter = value;
+        if (track == VideoTrack.Camera) _cameraSurfaceChanged = true;
+        else _surfaceChanged = true;
+        if (_connection is { } connection) _ = connection.TrySendAsync(new KeyframeRequestMessage("player novo", track));
     }
 
     public event Action<ConnectionState, string>? StateChanged;
-    public event Action<DecodedFrame>? FrameReady;
 
-    /// <summary>Um frame da câmera que vai junto com a tela (BGRA, pela CPU), para o quadrinho do player.</summary>
-    public event Action<DecodedFrame>? CameraFrameReady;
+    /// <summary>O primeiro quadro de uma faixa apareceu nesta conexão. Chamado fora da thread da interface.</summary>
+    public event Action<int>? FirstFrame;
     public event Action<ViewerStatistics>? StatisticsUpdated;
     public event Action<StreamConfigMessage>? ConfigChanged;
-
-    /// <summary>true quando os frames passam a ser desenhados na GPU; false quando vêm pela CPU.</summary>
-    public event Action<bool>? RenderPathChanged;
 
     /// <summary>Chamado quando o host exige PIN e nenhum foi informado (ou o informado estava errado).</summary>
     public Func<bool, Task<string?>>? PinProvider { get; set; }
@@ -269,15 +270,6 @@ public sealed class ViewerSession : IAsyncDisposable
         RemoteChanged?.Invoke();
     }
 
-    private string? _speakerId;
-
-    /// <summary>(1.8.3) Troca a saída de som desta transmissão sem reconectar (null: a padrão do Windows).</summary>
-    public void SetSpeaker(string? speakerId)
-    {
-        _speakerId = speakerId;
-        _audio?.SetSpeaker(speakerId);
-    }
-
     public float Volume
     {
         get => _volume;
@@ -323,14 +315,6 @@ public sealed class ViewerSession : IAsyncDisposable
     {
         _config = config;
         ConfigChanged?.Invoke(config);
-    }
-
-    private void SetRenderPath(bool gpu)
-    {
-        if (_gpuRendering == gpu) return;
-        _gpuRendering = gpu;
-        Log.Info(gpu ? "Vídeo desenhado direto na GPU." : "Vídeo desenhado pela CPU.");
-        RenderPathChanged?.Invoke(gpu);
     }
 
     private void SetState(ConnectionState state, string message)
@@ -655,9 +639,6 @@ public sealed class ViewerSession : IAsyncDisposable
         private readonly RateMeter _decoded = new();
         private readonly CancellationTokenSource _stop = new();
         private StreamConfigMessage _config;
-        private VideoDecoder? _decoder;
-        private D3D11VideoPresenter? _decoderPresenter;
-        private GpuFrameHandler? _gpuHandler;
         private string _decoderLabel = "—";
         private long _lastVideoTimestampViewerUs;
         private long _lastKeyframeRequestUs;
@@ -746,7 +727,7 @@ public sealed class ViewerSession : IAsyncDisposable
                 }
                 else
                 {
-                    var player = new AudioPlayer(effectiveVolume, profile, _owner._options.AudioOutput, _owner._speakerId);
+                    var player = new AudioPlayer(effectiveVolume, profile, _owner._options.AudioOutput);
                     // Sem som depois de trocar de dispositivo de saída: o aviso aparece na linha de estado (o vídeo segue).
                     player.Notice += message => { if (_owner.State == ConnectionState.Connected) _owner.SetState(ConnectionState.Connected, message); };
                     _owner._audio = player;
@@ -950,40 +931,55 @@ public sealed class ViewerSession : IAsyncDisposable
 
         private void DecodeLoop(CancellationToken token)
         {
+            IVideoDecoder? decoder = null;
+            var shownAny = false;
+            long retryAfterUs = 0;
+            var failures = 0;
             try
             {
                 foreach (var frame in _decodeQueue.GetConsumingEnumerable(token))
                 {
-                    if (_owner._playbackPaused)
+                    if (_owner._playbackPaused || MediaClock.NowUs < retryAfterUs)
                     {
                         frame.Return();
                         continue;
                     }
-                    var presenter = _owner._presenter is { Failed: false } p ? p : null;
-                    if (_decoder is null || _codecChanged || presenter != _decoderPresenter)
+                    try
                     {
-                        // Novo codec, ou o player na GPU apareceu/falhou: o decoder precisa do device certo.
-                        _decoder?.Dispose();
-                        _decoderPresenter?.ResetInputs();
-                        _decoder = CreateDecoder(presenter);
-                        _decoderPresenter = presenter;
-                        _gpuHandler = _decoder.SharesPresenterDevice ? presenter!.Present : null;
-                        _decoderLabel = _decoder.Description + (_gpuHandler is null ? string.Empty : " · desenho na GPU");
-                        _codecChanged = false;
-                        if (!frame.Keyframe) RequestKeyframe("decoder novo");
+                        bool shown;
+                        try
+                        {
+                            if (decoder is null || _codecChanged || _owner._surfaceChanged)
+                            {
+                                // Codec novo ou Surface nova: o decoder abre de novo e espera um quadro-chave.
+                                _codecChanged = _owner._surfaceChanged = false;
+                                decoder?.Dispose();
+                                decoder = _owner.OpenDecoder?.Invoke(new DecoderRequest(VideoTrack.Main, _config.Codec, _config.Width, _config.Height, _config.Fps));
+                                _decoderLabel = decoder?.Description ?? "—";
+                                if (!frame.Keyframe) RequestKeyframe("decoder novo");
+                            }
+                            shown = decoder?.Decode(frame.Data, frame.Length, frame.TimestampUs) == true;
+                        }
+                        finally { frame.Return(); }
+                        if (!shown) continue;
+                        failures = 0;
+                        if (!shownAny) { shownAny = true; _owner.FirstFrame?.Invoke(VideoTrack.Main); }
+                        var now = MediaClock.NowUs;
+                        _decoded.Add(1, now);
+                        var viewerTs = _clock.HostToViewerUs(frame.TimestampUs);
+                        _lastVideoTimestampViewerUs = viewerTs;
+                        if (_clock.HasEstimate) _latencyMs = _latencyMs * 0.9 + (now - viewerTs) / 1000.0 * 0.1;
                     }
-                    DecodeOutcome outcome;
-                    DecodedFrame? image;
-                    try { outcome = _decoder.Decode(frame.Data, frame.Length, frame.TimestampUs, _gpuHandler, out image); }
-                    finally { frame.Return(); } // o FFmpeg já copiou o pacote
-                    if (outcome == DecodeOutcome.None) continue;
-                    var now = MediaClock.NowUs;
-                    _decoded.Add(1, now);
-                    var viewerTs = _clock.HostToViewerUs(frame.TimestampUs);
-                    _lastVideoTimestampViewerUs = viewerTs;
-                    if (_clock.HasEstimate) _latencyMs = _latencyMs * 0.9 + (now - viewerTs) / 1000.0 * 0.1;
-                    _owner.SetRenderPath(outcome == DecodeOutcome.Gpu);
-                    if (image is not null) _owner.FrameReady?.Invoke(image);
+                    catch (Exception exception) when (exception is not OperationCanceledException)
+                    {
+                        // O MediaCodec pode cair ao girar a tela ou quando outro app toma o decoder: abre de novo antes de desistir.
+                        Log.Warn($"Decoder: {exception.Message}");
+                        decoder?.Dispose();
+                        decoder = null;
+                        if (++failures >= 5) throw;
+                        retryAfterUs = MediaClock.NowUs + 200_000 * failures;
+                        RequestKeyframe("decoder reaberto");
+                    }
                 }
             }
             catch (OperationCanceledException) { }
@@ -995,47 +991,43 @@ public sealed class ViewerSession : IAsyncDisposable
             }
             finally
             {
-                _decoder?.Dispose();
-                _decoder = null;
-                _decoderPresenter?.ResetInputs();
+                decoder?.Dispose();
             }
         }
 
-        /// <summary>
-        /// Decodifica a câmera que vai junto com a tela, sempre para a CPU (BGRA): o quadrinho é pequeno e é desenhado
-        /// pelo WPF. Um problema aqui não derruba a tela: o decoder é recriado depois de alguns segundos.
-        /// </summary>
+        /// <summary>Decodifica a câmera que vai junto com a tela. Um problema aqui não derruba a tela: tenta de novo em 3 segundos.</summary>
         private void CameraDecodeLoop(CancellationToken token)
         {
-            VideoDecoder? decoder = null;
+            IVideoDecoder? decoder = null;
+            VideoCodec? opened = null;
+            var shownAny = false;
             long retryAfterUs = 0;
             try
             {
                 foreach (var frame in _cameraQueue.GetConsumingEnumerable(token))
                 {
-                    if (MediaClock.NowUs < retryAfterUs) { frame.Return(); continue; }
+                    if (_owner._playbackPaused || MediaClock.NowUs < retryAfterUs) { frame.Return(); continue; }
                     try
                     {
-                        var codec = _config.Codec;
-                        if (decoder is null || decoder.Codec != codec)
+                        bool shown;
+                        try
                         {
-                            decoder?.Dispose();
-                            decoder = null;
-#if ANDROID
-                            decoder = new VideoDecoder(codec, width: _config.Width, height: _config.Height, fps: _config.Fps);
-#else
-                            decoder = new VideoDecoder(codec);
-#endif
-                            if (!frame.Keyframe) RequestKeyframe("decoder da câmera novo", VideoTrack.Camera);
+                            if (decoder is null || opened != _config.Codec || _owner._cameraSurfaceChanged)
+                            {
+                                _owner._cameraSurfaceChanged = false;
+                                decoder?.Dispose();
+                                opened = _config.Codec;
+                                // O tamanho da câmera não vem na configuração: o decoder lê do próprio vídeo (até 720p).
+                                decoder = _owner.OpenDecoder?.Invoke(new DecoderRequest(VideoTrack.Camera, _config.Codec, 1280, 720, 30));
+                                if (!frame.Keyframe) RequestKeyframe("decoder da câmera novo", VideoTrack.Camera);
+                            }
+                            shown = decoder?.Decode(frame.Data, frame.Length, frame.TimestampUs) == true;
                         }
-                        DecodedFrame? image;
-                        try { image = decoder.Decode(frame.Data, frame.Length, frame.TimestampUs); }
                         finally { frame.Return(); }
-                        if (image is null) continue;
+                        if (!shown) continue;
                         _cameraDecoded.Add(1, MediaClock.NowUs);
-                        _cameraWidth = image.Width;
-                        _cameraHeight = image.Height;
-                        _owner.CameraFrameReady?.Invoke(image);
+                        (_cameraWidth, _cameraHeight) = decoder!.Size;
+                        if (!shownAny) { shownAny = true; _owner.FirstFrame?.Invoke(VideoTrack.Camera); }
                     }
                     catch (Exception exception) when (exception is not OperationCanceledException)
                     {
@@ -1051,28 +1043,6 @@ public sealed class ViewerSession : IAsyncDisposable
             {
                 decoder?.Dispose();
             }
-        }
-
-        private VideoDecoder CreateDecoder(D3D11VideoPresenter? presenter)
-        {
-            var profile = _config;
-            if (presenter is not null)
-            {
-                try
-                {
-#if ANDROID
-                    return new VideoDecoder(profile.Codec, presenter.DevicePointer, profile.Width, profile.Height, profile.Fps);
-#else
-                    return new VideoDecoder(profile.Codec, presenter.DevicePointer);
-#endif
-                }
-                catch (Exception exception) { Log.Warn($"Decoder no device do player falhou ({exception.Message}). Usando a CPU."); }
-            }
-#if ANDROID
-            return new VideoDecoder(profile.Codec, width: profile.Width, height: profile.Height, fps: profile.Fps);
-#else
-            return new VideoDecoder(profile.Codec);
-#endif
         }
 
         private async Task TickLoopAsync(CancellationToken token)
@@ -1164,7 +1134,7 @@ public sealed class ViewerSession : IAsyncDisposable
                     _config.VideoEnabled ? Quality.CodecLabel(_config.Codec) : "Opus", _config.Width, _config.Height,
                     _config.VideoEnabled ? _decoderLabel : "Opus · só áudio", expired + missing + superseded, fec, _config.Reason,
                     _config.Mode, audio?.Buffered.TotalMilliseconds ?? 0, audio?.PacketsRecovered ?? 0,
-                    _config.VideoEnabled ? 0 : kbps, _owner._gpuRendering == true,
+                    _config.VideoEnabled ? 0 : kbps, _config.VideoEnabled,
                     _cameraSeen ? _cameraDecoded.PerSecond(now) : 0, _cameraWidth, _cameraHeight)
                 {
                     TotalLossRate = totalLoss,
