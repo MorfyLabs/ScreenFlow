@@ -7,7 +7,7 @@ set -Eeuo pipefail
 # Execute como root.
 
 REPO_URL="https://github.com/MorfyLabs/ScreenFlow.git"
-BRANCH="claude/happy-sagan-ue8otr"
+BRANCH="main"
 SERVER_NAME="ScreenFlow VPS"
 SERVER_PORT="47810"
 MAX_STREAMS="4"
@@ -89,7 +89,7 @@ command -v rustc >/dev/null 2>&1 || die "rustc não ficou disponível."
 rustup toolchain install stable --profile minimal
 rustup default stable
 
-log "Baixando a branch Rust 2.0.0 e compilando somente o servidor de mídia/sala."
+log "Baixando o código da main e compilando somente o servidor de mídia/sala."
 BUILD_DIR="$(mktemp -d /opt/screenflow-v2-build.XXXXXX)"
 git clone --depth 1 --single-branch --branch "$BRANCH" "$REPO_URL" "$BUILD_DIR/source"
 (
