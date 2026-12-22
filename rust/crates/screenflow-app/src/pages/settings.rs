@@ -1192,7 +1192,7 @@ pub fn sticker_kb(value: f64) -> i32 {
 
 fn mixer_card(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, view: &mut SettingsView, actions: &mut Vec<SettingsAction>) {
     form::card(ui, theme, 22.0, |ui| {
-        form::card_header(ui, theme, Tile::Violet, "\u{E767}", "Mixer", "Três volumes separados, só do ScreenFlow: um não muda os outros e o volume do Windows fica como está. Vale na hora.");
+        form::card_header(ui, theme, Tile::Violet, "\u{E767}", "Mixer", "Três volumes separados, só do ScreenFlow: são os mesmos que aparecem no misturador do Windows, e mexer num lado muda o outro. Vale na hora.");
         if crate::ui::mixer::rows(ui, theme, gradients, &mut view.draft.mixer, false) {
             actions.push(SettingsAction::Mixer(view.draft.mixer.clone()));
         }

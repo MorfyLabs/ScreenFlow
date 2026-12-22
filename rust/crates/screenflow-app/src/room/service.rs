@@ -204,6 +204,8 @@ struct After {
 
 pub struct RoomService {
     self_id: Uuid,
+    /// O volume da voz é o da sessão de som no Windows.
+    pub(crate) system_mixer: bool,
     /// A sala da rede: todo mundo com o ScreenFlow aberto no Radmin, no Tailscale ou na mesma rede.
     pub(super) network: Server,
     /// Os servidores por rede, na ordem da lista.
@@ -277,6 +279,7 @@ impl RoomService {
         let active = spaces.iter().find(|server| server.id() == last).or(spaces.first()).and_then(Server::id);
         let mut service = Self {
             self_id,
+            system_mixer: false,
             network: Server::new(self_id, &store.current, None),
             spaces,
             active,
@@ -373,7 +376,7 @@ impl RoomService {
     fn open_network(&mut self, store: &mut SettingsStore) {
         let options = self.options(&store.current, None);
         let room = Arc::new(NetworkRoom::new(options, self.local(&store.current)));
-        open_room(&room, &store.current, self.muted);
+        open_room(&room, &store.current, self.muted, self.system_mixer);
         room.set_created_channels(&store.current.my_channels);
         // Quem está numa sala privada nunca cai na sala aberta da rede.
         if let Some(invite) = RoomInvite::parse(store.current.private_room_code.as_deref()) {
@@ -408,7 +411,7 @@ impl RoomService {
         };
         let options = self.options(&store.current, Some((options, adapter)));
         let room = Arc::new(NetworkRoom::new(options, self.local(&store.current)));
-        open_room(&room, &store.current, self.muted);
+        open_room(&room, &store.current, self.muted, self.system_mixer);
         room.use_space_key(&secret);
         room.set_control_signer(Some(self.signer.clone()));
         room.set_poll_signer(Some(self.signer.clone()));
@@ -1177,7 +1180,7 @@ impl RoomService {
     /// Os volumes do mixer mudaram.
     pub fn mixer_changed(&self, settings: &AppSettings) {
         for room in self.servers().filter_map(|server| server.room()) {
-            mixer_gains(room, settings);
+            mixer_gains(room, settings, self.system_mixer);
         }
     }
 
@@ -1231,7 +1234,7 @@ impl RoomService {
     /// As configurações foram gravadas: o nome, a foto, o status, a voz e os canais valem na hora.
     pub fn settings_saved(&mut self, settings: &AppSettings) {
         for room in self.servers().filter_map(|server| server.room()) {
-            voice_settings(room, settings);
+            voice_settings(room, settings, self.system_mixer);
         }
         if let Some(room) = self.network.room() {
             room.set_created_channels(&settings.my_channels);
@@ -1349,8 +1352,8 @@ fn open_blobs(folder: &std::path::Path, keep: Vec<String>) -> Option<Arc<RoomBlo
 }
 
 /// O que toda sala precisa saber antes de abrir.
-fn open_room(room: &NetworkRoom, settings: &AppSettings, muted: bool) {
-    voice_settings(room, settings);
+fn open_room(room: &NetworkRoom, settings: &AppSettings, muted: bool, system_mixer: bool) {
+    voice_settings(room, settings, system_mixer);
     // O volume de cada pessoa que você ajustou continua o mesmo nas próximas vezes.
     for id in settings.peer_volumes.iter().filter_map(|(key, _)| text::parse_guid_n(key)) {
         room.set_peer_volume(id, peer_volume(settings, id) as f32);
@@ -1361,7 +1364,7 @@ fn open_room(room: &NetworkRoom, settings: &AppSettings, muted: bool) {
     }
 }
 
-fn voice_settings(room: &NetworkRoom, settings: &AppSettings) {
+fn voice_settings(room: &NetworkRoom, settings: &AppSettings, system_mixer: bool) {
     room.set_microphone(settings.microphone_id.as_deref());
     room.set_speaker(settings.speaker_id.as_deref());
     room.set_push_to_talk(settings.push_to_talk);
@@ -1371,12 +1374,14 @@ fn voice_settings(room: &NetworkRoom, settings: &AppSettings) {
     room.set_noise_suppression(settings.voice_noise_suppression);
     room.set_leveler(settings.voice_leveler);
     room.set_sounds_enabled(settings.voice_sounds);
-    mixer_gains(room, settings);
+    mixer_gains(room, settings, system_mixer);
 }
 
 /// O volume da voz no mixer (e o dos sons do app, que a voz também toca).
-fn mixer_gains(room: &NetworkRoom, settings: &AppSettings) {
-    room.set_bus_gains(settings.mixer.voip_gain(), settings.mixer.app_sounds_gain());
+fn mixer_gains(room: &NetworkRoom, settings: &AppSettings, system_mixer: bool) {
+    // Com o Windows cuidando do volume da sessão da voz, a voz vai inteira (os sons de entrar e sair seguem a linha deles).
+    let voip = if system_mixer { 1.0 } else { settings.mixer.voip_gain() };
+    room.set_bus_gains(voip, settings.mixer.app_sounds_gain());
 }
 
 pub(super) fn guids(keys: &[String]) -> Vec<Uuid> {

@@ -69,7 +69,7 @@ pub fn show(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, panel: &mut Q
                 actions.push(QuickMixerAction::Changed(panel.mixer.clone()));
             }
             ui.add_space(6.0);
-            let note = ui.fonts_mut(|f| f.layout("Só o som do ScreenFlow: o volume do Windows fica como está.".into(), font(12.0, Weight::Regular), solid(theme, "TextSubtle"), rows.width()));
+            let note = ui.fonts_mut(|f| f.layout("Só o som do ScreenFlow: os mesmos volumes aparecem no misturador do Windows.".into(), font(12.0, Weight::Regular), solid(theme, "TextSubtle"), rows.width()));
             let (slot, _) = ui.allocate_exact_size(vec2(rows.width(), note.size().y), Sense::hover());
             ui.painter().galley(slot.min, note, Color32::PLACEHOLDER);
         });

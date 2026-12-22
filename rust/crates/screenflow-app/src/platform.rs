@@ -11,7 +11,7 @@ use screenflow_net::firewall::FirewallRule;
 use screenflow_net::local_networks::LocalNetworkAddress;
 use screenflow_netroom::room::MicrophoneOpener;
 use screenflow_session::media::PlaybackBackend;
-use screenflow_session::speaker_output::OutputRole;
+use screenflow_session::speaker_output::{AudioRole, OutputRole};
 use screenflow_session::stream_audio::OutputOpener;
 use screenflow_session::viewer::ViewerSession;
 use screenflow_update::updater::UpdateError;
@@ -133,6 +133,16 @@ pub trait Platform {
 
     /// Quem abre a caixa de som para cada uso.
     fn output(&self, _role: OutputRole) -> Option<OutputOpener> {
+        None
+    }
+
+    /// O volume de uma linha do mixer na sessão de som dela no sistema. `false`: o sistema não cuida disso.
+    fn mixer_set(&self, _role: AudioRole, _percent: i32, _muted: bool) -> bool {
+        false
+    }
+
+    /// O volume de uma linha que a pessoa mudou no misturador do sistema (nada: igual).
+    fn mixer_changed(&self, _role: AudioRole) -> Option<(i32, bool)> {
         None
     }
 

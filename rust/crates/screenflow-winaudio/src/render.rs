@@ -9,12 +9,12 @@
 //! `AUTOCONVERTPCM` da saída principal).
 
 use crate::com::{self, Shared};
+use crate::mixer;
 use crate::watch::OutputWatcher;
 use screenflow_room::log;
 use screenflow_session::speaker_output::{OutputRole, RenderPlatform};
 use screenflow_session::stream_audio::PlaybackSource;
 use std::any::Any;
-use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread::JoinHandle;
@@ -22,13 +22,12 @@ use std::time::Duration;
 use windows::Win32::Foundation::{CloseHandle, HANDLE, WAIT_OBJECT_0};
 use windows::Win32::Media::Audio::{
     AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM, AUDCLNT_STREAMFLAGS_EVENTCALLBACK, AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, DEVICE_STATE_ACTIVE,
-    IAudioClient, IAudioRenderClient, IAudioSessionControl2, IAudioSessionManager2, IMMDevice, IMMDeviceEnumerator, MMDeviceEnumerator, WAVEFORMATEX, eMultimedia,
-    eRender,
+    IAudioClient, IAudioRenderClient, IAudioSessionControl, IMMDevice, IMMDeviceEnumerator, ISimpleAudioVolume, MMDeviceEnumerator, WAVEFORMATEX, eMultimedia, eRender,
 };
 use windows::Win32::Media::Multimedia::WAVE_FORMAT_IEEE_FLOAT;
-use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance, CoTaskMemFree};
+use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance};
 use windows::Win32::System::Threading::{CreateEventW, GetCurrentThread, SetEvent, SetThreadPriority, THREAD_PRIORITY_HIGHEST, WaitForSingleObject};
-use windows::core::{GUID, HSTRING, Interface, PWSTR};
+use windows::core::{GUID, HSTRING};
 
 fn text(error: windows::core::Error) -> String {
     let message = error.message();
@@ -99,68 +98,13 @@ pub struct RenderStream {
     stop: Arc<AtomicBool>,
     done: Arc<(Mutex<bool>, Condvar)>,
     thread: Option<JoinHandle<()>>,
-}
-
-fn read_pwstr(value: PWSTR) -> String {
-    if value.is_null() {
-        return String::new();
-    }
-    // SAFETY: string do Windows terminada em zero, liberada aqui com CoTaskMemFree.
-    unsafe {
-        let text = value.to_string().unwrap_or_default();
-        CoTaskMemFree(Some(value.0 as *const _));
-        text
-    }
-}
-
-/// As sessões deste processo nesta saída: (controle, identificador da instância, identificador).
-fn own_sessions(device: &IMMDevice) -> windows::core::Result<Vec<(IAudioSessionControl2, String, String)>> {
-    let pid = std::process::id();
-    let mut found = Vec::new();
-    // SAFETY: chamadas COM com objetos válidos.
-    unsafe {
-        let manager: IAudioSessionManager2 = device.Activate(CLSCTX_ALL, None)?;
-        let sessions = manager.GetSessionEnumerator()?;
-        for index in 0..sessions.GetCount()? {
-            let Ok(control) = sessions.GetSession(index).and_then(|s| s.cast::<IAudioSessionControl2>()) else { continue };
-            if control.GetProcessId().ok() != Some(pid) {
-                continue;
-            }
-            let instance = control.GetSessionInstanceIdentifier().map(read_pwstr).unwrap_or_default();
-            let identifier = control.GetSessionIdentifier().map(read_pwstr).unwrap_or_default();
-            found.push((control, instance, identifier));
-        }
-    }
-    Ok(found)
+    /// Enquanto viver, o mixer ajusta o volume desta saída.
+    _volume: Option<Arc<Shared<ISimpleAudioVolume>>>,
 }
 
 /// O nome, o ícone e o grupo que o Windows mostra para a sessão desta função. Cada função ganha o próprio grupo: sem
-/// isso o misturador junta tudo o que é do mesmo processo numa barra só. A sessão é achada pelo identificador passado ao
-/// abrir o fluxo ou, se o Windows não o repete no texto, por ser nova neste processo. Só enfeite: se não achar a sessão,
-/// o som toca do mesmo jeito.
-fn name_session(device: &IMMDevice, session: GUID, name: &str, before: Option<&HashSet<String>>) {
-    let wanted = format!("{{{session:?}}}").to_lowercase();
-    match own_sessions(device) {
-        Ok(sessions) => {
-            let mut fresh = None;
-            for (control, instance, identifier) in sessions {
-                if instance.to_lowercase().contains(&wanted) || identifier.to_lowercase().contains(&wanted) {
-                    apply_name(&control, session, name);
-                    return;
-                }
-                if before.is_some_and(|before| !before.contains(&instance.to_lowercase())) {
-                    fresh = Some(control);
-                }
-            }
-            if let Some(control) = fresh {
-                apply_name(&control, session, name);
-            }
-        }
-        Err(error) => log::debug(&format!("Nome da sessão de áudio não aplicado: {}", text(error))),
-    }
-}
-
-fn apply_name(control: &IAudioSessionControl2, session: GUID, name: &str) {
+/// isso o misturador junta tudo o que é do mesmo processo numa barra só. Só enfeite: se falhar, o som toca do mesmo jeito.
+fn apply_name(control: &IAudioSessionControl, session: GUID, name: &str) {
     // SAFETY: controle válido; as strings vivem durante a chamada.
     unsafe {
         if let Err(error) = control.SetDisplayName(&HSTRING::from(name), std::ptr::null()) {
@@ -190,8 +134,6 @@ impl RenderStream {
             cbSize: 0,
         };
         let name = role.role.name();
-        let before: Option<HashSet<String>> =
-            session.map(|_| own_sessions(device).map(|s| s.into_iter().map(|(_, instance, _)| instance.to_lowercase()).collect()).unwrap_or_default());
         // SAFETY: chamadas COM com objetos válidos; o formato e o GUID vivem durante a chamada; o evento vive enquanto
         // a saída existir.
         let (client, render, event, buffer_frames) = unsafe {
@@ -204,13 +146,27 @@ impl RenderStream {
             let frames = client.GetBufferSize().map_err(text)?;
             (client, render, event, frames)
         };
+        // O controle e o volume desta sessão vêm do próprio fluxo (sem procurar entre as sessões do Windows).
+        let mut volume = None;
         if let Some(session) = session {
-            name_session(device, session, name, before.as_ref());
+            // SAFETY: cliente inicializado.
+            match unsafe { client.GetService::<IAudioSessionControl>() } {
+                Ok(control) => apply_name(&control, session, name),
+                Err(error) => log::debug(&format!("Nome da sessão de áudio não aplicado: {}", text(error))),
+            }
+            // SAFETY: idem.
+            match unsafe { client.GetService::<ISimpleAudioVolume>() } {
+                Ok(service) => {
+                    let service = Arc::new(Shared(service));
+                    mixer::opened(role.role, &service);
+                    volume = Some(service);
+                }
+                Err(error) => log::warn(&format!("O volume de {name} não vai seguir o mixer: {}", text(error))),
+            }
         }
         let client = Arc::new(Shared(client));
         let (stop, done) = (Arc::new(AtomicBool::new(false)), Arc::new((Mutex::new(false), Condvar::new())));
         let wait_ms = (latency_ms * 4).max(200) as u32;
-        let named = session.map(|session| (Shared(device.clone()), session, name));
         let thread = {
             let (client, render, event, stop, done) = (client.clone(), Shared(render), event.clone(), stop.clone(), done.clone());
             std::thread::Builder::new()
@@ -221,7 +177,7 @@ impl RenderStream {
                     com::ensure();
                     // SAFETY: muda só a prioridade desta thread.
                     let _ = unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST) };
-                    let failure = render_loop(&client.0, &render.0, &event.0, &source, buffer_frames, wait_ms, &stop, named);
+                    let failure = render_loop(&client.0, &render.0, &event.0, &source, buffer_frames, wait_ms, &stop);
                     if let Err(error) = failure {
                         log::warn(&format!("A saída de som \"{name}\" parou: {error}"));
                     }
@@ -233,32 +189,17 @@ impl RenderStream {
                 })
                 .map_err(|e| e.to_string())?
         };
-        Ok(Self { client, event, stop, done, thread: Some(thread) })
+        Ok(Self { client, event, stop, done, thread: Some(thread), _volume: volume })
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn render_loop(
     client: &IAudioClient, render: &IAudioRenderClient, event: &Event, source: &PlaybackSource, buffer_frames: u32, wait_ms: u32, stop: &Arc<AtomicBool>,
-    named: Option<(Shared<IMMDevice>, GUID, &'static str)>,
 ) -> Result<(), String> {
     let mut scratch = Vec::<f32>::new();
     fill(render, source, buffer_frames, &mut scratch)?;
     // SAFETY: cliente inicializado.
     unsafe { client.Start() }.map_err(text)?;
-    // Com o fluxo rodando o Windows já lista a sessão: confirma nome, ícone e grupo. Fora desta thread, que não pode
-    // atrasar o som.
-    if let Some((device, session, name)) = named {
-        let stopped = stop.clone();
-        let _ = std::thread::Builder::new().name("ScreenFlow nome da saída de som".into()).spawn(move || {
-            let device = device;
-            std::thread::sleep(Duration::from_millis(400));
-            com::ensure();
-            if !stopped.load(Ordering::SeqCst) {
-                name_session(&device.0, session, name, None);
-            }
-        });
-    }
     while !stop.load(Ordering::SeqCst) {
         // Sem evento por um tempo (dispositivo parado): tenta de novo.
         // SAFETY: evento válido enquanto a saída existir.

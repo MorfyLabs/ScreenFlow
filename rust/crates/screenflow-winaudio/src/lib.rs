@@ -15,6 +15,8 @@ pub mod capture;
 #[cfg(windows)]
 pub mod com;
 #[cfg(windows)]
+pub mod mixer;
+#[cfg(windows)]
 pub mod platform;
 #[cfg(windows)]
 pub mod devices;

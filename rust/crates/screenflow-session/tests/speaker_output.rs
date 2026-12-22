@@ -175,7 +175,7 @@ fn each_role_has_the_session_and_name_of_the_csharp_version() {
     assert_eq!(uuid_text(AudioRole::Streams.session()), "5c1f6a52-6d3a-4b6e-9d1c-2f7a0e5b1a03");
     assert_eq!(AudioRole::Streams.name(), "ScreenFlow · Transmissões");
     assert_eq!(AudioRole::Voice.name(), "ScreenFlow · Voz da chamada");
-    assert_eq!(AudioRole::Notifications.name(), "ScreenFlow · Avisos");
+    assert_eq!(AudioRole::Notifications.name(), "ScreenFlow · Sons do aplicativo");
 }
 
 fn uuid_text(value: u128) -> String {

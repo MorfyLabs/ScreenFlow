@@ -34,7 +34,7 @@ impl AudioRole {
     pub fn name(self) -> &'static str {
         match self {
             AudioRole::Voice => "ScreenFlow · Voz da chamada",
-            AudioRole::Notifications => "ScreenFlow · Avisos",
+            AudioRole::Notifications => "ScreenFlow · Sons do aplicativo",
             AudioRole::Streams => "ScreenFlow · Transmissões",
         }
     }

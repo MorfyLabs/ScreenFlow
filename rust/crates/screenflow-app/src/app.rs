@@ -173,6 +173,8 @@ pub struct App {
     /// Quando procurar uma versão nova sozinho de novo.
     next_update_check: Instant,
     /// A tela das Configurações aberta no último quadro (para saber quando ela acabou de aparecer).
+    /// Quando olhar de novo o misturador do Windows.
+    mixer_read_at: Instant,
     shown_nav: Option<Nav>,
     desk: desk::DeskState,
     jobs: jobs::Jobs,
@@ -275,7 +277,7 @@ impl App {
             jobs,
             popups: PopupLimiter::default(),
             sounds: SoundPlayer::new(setup.platform.output(OutputRole::app_sounds("Som de aviso", AudioRole::Notifications))),
-            clips: SoundPlayer::new(setup.platform.output(OutputRole::app_sounds("Som do chat", AudioRole::Voice))),
+            clips: SoundPlayer::new(setup.platform.output(OutputRole::app_sounds("Som do chat", AudioRole::Notifications))),
             voice_keys: Default::default(),
             photos: Default::default(),
             asks: Vec::new(),
@@ -320,8 +322,10 @@ impl App {
             updates: UpdateService::new(setup.updates, move || wake()),
             next_update_check: Instant::now(),
             shown_nav: None,
+            mixer_read_at: Instant::now(),
             desk: desk::DeskState::new(startup.in_tray),
         };
+        app.rooms.system_mixer = app.apply_mixer();
         app.sounds_changed();
         app.start_desk();
         app.trim_gifs();
@@ -356,6 +360,7 @@ impl App {
         self.sync_calls(ctx);
         self.sync_desk(ctx);
         self.sync_relay(ctx);
+        self.sync_mixer(ctx);
         self.sync_mic_test();
     }
 
@@ -501,9 +506,51 @@ impl App {
     /// As caixas de som e os volumes dos sons do app, como estão nas configurações.
     fn sounds_changed(&self) {
         let settings = &self.store.current;
-        let gain = settings.mixer.app_sounds_gain();
+        // No Windows o volume é o da sessão de som: aqui vai inteiro.
+        let gain = if self.rooms.system_mixer { 1.0 } else { settings.mixer.app_sounds_gain() };
         self.sounds.configure(settings.resolve_notification_speaker(), gain);
         self.clips.configure(settings.speaker_id.as_deref(), gain);
+    }
+
+    /// Os três volumes do mixer vão para as sessões de som do sistema. `false`: quem aplica é o próprio app.
+    fn apply_mixer(&self) -> bool {
+        let m = &self.store.current.mixer;
+        let lines = [(AudioRole::Voice, m.voip_percent, m.voip_muted), (AudioRole::Streams, m.streams_percent, m.streams_muted), (AudioRole::Notifications, m.app_sounds_percent, m.app_sounds_muted)];
+        lines.into_iter().fold(false, |handled, (role, percent, muted)| self.platform.mixer_set(role, percent, muted) || handled)
+    }
+
+    /// O que a pessoa mudou no misturador do Windows volta para o mixer do ScreenFlow (olhado uma vez por segundo).
+    fn sync_mixer(&mut self, ctx: &egui::Context) {
+        if !self.rooms.system_mixer {
+            return;
+        }
+        let now = Instant::now();
+        let every = std::time::Duration::from_secs(1);
+        if now >= self.mixer_read_at {
+            self.mixer_read_at = now + every;
+            let mut mixer = self.store.current.mixer.clone();
+            for role in [AudioRole::Voice, AudioRole::Streams, AudioRole::Notifications] {
+                let Some((percent, muted)) = self.platform.mixer_changed(role) else { continue };
+                let line = match role {
+                    AudioRole::Voice => (&mut mixer.voip_percent, &mut mixer.voip_muted),
+                    AudioRole::Streams => (&mut mixer.streams_percent, &mut mixer.streams_muted),
+                    AudioRole::Notifications => (&mut mixer.app_sounds_percent, &mut mixer.app_sounds_muted),
+                };
+                (*line.0, *line.1) = (percent, muted);
+            }
+            if mixer != self.store.current.mixer {
+                self.model.settings.draft.mixer = mixer.clone();
+                self.model.quick_mixer.mixer = mixer.clone();
+                self.store.current.mixer = mixer;
+                self.save_soon();
+                self.rooms.mixer_changed(&self.store.current);
+                ctx.request_repaint();
+            }
+        }
+        // Só há o que olhar com som tocando: numa chamada ou assistindo.
+        if self.rooms.voice_server().is_some() || !self.watching.is_empty() {
+            ctx.request_repaint_after(every);
+        }
     }
 
     /// Grava as configurações; o que não deu certo vai para o log com o que se queria guardar.
@@ -702,6 +749,7 @@ impl App {
                 // O mixer vale e grava na hora (o `MixerPanel`), sem esperar "Salvar alterações".
                 self.store.current.mixer = mixer;
                 self.save("o mixer");
+                self.apply_mixer();
                 self.sounds_changed();
                 self.rooms.mixer_changed(&self.store.current);
             }

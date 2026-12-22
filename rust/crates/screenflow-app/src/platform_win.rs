@@ -14,7 +14,7 @@ use screenflow_netroom::room::MicrophoneOpener;
 use screenflow_room::log;
 use screenflow_session::media::PlaybackBackend;
 use screenflow_session::microphone::MicrophoneInput;
-use screenflow_session::speaker_output::{OutputRole, output_opener};
+use screenflow_session::speaker_output::{AudioRole, OutputRole, output_opener};
 use screenflow_session::stream_audio::OutputOpener;
 use screenflow_session::viewer::ViewerSession;
 use screenflow_session::voice_engine::VoiceInput;
@@ -148,6 +148,15 @@ impl Platform for Windows {
 
     fn output(&self, role: OutputRole) -> Option<OutputOpener> {
         Some(output_opener(Arc::new(WindowsSpeakers), role))
+    }
+
+    fn mixer_set(&self, role: AudioRole, percent: i32, muted: bool) -> bool {
+        screenflow_winaudio::mixer::set(role, percent, muted);
+        true
+    }
+
+    fn mixer_changed(&self, role: AudioRole) -> Option<(i32, bool)> {
+        screenflow_winaudio::mixer::changed(role)
     }
 
     fn microphone(&self) -> Option<MicrophoneOpener> {
