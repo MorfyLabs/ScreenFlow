@@ -79,6 +79,7 @@ impl App {
 
     /// Troca o tema da janela, da moldura e dos ícones.
     pub(super) fn set_theme(&mut self, ctx: &Context, theme: Theme) {
+        self.watching.set_color(theme.color.id);
         self.shell.set_theme(ctx, theme);
         self.apply_frame();
     }
@@ -212,6 +213,7 @@ impl App {
             }
             TrayCommand::OpenRoom => {
                 self.model.showing_direct = false;
+                self.model.page = None;
                 self.show_window(ctx);
             }
             TrayCommand::Exit => self.exit(ctx),

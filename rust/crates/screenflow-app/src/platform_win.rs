@@ -10,12 +10,14 @@ use crate::win::{clipboard, dialogs, taskbar};
 use screenflow_net::local_networks::{self, LocalNetworkAddress};
 use screenflow_netroom::room::MicrophoneOpener;
 use screenflow_room::log;
+use screenflow_session::media::PlaybackBackend;
 use screenflow_session::microphone::MicrophoneInput;
 use screenflow_session::speaker_output::{OutputRole, output_opener};
 use screenflow_session::stream_audio::OutputOpener;
 use screenflow_session::voice_engine::VoiceInput;
 use screenflow_update::updater::{self, UpdateError};
 use screenflow_winaudio::{WindowsMicrophones, WindowsSpeakers};
+use screenflow_windows::backend::WindowsPlayback;
 use std::path::{Path, PathBuf};
 use std::ptr::{null, null_mut};
 use std::sync::Arc;
@@ -30,12 +32,13 @@ pub struct Windows {
     data: PathBuf,
     events: Events,
     shell: Shell,
+    playback: Arc<WindowsPlayback>,
 }
 
 impl Windows {
     /// `window`: a janela do app; `data`: a pasta de dados; `events`: por onde chega o que vem de fora da janela.
     pub fn new(window: Option<Handle>, data: PathBuf, events: Events) -> Self {
-        Windows { window, data, shell: Shell::start(events.clone()), events }
+        Windows { window, data, shell: Shell::start(events.clone()), events, playback: Arc::default() }
     }
 }
 
@@ -148,6 +151,15 @@ impl Platform for Windows {
             let input = MicrophoneInput::new(Arc::new(WindowsMicrophones), device)?;
             Ok(Box::new(input) as Box<dyn VoiceInput>)
         }))
+    }
+
+    fn playback(&self) -> Option<Arc<dyn PlaybackBackend>> {
+        Some(self.playback.clone())
+    }
+
+    fn screen(&self) -> Option<(i32, i32, i32)> {
+        let screens = screenflow_wincapture::discovery::monitors();
+        screens.iter().map(|m| (m.width, m.height, m.refresh_rate_hz)).reduce(|a, b| (a.0.max(b.0), a.1.max(b.1), a.2.max(b.2)))
     }
 
     fn watch_key(&self, key: u16, changed: Arc<dyn Fn(bool) + Send + Sync>) -> Option<KeyWatch> {

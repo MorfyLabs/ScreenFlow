@@ -28,6 +28,9 @@ pub fn model() -> Model {
     };
     Model {
         version: "v2.0.0".into(),
+        page: None,
+        call: Default::default(),
+        watch: Default::default(),
         me: Me { name: "Gamer do Sofá".into(), palette: 1, status: Status::Online, status_text: "Disponível".into(), ..Default::default() },
         servers: vec![
             server("s1", "Noite de Jogos", 1, "RADMIN", 3, Connection::Online),

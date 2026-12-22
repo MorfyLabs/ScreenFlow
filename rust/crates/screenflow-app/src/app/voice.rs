@@ -2,6 +2,7 @@
 //! está falando agora.
 
 use super::{App, Command};
+use crate::model::Page;
 use crate::pages::settings::Nav;
 use crate::platform::KeyWatch;
 use crate::ui::toast::ToastKind;
@@ -19,6 +20,8 @@ pub(super) struct VoiceKeys {
     /// A tecla olhada agora e quem olha.
     watching: Option<(String, Option<KeyWatch>)>,
     next_speaking: Option<Instant>,
+    /// Desde quando você está na voz.
+    since: Option<Instant>,
 }
 
 impl App {
@@ -70,6 +73,10 @@ impl App {
         if let Some(room) = self.rooms.voice_room() {
             room.leave_voice();
         }
+        // Sem transmissões abertas, a chamada fecha junto.
+        if self.model.page == Some(Page::Call) && self.watching.is_empty() {
+            self.model.page = None;
+        }
     }
 
     /// A cada volta: a tecla de falar só é olhada na voz, e o anel de quem fala segue o som.
@@ -85,11 +92,20 @@ impl App {
                 self.voice_keys.watching = Some((key, watch));
             }
         }
+        self.model.call.in_voice = self.rooms.in_voice();
+        self.model.call.suggested = self.rooms.active().suggested_voice_channel().to_owned();
         if !self.rooms.in_voice() {
+            self.voice_keys.since = None;
             self.voice_keys.next_speaking = None;
             return;
         }
         let now = Instant::now();
+        let seconds = (now - *self.voice_keys.since.get_or_insert(now)).as_secs();
+        let time = format!("{}:{:02}:{:02}", seconds / 3600, seconds / 60 % 60, seconds % 60);
+        if let Some(channel) = self.model.server.voice.iter_mut().find(|channel| channel.current) {
+            channel.time_text.clone_from(&time);
+        }
+        self.model.call.time_text = time;
         if self.voice_keys.next_speaking.is_none_or(|at| now >= at) {
             self.voice_keys.next_speaking = Some(now + SPEAKING_EVERY);
             self.rooms.update_speaking();

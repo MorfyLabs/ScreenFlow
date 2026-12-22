@@ -149,6 +149,18 @@ pub enum Center {
     Direct,
     /// Um canal do servidor aberto.
     Channel,
+    /// Uma tela por cima do que estava aberto.
+    Call,
+    Watch,
+    Transmit,
+}
+
+/// Uma tela que abre no lugar da conversa ou do Início.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Page {
+    Call,
+    Watch,
+    Transmit,
 }
 
 /// Tudo o que a moldura mostra.
@@ -161,6 +173,10 @@ pub struct Model {
     pub direct_unread: u32,
     /// O Início (mensagens diretas) está aberto na coluna.
     pub showing_direct: bool,
+    /// A chamada, "Assistir" ou "Transmitir" no centro (nada: a conversa ou o Início).
+    pub page: Option<Page>,
+    pub call: crate::pages::call::CallView,
+    pub watch: crate::pages::watch::WatchView,
     pub home_section: HomeSection,
     pub direct_search: String,
     pub notifications_unread: u32,
@@ -186,6 +202,12 @@ pub struct Model {
 
 impl Model {
     pub fn center(&self) -> Center {
+        match self.page {
+            Some(Page::Call) => return Center::Call,
+            Some(Page::Watch) => return Center::Watch,
+            Some(Page::Transmit) => return Center::Transmit,
+            None => {}
+        }
         match (self.showing_direct, self.direct.iter().any(|row| row.selected)) {
             (false, _) => Center::Channel,
             (true, true) => Center::Direct,

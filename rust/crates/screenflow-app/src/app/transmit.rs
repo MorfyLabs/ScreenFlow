@@ -9,6 +9,9 @@ impl App {
         None
     }
 
+    /// Ver a sua própria transmissão, no seu quadro da chamada.
+    pub(super) fn watch_self(&mut self, _ctx: &Context) {}
+
     pub(super) fn open_transmit(&mut self, _ctx: &Context) {}
 
     pub(super) fn stop_broadcast(&mut self, _ctx: &Context) {}

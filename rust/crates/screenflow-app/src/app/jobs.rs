@@ -68,6 +68,11 @@ impl App {
         }
     }
 
+    /// Joga fora o que as threads deixaram (o programa está fechando).
+    pub(super) fn discard_jobs(&mut self) {
+        while self.jobs.done.try_recv().is_ok() {}
+    }
+
     /// Abre o seletor de arquivos do Windows; `then` só roda se algo foi escolhido.
     pub(super) fn pick(&self, dialog: FileDialog, then: impl FnOnce(&mut App, &Context, Vec<PathBuf>) + Send + 'static) {
         let post = self.jobs.post();

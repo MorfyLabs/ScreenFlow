@@ -11,6 +11,7 @@ use screenflow_room::blob::{MAX_AVATAR_BYTES, RoomBlobRef};
 use screenflow_room::blob_store::RoomBlobStore;
 use screenflow_room::private_room::RoomInvite;
 use screenflow_room::status::UserStatus;
+use screenflow_protocol::discovery::DiscoveryAnnouncement;
 use screenflow_room::{call, channels, log, status, text};
 use screenflow_session::stream_audio::OutputOpener;
 use screenflow_settings::settings::{AppSettings, SettingsStore};
@@ -212,6 +213,22 @@ impl RoomService {
     pub fn active_mut(&mut self) -> &mut Server {
         self.changed = true;
         &mut self.open
+    }
+
+    /// As transmissões anunciadas nas redes deste PC.
+    pub fn hosts(&self) -> Vec<DiscoveryAnnouncement> {
+        self.open.room().map(|room| room.hosts().into_iter().map(|host| host.announcement).collect()).unwrap_or_default()
+    }
+
+    /// De quem é a transmissão neste endereço, e os outros endereços em que ela atende.
+    pub fn live_stream_at(&self, host: &str) -> Option<(Uuid, Vec<IpAddr>)> {
+        let address: IpAddr = host.parse().ok()?;
+        self.open.room()?.peers().into_iter().filter(|peer| peer.presence.live()).find_map(|peer| {
+            let first = peer.watch_address();
+            let mut addresses = vec![first];
+            addresses.extend(peer.presence.live_addresses.iter().flatten().filter(|a| **a != first));
+            addresses.contains(&address).then_some((peer.id, addresses))
+        })
     }
 
     /// A porta em que as salas estão (nada com a rede desligada).

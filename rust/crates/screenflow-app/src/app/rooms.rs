@@ -16,7 +16,7 @@ use screenflow_room::notifications::NotificationTarget;
 impl App {
     /// Trata o que chegou das salas e, se algo mudou, passa para as telas.
     pub(super) fn sync_rooms(&mut self, ctx: &Context) {
-        let front = !self.model.showing_direct && in_front(ctx);
+        let front = self.model.center() == Center::Channel && in_front(ctx);
         let news = self.rooms.poll(&mut self.store, front);
         if front && !self.chat_in_front {
             self.rooms.active_mut().mark_read();
@@ -48,6 +48,7 @@ impl App {
             ChannelAction::OpenText(id) => {
                 let Some(name) = self.rooms.active().text_by_key(&id).map(|row| row.channel.name.clone()) else { return };
                 self.rooms.active_mut().select_text(&mut self.store, Some(&name), self.chat_in_front);
+                self.model.page = None;
                 self.model.chat.focus = true;
                 if self.chat_in_front {
                     self.channel_notices_seen();
@@ -72,6 +73,7 @@ impl App {
         match action {
             DockAction::Leave => self.leave_voice(ctx),
             DockAction::OpenCall => self.open_call(ctx),
+            DockAction::Remote => self.toggle_control(),
             _ => log::info("Isso ainda não foi passado para esta versão."),
         }
     }
@@ -79,6 +81,7 @@ impl App {
     /// Mostra um canal de texto de um servidor (nada: a sala da rede), o destino de um aviso.
     pub(super) fn open_channel(&mut self, _ctx: &Context, _server: Option<uuid::Uuid>, channel: Option<&str>) {
         self.model.showing_direct = false;
+        self.model.page = None;
         self.rooms.active_mut().select_text(&mut self.store, channel, true);
     }
 
@@ -102,6 +105,11 @@ impl App {
                 if let Some(row) = chat.composer_row {
                     let at = egui::pos2(row.max.x - stickers::WIDTH, row.min.y - 8.0 - stickers::HEIGHT);
                     self.model.stickers.open_at(ctx, at);
+                }
+            }
+            ChatAction::WatchActivity => {
+                if let Some(person) = chat.activity.as_ref().and_then(|a| a.id.parse().ok()) {
+                    self.watch_person(ctx, person);
                 }
             }
             ChatAction::TogglePeople => self.model.columns.people = Some(chat.people_width == 0.0),

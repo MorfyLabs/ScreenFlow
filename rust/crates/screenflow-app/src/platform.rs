@@ -7,6 +7,7 @@ use crate::pages::settings::Device;
 use egui::Color32;
 use screenflow_net::local_networks::LocalNetworkAddress;
 use screenflow_netroom::room::MicrophoneOpener;
+use screenflow_session::media::PlaybackBackend;
 use screenflow_session::speaker_output::OutputRole;
 use screenflow_session::stream_audio::OutputOpener;
 use screenflow_update::updater::UpdateError;
@@ -92,6 +93,16 @@ pub trait Platform {
 
     /// Quem abre o microfone.
     fn microphone(&self) -> Option<MicrophoneOpener> {
+        None
+    }
+
+    /// O som das transmissões que você assiste.
+    fn playback(&self) -> Option<Arc<dyn PlaybackBackend>> {
+        None
+    }
+
+    /// A maior tela deste PC: a largura, a altura e quantas vezes por segundo ela atualiza.
+    fn screen(&self) -> Option<(i32, i32, i32)> {
         None
     }
 

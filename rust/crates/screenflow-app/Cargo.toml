@@ -14,10 +14,13 @@ path = "src/main.rs"
 winresource = "0.1.34"
 
 [dependencies]
+base64 = "0.22"
 chrono = "0.4.46"
 egui = { version = "0.38", default-features = false, features = ["default_fonts"] }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "bmp", "gif", "webp", "tiff"] }
 tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd"] }
+screenflow-control = { path = "../screenflow-control" }
+screenflow-ffmpeg = { path = "../screenflow-ffmpeg" }
 screenflow-media = { path = "../screenflow-media" }
 screenflow-room = { path = "../screenflow-room" }
 screenflow-settings = { path = "../screenflow-settings" }
@@ -34,6 +37,8 @@ rand_core = { version = "0.6", features = ["getrandom"] }
 eframe = { version = "0.38", default-features = false, features = ["wgpu", "default_fonts", "clipboard"] }
 raw-window-handle = "0.6"
 screenflow-winaudio = { path = "../screenflow-winaudio" }
+screenflow-wincapture = { path = "../screenflow-wincapture" }
+screenflow-windows = { path = "../screenflow-windows" }
 windows = { version = "0.62", features = [
     "Data_Xml_Dom",
     "Foundation",

@@ -88,7 +88,7 @@ impl Shell {
             // Com a sala desligada, o aviso dela ocupa o lugar dos canais, da conversa e do seu cartão.
             let blocked = model.is_blocked();
             let place = model.center();
-            let people = !blocked && place != Center::Home && model.columns.shows_people(body.width(), place == Center::Direct);
+            let people = !blocked && matches!(place, Center::Direct | Center::Channel) && model.columns.shows_people(body.width(), place == Center::Direct);
             let (left_width, people_width) = model.columns.widths(body.width(), people);
             (model.chat.people_width, model.direct_chat.people_width) = (people_width, people_width);
             let left = Rect::from_min_size(rest.min, vec2(if blocked { 0.0 } else { left_width }, rest.height()));

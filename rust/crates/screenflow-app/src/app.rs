@@ -1,6 +1,7 @@
 //! O app por trás da janela: guarda o estado das telas, trata o que elas pedem e liga os serviços. Não sabe nada do
 //! Windows (o que é dele vem pelo [`Platform`]), então a janela inteira roda também nos testes.
 
+mod asks;
 mod calls;
 mod desk;
 mod direct;
@@ -120,6 +121,11 @@ pub struct App {
     clips: SoundPlayer,
     voice_keys: voice::VoiceKeys,
     photos: photos::PhotoCache,
+    /// As perguntas esperando resposta, uma de cada vez.
+    asks: Vec<asks::Ask>,
+    watching: watch::Watching,
+    /// Gravar as configurações daqui a pouco (o que muda a cada pixel arrastado).
+    save_at: Option<Instant>,
 }
 
 impl App {
@@ -162,6 +168,7 @@ impl App {
             wake: wake.clone(),
         };
         let rooms = RoomService::new(room, &mut store);
+        let store_color = store.current.color_theme.clone();
         let mut app = App {
             shell,
             model,
@@ -172,6 +179,9 @@ impl App {
             clips: SoundPlayer::new(setup.platform.output(OutputRole::app_sounds("Som do chat", AudioRole::Voice))),
             voice_keys: Default::default(),
             photos: Default::default(),
+            asks: Vec::new(),
+            watching: watch::Watching::new(store_color.as_deref()),
+            save_at: None,
             platform: setup.platform,
             images: settings::Images::default(),
             machine: screenflow_settings::dotnet::machine_name(),
@@ -211,6 +221,10 @@ impl App {
         }
         self.finish_jobs(ctx);
         self.sync_voice(ctx);
+        self.sync_watch(ctx);
+        if self.save_at.is_some_and(|at| now >= at) {
+            self.save("as escolhas do player");
+        }
         self.sync_rooms(ctx);
         self.sync_desk(ctx);
     }
@@ -219,24 +233,48 @@ impl App {
     pub fn ui(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
         // Escondida perto do relógio, a janela não gasta a placa de vídeo: o resto do trabalho é do `logic`.
+        self.show_player_windows(&ctx);
         if self.desk.hidden {
             return;
         }
+        if self.show_fullscreen(ui, &ctx) {
+            self.show_asks(ui, &ctx);
+            return self.show_toasts(ui, &ctx);
+        }
         resize_borders(&ctx);
-        let mut chat = Vec::new();
+        if self.model.center() == Center::Watch {
+            self.fill_watch(&ctx);
+        }
+        let (mut chat, mut home, mut call, mut watch, mut player) = (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
+        let (me, watching) = (self.rooms.self_id().to_string(), &mut self.watching);
         self.shell.show(ui, &mut self.model, |ui, theme, gradients, model| match model.center() {
             Center::Home => {
-                for action in crate::pages::home::show(ui, theme, gradients, &mut model.home) {
-                    if let crate::pages::home::HomeAction::Tab(tab) = action {
-                        crate::pages::home::select_tab(&mut model.home, &mut model.home_section, tab);
-                    }
-                }
+                home = crate::pages::home::show(ui, theme, gradients, &mut model.home);
             }
+            Center::Call => {
+                let (streams, focus) = (watching.streams(), model.call.focus.clone());
+                let mut draw = |ui: &mut egui::Ui, index: usize, rect: Rect| watching.draw(ui, index, rect, focus.as_deref(), &mut player);
+                call = crate::pages::call::show(ui, theme, gradients, model, &me, &streams, &mut draw);
+            }
+            Center::Watch => watch = crate::pages::watch::show(ui, theme, gradients, &mut model.watch),
+            Center::Transmit => {}
             Center::Direct => chat = crate::pages::chat::show(ui, theme, gradients, &mut model.direct_chat),
             Center::Channel => chat = crate::pages::chat::show(ui, theme, gradients, &mut model.chat),
         });
         for action in chat {
             self.chat_action(&ctx, action);
+        }
+        for action in home {
+            self.home_action(&ctx, action);
+        }
+        for action in call {
+            self.call_action(&ctx, action);
+        }
+        for action in watch {
+            self.watch_action(&ctx, action);
+        }
+        for (id, action) in player {
+            self.player_action(&ctx, id, action);
         }
         self.model.notifications_unread = self.center.unread_count().max(0) as u32;
         self.show_notices(ui, &ctx);
@@ -249,11 +287,8 @@ impl App {
             }
         }
         self.show_settings(ui, &ctx);
-        // Os avisos rápidos por cima de tudo, até das Configurações.
-        let toasts = &mut self.toasts;
-        for command in self.shell.overlay(ui, |ui, theme, _| toasts.show(ui, theme)) {
-            self.run(&ctx, command);
-        }
+        self.show_asks(ui, &ctx);
+        self.show_toasts(ui, &ctx);
         for action in std::mem::take(&mut self.shell.actions) {
             self.shell_action(&ctx, action);
         }
@@ -261,9 +296,34 @@ impl App {
         self.sync_rooms(&ctx);
     }
 
+    /// Os avisos rápidos por cima de tudo, até das Configurações.
+    fn show_toasts(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        let toasts = &mut self.toasts;
+        for command in self.shell.overlay(ui, |ui, theme, _| toasts.show(ui, theme)) {
+            self.run(ctx, command);
+        }
+    }
+
+    fn home_action(&mut self, ctx: &egui::Context, action: crate::pages::home::HomeAction) {
+        use crate::pages::home::HomeAction;
+        match action {
+            HomeAction::Tab(tab) => crate::pages::home::select_tab(&mut self.model.home, &mut self.model.home_section, tab),
+            HomeAction::Watch(id) => {
+                if let Ok(person) = Uuid::parse_str(&id) {
+                    self.watch_person(ctx, person);
+                }
+            }
+            _ => log::info("Isso ainda não foi passado para esta versão."),
+        }
+    }
+
     /// Avisa as salas que saiu e grava o que faltou do histórico das notificações ao fechar.
     pub fn on_exit(&mut self) {
         self.platform.set_tray(None);
+        self.stop_watching();
+        if self.save_at.is_some() {
+            self.save("as escolhas do player");
+        }
         self.rooms.stop(&self.store.current);
         if let Some(persistence) = &mut self.persistence {
             persistence.close();
@@ -290,11 +350,17 @@ impl App {
 
     /// Grava as configurações; o que não deu certo vai para o log com o que se queria guardar.
     fn save(&mut self, what: &str) -> bool {
+        self.save_at = None;
         let saved = self.store.save();
         if let Err(error) = &saved {
             log::warn(&format!("Não deu para guardar {what}: {error}"));
         }
         saved.is_ok()
+    }
+
+    /// Grava daqui a meio segundo: o volume e a câmera do player mudam muitas vezes seguidas.
+    fn save_soon(&mut self) {
+        self.save_at.get_or_insert_with(|| Instant::now() + std::time::Duration::from_millis(500));
     }
 
     fn open_link(&self, target: &str) {
@@ -437,6 +503,7 @@ impl App {
                     self.rooms.settings_saved(&self.store.current);
                     self.presence_settings_saved();
                     self.sounds_changed();
+                    self.stream_speaker_changed();
                 }
                 if let Some(problem) = problem {
                     self.model.settings.start_with_windows = !start;
@@ -552,7 +619,10 @@ impl App {
                 self.store.current.theme = i32::from(mode == Mode::Light);
                 self.save("o tema");
             }
-            Action::OpenDirect => self.model.showing_direct = true,
+            Action::OpenDirect => {
+                self.model.showing_direct = true;
+                self.model.page = None;
+            }
             Action::HomeSection(crate::model::HomeSection::Stickers) => {
                 if let Some(item) = self.shell.sticker_item {
                     self.model.stickers.open_at(ctx, item.right_top() + egui::vec2(8.0 + 14.0, -40.0 + 14.0));
@@ -560,12 +630,16 @@ impl App {
             }
             Action::HomeSection(section) => {
                 let model = &mut self.model;
+                model.page = None;
                 for row in &mut model.direct {
                     row.selected = false;
                 }
                 crate::pages::home::select_section(&mut model.home, &mut model.home_section, section);
             }
-            Action::OpenServer(_) => self.model.showing_direct = false,
+            Action::OpenServer(_) => {
+                self.model.showing_direct = false;
+                self.model.page = None;
+            }
             Action::OpenMixer => {
                 if let Some(button) = self.shell.mixer_button {
                     self.model.quick_mixer.toggle(ctx, button, &self.store.current.mixer);
