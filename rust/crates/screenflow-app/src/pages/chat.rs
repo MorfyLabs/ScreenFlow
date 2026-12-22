@@ -612,6 +612,11 @@ fn composer(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect, b
 
     let field = Rect::from_min_size(pos2(attach.max.x + 2.0, row.min.y), vec2(block.field, block.height));
     let id = ui.scope_id().with("escrever");
+    if !chat.insert.is_empty() {
+        let text = std::mem::take(&mut chat.insert);
+        popups::insert(ui, id, &mut chat.composer, &text, MAX_LENGTH);
+        actions.push(ChatAction::Typed);
+    }
     if std::mem::take(&mut chat.focus) && open {
         ui.memory_mut(|m| m.request_focus(id));
     }

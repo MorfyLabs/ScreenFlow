@@ -4,6 +4,7 @@
 
 #[cfg(windows)]
 pub mod authenticode;
+pub mod fetch;
 pub mod gamepad_driver;
 pub mod integrity;
 pub mod radmin;

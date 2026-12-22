@@ -19,6 +19,14 @@ use windows::core::HSTRING;
 /// Liga o processo ao atalho do instalador: é o que faz os avisos do Windows aparecerem com o nome e o ícone certos.
 pub const APP_USER_MODEL_ID: &str = "Morfy3D.ScreenFlow";
 
+/// O país do idioma do Windows ("pt-BR" → "BR").
+pub fn country() -> Option<String> {
+    let mut name = [0u16; 85];
+    let length = unsafe { windows::Win32::Globalization::GetUserDefaultLocaleName(&mut name) };
+    let name = String::from_utf16_lossy(&name[..(length.max(1) - 1) as usize]);
+    name.rsplit('-').next().filter(|part| part.len() == 2 && *part != name).map(str::to_owned)
+}
+
 /// Texto para as funções "W" do Windows, com o zero no fim.
 pub fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain(std::iter::once(0)).collect()

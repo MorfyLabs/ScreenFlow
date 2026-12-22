@@ -168,6 +168,11 @@ pub trait Platform {
         None
     }
 
+    /// O país do Windows, em duas letras ("BR").
+    fn country(&self) -> Option<String> {
+        None
+    }
+
     /// Quem abre vídeo e som para virar figurinha (roda em qualquer thread).
     fn media_reader(&self) -> Option<crate::sticker_source::MediaReader> {
         None

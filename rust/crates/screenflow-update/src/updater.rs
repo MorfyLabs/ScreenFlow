@@ -225,6 +225,10 @@ pub(crate) enum GetError {
 /// O cliente HTTPS dos downloads: o HTTPS do Windows, 10 minutos no máximo, sem seguir redirecionamentos sozinho
 /// (cada um é conferido por [`get_trusted`]).
 pub(crate) fn agent(user_agent: &str) -> Agent {
+    agent_with(user_agent, Duration::from_secs(10 * 60))
+}
+
+pub(crate) fn agent_with(user_agent: &str, timeout: Duration) -> Agent {
     #[cfg(windows)]
     let tls = TlsConfig::builder().provider(TlsProvider::NativeTls).root_certs(RootCerts::PlatformVerifier).build();
     // Fora do Windows (só nos testes) o rustls com o ring, que não precisa de compilador C no Windows. O aviso de
@@ -238,7 +242,7 @@ pub(crate) fn agent(user_agent: &str) -> Agent {
         .build();
     Agent::config_builder()
         .tls_config(tls)
-        .timeout_global(Some(Duration::from_secs(10 * 60)))
+        .timeout_global(Some(timeout))
         .max_redirects(0)
         .http_status_as_error(false)
         .user_agent(user_agent)

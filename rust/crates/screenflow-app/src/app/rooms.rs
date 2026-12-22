@@ -4,7 +4,6 @@ use super::App;
 use crate::channels::{ChannelAction, DockAction};
 use crate::model::Center;
 use crate::pages::chat::ChatAction;
-use crate::pages::stickers;
 use crate::room::rows::Clock;
 use crate::room::service::News;
 use crate::room::view;
@@ -175,13 +174,8 @@ impl App {
                     self.remove_server(id);
                 }
             }
-            // Em cima da caixa de escrever, com a borda direita junto da dela.
-            ChatAction::Stickers => {
-                if let Some(row) = chat.composer_row {
-                    let at = egui::pos2(row.max.x - stickers::WIDTH, row.min.y - 8.0 - stickers::HEIGHT);
-                    self.model.stickers.open_at(ctx, at);
-                }
-            }
+            ChatAction::Stickers => self.open_web_picker(ctx, super::web_media::Tab::Emojis),
+            ChatAction::Gifs => self.open_web_picker(ctx, super::web_media::Tab::Gifs),
             ChatAction::OpenProfile(id) => {
                 if let Ok(id) = id.parse() {
                     self.open_profile(ctx, id);

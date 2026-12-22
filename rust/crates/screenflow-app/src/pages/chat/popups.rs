@@ -31,6 +31,18 @@ fn set_caret(ui: &Ui, id: Id, at: usize) {
     ui.memory_mut(|m| m.request_focus(id));
 }
 
+/// Põe um texto onde está o cursor (no fim, se a caixa nunca teve um).
+pub(super) fn insert(ui: &Ui, id: Id, value: &mut String, text: &str, max: usize) {
+    let length = value.chars().count();
+    if length + text.chars().count() > max {
+        return;
+    }
+    let at = caret(ui, id).unwrap_or(length).min(length);
+    let byte = value.char_indices().nth(at).map_or(value.len(), |(i, _)| i);
+    value.insert_str(byte, text);
+    set_caret(ui, id, at + text.chars().count());
+}
+
 /// Troca as letras `from..to` por `value` e deixa o cursor depois dele.
 fn replace(ui: &Ui, id: Id, value: &mut String, (from, to): (usize, usize), with: &str) {
     let byte = |at: usize| value.char_indices().nth(at).map_or(value.len(), |(i, _)| i);

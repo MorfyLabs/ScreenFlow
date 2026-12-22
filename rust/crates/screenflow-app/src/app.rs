@@ -24,6 +24,7 @@ mod voice_notes;
 mod watch;
 mod channel_menus;
 mod people;
+mod web_media;
 mod windows;
 
 pub(crate) use chat::PENDING_PICTURE;
@@ -132,6 +133,7 @@ pub struct App {
     files: files::Files,
     voices: voice_notes::VoiceNotes,
     chat_stickers: stickers::ChatStickers,
+    thumbs: web_media::Thumbs,
     /// Os arquivos soltos na janela com outra por cima.
     dropped: Vec<PathBuf>,
     /// Quando o aviso de um castigo foi refeito pela última vez.
@@ -270,6 +272,7 @@ impl App {
             files,
             voices,
             chat_stickers: Default::default(),
+            thumbs: Default::default(),
             dropped: Vec::new(),
             restriction_at: None,
             menu: None,

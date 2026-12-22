@@ -260,6 +260,8 @@ pub struct ChatView {
     pub focus: bool,
     /// Onde ficou a caixa de escrever no último quadro (o painel das figurinhas abre em cima dela).
     pub composer_row: Option<egui::Rect>,
+    /// O que entra no texto, onde está o cursor (os emojis escolhidos).
+    pub insert: String,
     /// "Ana está digitando…" e se alguém está gravando um áudio.
     pub typing: Option<(String, bool)>,
     /// A mensagem que está sendo respondida: "Respondendo a Ana" e um pedaço do texto.
