@@ -4,41 +4,19 @@
 
 use crate::APP_NAME;
 use crate::release::Version;
-use crate::updater::{GetError, agent, get_trusted};
+use crate::updater::agent;
+use crate::vendor::{self, Step, Vendor, VendorError};
 use screenflow_net::radmin::{self, HOME_PAGE, KNOWN_INSTALLER, KNOWN_VERSION, MAX_BYTES, MIN_BYTES};
 use screenflow_room::log;
-use std::fs::{self, File};
-use std::io::{Read, Write};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
+use std::sync::atomic::AtomicBool;
 use ureq::Agent;
 
-/// O que deu errado: a explicação para mostrar, ou a pessoa recusou a permissão do Windows.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum RadminError {
-    Cancelled,
-    Failed(String),
-}
-
-fn failed(message: impl Into<String>) -> RadminError {
-    RadminError::Failed(message.into())
-}
-
-const OFFLINE: &str = "Não deu para baixar o Radmin VPN. Confira a internet e tente de novo, ou baixe pelo site.";
-const TOO_LARGE: &str = "O arquivo do Radmin VPN veio grande demais.";
-
-fn https_only(url: Option<&str>) -> bool {
-    url.is_some_and(|url| url.starts_with("https://"))
-}
-
-fn try_delete(path: &Path) {
-    let _ = fs::remove_file(path);
-}
+const RADMIN: Vendor = Vendor { product: "Radmin VPN", publisher: radmin::PUBLISHER, min: MIN_BYTES as u64, max: MAX_BYTES as u64 };
 
 /// O link do instalador mais novo da página oficial e a versão (ou os da última conhecida, se a página não abrir).
 fn find(agent: &Agent) -> (String, String) {
-    let page = get_trusted(agent, HOME_PAGE, https_only).ok().filter(|r| r.status().is_success());
-    let html = page.and_then(|mut r| r.body_mut().with_config().limit(8 * 1024 * 1024).read_to_string().ok());
-    match html.and_then(|html| radmin::find_installer(&html, HOME_PAGE)) {
+    match vendor::page(agent, HOME_PAGE).and_then(|html| radmin::find_installer(&html, HOME_PAGE)) {
         Some(link) => (link.absolute.clone(), radmin::version_of(&link)),
         None => {
             log::warn("A página do Radmin VPN não abriu ou não tem o link do instalador: usando a última versão conhecida.");
@@ -47,99 +25,18 @@ fn find(agent: &Agent) -> (String, String) {
     }
 }
 
-fn download(agent: &Agent, url: &str, path: &Path, progress: &mut dyn FnMut(f64)) -> Result<(), RadminError> {
-    let mut response = get_trusted(agent, url, https_only).map_err(|error| match error {
-        GetError::Untrusted => failed("O download do Radmin VPN foi desviado para um endereço sem HTTPS."),
-        GetError::Network(_) => failed(OFFLINE),
-    })?;
-    if !response.status().is_success() {
-        return Err(failed(OFFLINE));
-    }
-    let total = response.body().content_length().unwrap_or(0);
-    let max = MAX_BYTES as u64;
-    if total > max {
-        return Err(failed(TOO_LARGE));
-    }
-    let mut source = response.body_mut().with_config().limit(max + 1).reader();
-    let mut target = File::create(path).map_err(|_| failed(OFFLINE))?;
-    let (mut buffer, mut read) = (vec![0u8; 128 * 1024], 0u64);
-    loop {
-        let n = source.read(&mut buffer).map_err(|_| failed(OFFLINE))?;
-        if n == 0 {
-            break;
-        }
-        read += n as u64;
-        if read > max {
-            return Err(failed(TOO_LARGE));
-        }
-        target.write_all(&buffer[..n]).map_err(|error| failed(format!("O download do Radmin VPN falhou ({error}). Tente de novo.")))?;
-        if total > 0 {
-            progress((read as f64 / total as f64).min(1.0));
-        }
-    }
-    if read < MIN_BYTES as u64 || (total > 0 && read != total) {
-        return Err(failed("O download do Radmin VPN veio incompleto. Tente de novo."));
-    }
-    Ok(())
-}
-
-/// Baixa, confere e instala, contando em `status` o que está fazendo. Demora: chame fora da thread da tela.
-pub fn install(current: Version, status: &mut dyn FnMut(String)) -> Result<(), RadminError> {
-    status("Procurando a versão mais nova do Radmin VPN…".into());
+/// Baixa, confere e instala, contando em `step` o que está fazendo. Demora: chame fora da thread da tela.
+pub fn install(current: Version, cancel: &AtomicBool, step: &mut dyn FnMut(Step)) -> Result<(), VendorError> {
+    step(Step::text("Procurando a versão mais nova do Radmin VPN…"));
     let agent = agent(&format!("{APP_NAME}/{current}"));
     let (url, version) = find(&agent);
-    let folder = std::env::temp_dir().join(format!("{APP_NAME}-radmin"));
-    fs::create_dir_all(&folder).map_err(|error| failed(format!("O download do Radmin VPN falhou ({error}). Tente de novo.")))?;
-    let path = folder.join(format!("Radmin_VPN_{version}.exe"));
-    let mut last = -1;
-    let result = download(&agent, &url, &path, &mut |part| {
-        let percent = (part * 100.0) as i32;
-        if std::mem::replace(&mut last, percent) != percent {
-            status(format!("Baixando o Radmin VPN {version}… {percent}%"));
-        }
-    })
-    .and_then(|()| run(&path, status));
-    try_delete(&path);
+    let path = RADMIN.temporary("radmin", &format!("Radmin_VPN_{version}.exe"))?;
+    let result = RADMIN.download(&agent, &url, &path, &version, cancel, step).and_then(|_| {
+        let code = RADMIN.run(&path, None, radmin::SILENT_ARGUMENTS, cancel, step)?;
+        radmin::explain_exit_code(code).map_or(Ok(()), |problem| Err(VendorError::Failed(problem)))
+    });
+    vendor::try_delete(&path);
     result
-}
-
-/// Confere a assinatura e roda. O arquivo fica aberto sem deixar ninguém trocá-lo da conferência até o fim.
-#[cfg(windows)]
-fn run(path: &Path, status: &mut dyn FnMut(String)) -> Result<(), RadminError> {
-    use crate::authenticode::{Kind, verify};
-    use crate::shell::{RunError, run_as_admin_and_wait};
-    use std::os::windows::fs::OpenOptionsExt;
-    status("Conferindo a assinatura digital da Famatech…".into());
-    let guard = fs::OpenOptions::new().read(true).share_mode(1).open(path).map_err(|_| failed("O instalador do Radmin VPN não abriu."))?;
-    let signature = verify(path);
-    if signature.kind != Kind::Valid {
-        log::warn(&format!("Assinatura do instalador do Radmin VPN não conferiu (0x{:08X}).", signature.code));
-        return Err(failed(if signature.kind == Kind::Unsigned {
-            "O instalador baixado não tem assinatura digital. Ele foi apagado por segurança."
-        } else {
-            "A assinatura digital do instalador baixado não confere. Ele foi apagado por segurança."
-        }));
-    }
-    let signer = signature.signer.unwrap_or_default();
-    if !signer.to_ascii_lowercase().starts_with(&radmin::PUBLISHER.to_ascii_lowercase()) {
-        return Err(failed(format!("O instalador baixado foi assinado por \"{signer}\", não pela Famatech. Ele foi apagado por segurança.")));
-    }
-    status("Instalando o Radmin VPN… Aceite o pedido de permissão do Windows.".into());
-    let code = run_as_admin_and_wait(path, radmin::SILENT_ARGUMENTS, &std::sync::atomic::AtomicBool::new(false));
-    drop(guard);
-    match code {
-        Ok(code) => {
-            log::info(&format!("Instalador do Radmin VPN terminou com o código {code}."));
-            radmin::explain_exit_code(code as i32).map_or(Ok(()), |problem| Err(failed(problem)))
-        }
-        Err(RunError::Refused | RunError::Cancelled) => Err(RadminError::Cancelled),
-        Err(RunError::Windows(_)) => Err(failed("O instalador do Radmin VPN não abriu.")),
-    }
-}
-
-#[cfg(not(windows))]
-fn run(_: &Path, _: &mut dyn FnMut(String)) -> Result<(), RadminError> {
-    Err(failed("O Radmin VPN só instala no Windows."))
 }
 
 #[cfg(not(windows))]

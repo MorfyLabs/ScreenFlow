@@ -7,6 +7,7 @@ use crate::pages::settings::Device;
 use crate::web_player::{WebContent, WebParent, WebView};
 use egui::Color32;
 use screenflow_control::area::ScreenRect;
+use screenflow_net::firewall::FirewallRule;
 use screenflow_net::local_networks::LocalNetworkAddress;
 use screenflow_netroom::room::MicrophoneOpener;
 use screenflow_session::media::PlaybackBackend;
@@ -16,6 +17,17 @@ use screenflow_session::viewer::ViewerSession;
 use screenflow_update::updater::UpdateError;
 use std::path::Path;
 use std::sync::Arc;
+
+/// O Firewall do Windows. Tudo aqui demora: chame fora da thread da tela.
+#[derive(Clone, Copy)]
+pub struct FirewallTools {
+    /// Todas estas regras existem.
+    pub exist: fn(&[FirewallRule]) -> bool,
+    /// Ainda há a regra geral das versões antigas.
+    pub legacy: fn() -> bool,
+    /// Cria as regras do app e (se vierem) as do servidor deste PC; o Windows pede permissão.
+    pub create: fn(&[FirewallRule], Option<&[FirewallRule]>) -> bool,
+}
 
 /// Tira um quadro de um vídeo e diz a duração dele em segundos.
 pub type VideoPreview = fn(&Path) -> (Option<image::RgbaImage>, i32);
@@ -157,6 +169,16 @@ pub trait Platform {
     /// O que o Windows faz para quem transmite (nada: este PC não transmite).
     fn studio(&self) -> Option<Arc<dyn crate::studio::Studio>> {
         None
+    }
+
+    /// O firewall (nada: este sistema não tem o do Windows).
+    fn firewall(&self) -> Option<FirewallTools> {
+        None
+    }
+
+    /// Como a tela é capturada neste PC, para o diagnóstico.
+    fn capture_name(&self) -> &'static str {
+        "indisponível"
     }
 
     /// Os arquivos ou a imagem copiados (nada: só texto, ou vazio).

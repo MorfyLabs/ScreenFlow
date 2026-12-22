@@ -91,6 +91,8 @@ pub enum News {
     Public(String, bool),
     /// Uma enquete nova de outra pessoa, em que você pode votar: o servidor e a pergunta.
     Poll(Uuid, String, String),
+    /// O chat não está sendo guardado na pasta: o erro.
+    ArchiveFailed(String),
 }
 
 /// O que chega das outras threads.
@@ -103,14 +105,18 @@ pub(super) enum Event {
     Tailscale(Vec<IpAddr>),
     /// Um pacote dos servidores públicos.
     Public(Vec<u8>, SocketAddr),
+    /// A pasta do chat guardado abriu (ou não), na abertura com este número.
+    Archive(u64, super::archive::Opened),
+    /// Uma gravação do chat guardado falhou.
+    ArchiveFailed(u64, String),
 }
 
 /// O que se guarda para abrir mais salas depois.
-struct Kit {
-    network: Network,
+pub(super) struct Kit {
+    pub(super) network: Network,
     version: String,
     data: PathBuf,
-    stickers: Arc<StickerLibrary>,
+    pub(super) stickers: Arc<StickerLibrary>,
     identity_key: Option<String>,
     speaker: Option<OutputOpener>,
     microphone: Option<MicrophoneOpener>,
@@ -143,6 +149,7 @@ impl std::fmt::Debug for News {
             Self::Pending(name) => write!(f, "Pending({name})"),
             Self::Public(text, _) => write!(f, "Public({text})"),
             Self::Poll(id, _, question) => write!(f, "Poll({id}, {question})"),
+            Self::ArchiveFailed(error) => write!(f, "ArchiveFailed({error})"),
         }
     }
 }
@@ -196,7 +203,7 @@ struct After {
 pub struct RoomService {
     self_id: Uuid,
     /// A sala da rede: todo mundo com o ScreenFlow aberto no Radmin, no Tailscale ou na mesma rede.
-    network: Server,
+    pub(super) network: Server,
     /// Os servidores por rede, na ordem da lista.
     pub(super) spaces: Vec<Server>,
     /// O servidor aberto no chat (nada: a sala da rede).
@@ -205,7 +212,10 @@ pub struct RoomService {
     pub(super) list: SpaceStore,
     /// Quando a lista foi para o disco pela última vez.
     saved: Option<Instant>,
-    kit: Kit,
+    pub(super) kit: Kit,
+    pub(super) archive: super::archive::Archive,
+    /// O nome que cada pessoa bloqueada tinha nesta sessão.
+    pub(super) blocked_names: HashMap<Uuid, String>,
     signer: Arc<SpaceSigner>,
     /// O número da última sala aberta.
     serial: u64,
@@ -221,9 +231,9 @@ pub struct RoomService {
     polls_seen: HashSet<Uuid>,
     routes: Routes,
     pub(super) hub: Option<Arc<RoomHub>>,
-    sender: Sender<Event>,
+    pub(super) sender: Sender<Event>,
     events: Receiver<Event>,
-    wake: Arc<dyn Fn() + Send + Sync>,
+    pub(super) wake: Arc<dyn Fn() + Send + Sync>,
     /// As fotos e imagens deste PC (a mesma pasta da versão em C#).
     pub(super) blobs: Option<Arc<RoomBlobStore>>,
     faces: Faces,
@@ -268,6 +278,8 @@ impl RoomService {
             active,
             list,
             saved: None,
+            archive: Default::default(),
+            blocked_names: HashMap::new(),
             signer,
             serial: 0,
             ticking: None,
@@ -323,6 +335,7 @@ impl RoomService {
             self.open_space(store, index);
         }
         self.publish_routes();
+        self.update_archive(&store.current);
         if self.kit.network == Network::Real {
             self.start_ticking();
         }
@@ -441,6 +454,18 @@ impl RoomService {
         }
         for index in 0..self.spaces.len() {
             self.call_tailscale(index);
+        }
+    }
+
+    /// A sala da rede passou a ir pelo servidor (não precisa chamar os PCs do Tailscale) ou voltou a ir direto.
+    pub(super) fn tailscale_through_server(&self, settings: &AppSettings, on: bool) {
+        let Some(room) = self.network.room() else { return };
+        for address in &self.tailscale {
+            if !on {
+                room.add_manual_peer(*address, None);
+            } else if !settings.room_peers.iter().any(|peer| peer.parse() == Ok(*address)) {
+                room.remove_manual_peer(*address);
+            }
         }
     }
 
@@ -612,6 +637,7 @@ impl RoomService {
             hub.set_public_packet_handler(None);
         }
         self.save_spaces();
+        self.close_archive();
         for server in self.servers_mut() {
             server.stop(settings);
         }
@@ -709,6 +735,12 @@ impl RoomService {
                 }
                 Event::Public(data, from) => self.public_packet(store, &data, from, &mut news),
                 Event::Tailscale(peers) => self.tailscale_changed(&store.current, peers),
+                Event::Archive(turn, opened) => self.archive_opened(&store.current, turn, opened),
+                Event::ArchiveFailed(turn, error) => {
+                    if self.archive_failed(turn, &error) {
+                        news.push(News::ArchiveFailed(error));
+                    }
+                }
             }
         }
         for (serial, after) in after {
@@ -755,6 +787,15 @@ impl RoomService {
 
     fn room_event(&mut self, store: &mut SettingsStore, front: bool, serial: u64, event: RoomEvent, after: &mut HashMap<u64, After>, news: &mut Vec<News>) {
         let active = self.active;
+        // O que é da sala da rede vai também para o chat guardado.
+        if serial == self.network.serial && self.network.room.is_some() {
+            match &event {
+                RoomEvent::MessageReceived(message) => self.archive_message(message),
+                RoomEvent::MessageDeleted(author, id) => self.archive_deletion(*author, *id),
+                RoomEvent::BlobReceived(id, _) => self.archive_blob(id),
+                _ => {}
+            }
+        }
         // De uma sala que já fechou: não conta mais.
         let Some(server) = self.by_serial(serial) else { return };
         let after = after.entry(serial).or_default();
@@ -984,6 +1025,10 @@ impl RoomService {
 
     /// Bloqueia (ou desbloqueia) alguém só para você: nada dessa pessoa chega mais.
     pub fn set_blocked(&mut self, store: &mut SettingsStore, id: Uuid, blocked: bool) {
+        if let Some(person) = self.person(id) {
+            let name = person.name.clone();
+            self.blocked_names.insert(id, name);
+        }
         let key = id.simple().to_string();
         let list = &mut store.current.blocked_peers;
         list.retain(|peer| *peer != key);
@@ -1147,6 +1192,7 @@ impl RoomService {
         if let Some(room) = self.network.room() {
             room.set_created_channels(&settings.my_channels);
         }
+        self.update_archive(settings);
         self.announce(settings);
         for server in self.servers_mut() {
             server.refresh(settings);
@@ -1288,7 +1334,7 @@ fn mixer_gains(room: &NetworkRoom, settings: &AppSettings) {
     room.set_bus_gains(settings.mixer.voip_gain(), settings.mixer.app_sounds_gain());
 }
 
-fn guids(keys: &[String]) -> Vec<Uuid> {
+pub(super) fn guids(keys: &[String]) -> Vec<Uuid> {
     keys.iter().filter_map(|key| text::parse_guid_n(key)).collect()
 }
 

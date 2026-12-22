@@ -2,7 +2,7 @@
 
 use crate::desk::{DeskEvent, FileDialog, Hotkeys, NativeNotice, Picked, Tray, Watch};
 use crate::pages::settings::Device;
-use crate::platform::{CaptureNote, Frame, KeyWatch, Platform, RemoteCapture};
+use crate::platform::{CaptureNote, FirewallTools, Frame, KeyWatch, Platform, RemoteCapture};
 use crate::startup_win;
 use crate::studio::Studio;
 use crate::studio_win::WindowsStudio;
@@ -192,6 +192,15 @@ impl Platform for Windows {
 
     fn web_view(&self, parent: &crate::web_player::WebParent, content: &crate::web_player::WebContent, wake: Box<dyn Fn()>) -> Option<Box<dyn crate::web_player::WebView>> {
         crate::win::web_view::open(self.window, parent, content, wake)
+    }
+
+    fn firewall(&self) -> Option<FirewallTools> {
+        use screenflow_update::firewall::{create_rules, legacy_rule_exists, rules_exist};
+        Some(FirewallTools { exist: rules_exist, legacy: legacy_rule_exists, create: create_rules })
+    }
+
+    fn capture_name(&self) -> &'static str {
+        if screenflow_wincapture::wgc::is_supported() { "Windows.Graphics.Capture" } else { "DXGI Desktop Duplication" }
     }
 
     fn country(&self) -> Option<String> {

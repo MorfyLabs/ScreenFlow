@@ -30,6 +30,7 @@ screenflow-netroom = { path = "../screenflow-netroom" }
 screenflow-protocol = { path = "../screenflow-protocol" }
 screenflow-security = { path = "../screenflow-security" }
 screenflow-session = { path = "../screenflow-session" }
+screenflow-server = { path = "../screenflow-server" }
 screenflow-update = { path = "../screenflow-update" }
 uuid = "1"
 zeroize = "1"

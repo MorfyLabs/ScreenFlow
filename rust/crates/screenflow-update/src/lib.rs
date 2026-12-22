@@ -5,13 +5,17 @@
 #[cfg(windows)]
 pub mod authenticode;
 pub mod fetch;
+#[cfg(windows)]
+pub mod firewall;
 pub mod gamepad_driver;
 pub mod integrity;
 pub mod radmin;
 pub mod release;
 #[cfg(windows)]
 mod shell;
+pub mod tailscale;
 pub mod updater;
+pub mod vendor;
 
 /// O nome do app (pasta de dados, User-Agent, pasta temporária da atualização).
 pub const APP_NAME: &str = "ScreenFlow";

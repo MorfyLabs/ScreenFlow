@@ -133,7 +133,7 @@ impl App {
         let has_vpn = t.networks.iter().any(|n| matches!(n.kind, NetworkKind::Radmin | NetworkKind::Tailscale));
         v.vpn = (!has_vpn && settings.server_role != ServerRole::Join).then(|| {
             if let Some(status) = &t.vpn_status {
-                VpnMissing { text: status.clone(), button: "Instalar o Radmin VPN" }
+                VpnMissing { text: status.text.clone(), button: "Instalar o Radmin VPN" }
             } else if t.vpn_installed {
                 VpnMissing {
                     text: "Nenhuma VPN conectada. O Radmin VPN está instalado, mas sem rede ativa: abra o Radmin, entre na mesma rede que os outros e clique em Tentar de novo. Quem usa o Tailscale: ligue o Tailscale.".into(),

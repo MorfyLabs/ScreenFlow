@@ -6,7 +6,7 @@ use std::path::Path;
 use std::ptr::null_mut;
 use windows_sys::Win32::Foundation::{CloseHandle, GetLastError};
 use windows_sys::Win32::UI::Shell::{SEE_MASK_NOASYNC, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW};
-use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+use windows_sys::Win32::UI::WindowsAndMessaging::{SW_HIDE, SW_SHOWNORMAL};
 
 fn wide(text: &std::ffi::OsStr) -> Vec<u16> {
     text.encode_wide().chain(Some(0)).collect()
@@ -46,6 +46,15 @@ pub enum RunError {
 
 /// Roda como administrador (o Windows pede permissão), na pasta do arquivo, e espera terminar: o código de saída.
 pub fn run_as_admin_and_wait(path: &Path, arguments: &str, cancel: &std::sync::atomic::AtomicBool) -> Result<u32, RunError> {
+    run_elevated(path, arguments, SW_SHOWNORMAL, cancel)
+}
+
+/// O mesmo, sem mostrar a janela do programa.
+pub fn run_hidden_as_admin(path: &Path, arguments: &str, cancel: &std::sync::atomic::AtomicBool) -> Result<u32, RunError> {
+    run_elevated(path, arguments, SW_HIDE, cancel)
+}
+
+fn run_elevated(path: &Path, arguments: &str, show: i32, cancel: &std::sync::atomic::AtomicBool) -> Result<u32, RunError> {
     use windows_sys::Win32::Foundation::WAIT_TIMEOUT;
     use windows_sys::Win32::System::Threading::{GetExitCodeProcess, WaitForSingleObject};
     let file = wide(path.as_os_str());
@@ -59,7 +68,7 @@ pub fn run_as_admin_and_wait(path: &Path, arguments: &str, cancel: &std::sync::a
     info.lpFile = file.as_ptr();
     info.lpParameters = parameters.as_ptr();
     info.lpDirectory = folder.as_ptr();
-    info.nShow = SW_SHOWNORMAL;
+    info.nShow = show;
     if unsafe { ShellExecuteExW(&mut info) } == 0 {
         let code = unsafe { GetLastError() };
         return Err(if code == 1223 { RunError::Refused } else { RunError::Windows(code) });

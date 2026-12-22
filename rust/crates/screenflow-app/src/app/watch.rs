@@ -212,7 +212,7 @@ impl App {
         let Some(who) = self.rooms.person(person).filter(|p| p.live).cloned() else { return };
         let mode = who.party.then_some(StreamMode::AudioOnly);
         if who.via_server {
-            let Some((host, port)) = self.store.current.server_endpoint().filter(|_| self.store.current.server_role != ServerRole::None) else {
+            let Some((host, port, server_password)) = self.server_access() else {
                 let text = format!("{} está transmitindo pelo servidor. Entre no mesmo servidor em Configurações › Servidor para assistir.", who.name);
                 return self.toasts.push_with(ToastKind::Info, text, "Configurações", super::Command::Settings(Nav::Server));
             };
@@ -223,7 +223,7 @@ impl App {
                     host,
                     port,
                     stream_id: Some(person.simple().to_string()),
-                    server_password: self.store.current.server_password.clone(),
+                    server_password,
                     name: Some(who.name),
                     mode,
                     person: Some(person),
@@ -784,7 +784,7 @@ impl App {
             // Pelo servidor: o endereço já é o dele, e a senha é a do servidor em uso.
             Some(stream) => WatchRequest {
                 stream_id: Some(stream.clone()),
-                server_password: self.store.current.server_password.clone(),
+                server_password: self.server_access().and_then(|(_, _, password)| password),
                 name: Some(found.host_name.clone()),
                 ..direct
             },

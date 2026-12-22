@@ -4,13 +4,15 @@
 use super::rows::{self, ChannelSource, Conversation, Person, VoiceState};
 use super::space::{Space, lock};
 use crate::model::Connection;
-use screenflow_netroom::NetworkRoom;
+use screenflow_netroom::{NetworkRoom, RoomServerState};
 use screenflow_room::channels::{self, RoomChannel, RoomChannelKind};
 use screenflow_room::packet::{ChatImage, RoomChatMessage};
 use screenflow_room::presence::{ChannelNotifyMode, channel_notifications};
 use screenflow_room::net_time::NetTime;
 use screenflow_room::room_state::RoomPeer;
+use screenflow_room::server::RoomChannelOperation;
 use screenflow_room::spaces::SpaceChannel;
+use screenflow_server::channel_store;
 use screenflow_room::{attachments::{ChatFile, ChatReply, ChatSticker, ChatVoice}, call, log, mentions};
 use screenflow_settings::settings::{AppSettings, SettingsStore};
 use std::collections::HashMap;
@@ -690,8 +692,12 @@ impl Server {
             return Ok(());
         }
         let Some(channel) = channels::create(kind, Some(name)) else { return Err("Escolha um nome com letras ou números.".into()) };
-        if !self.has_channel(&channel) {
-            self.no_server_channels()?;
+        // Um canal que só aparece pela conversa (o servidor já não tem) é criado de novo nele.
+        let known = self.has_channel(&channel) && (!self.via_server() || channel.is_default() || self.on_server.iter().any(|c| c.same(&channel)));
+        if !known && self.via_server() {
+            self.renamed.remove(&channel.key());
+            self.change_on_server(RoomChannelOperation::Create, &channel, None)?;
+        } else if !known {
             if store.current.my_channels.len() >= channels::MAX_PER_PERSON {
                 let max = channels::MAX_PER_PERSON;
                 return Err(format!("Cada PC cria até {max} canais. Apague um dos seus (botão direito no canal) para criar outro."));
@@ -725,7 +731,9 @@ impl Server {
         } else if renamed.is_default() || self.has_channel(&renamed) {
             return Err("Já existe um canal com esse nome.".into());
         }
-        self.no_server_channels()?;
+        if self.via_server() {
+            return self.change_on_server(RoomChannelOperation::Rename, channel, Some(&renamed));
+        }
         let Some(index) = store.current.my_channels.iter().position(|c| c.same(channel)) else {
             return Err("Só quem criou o canal pode mudar o nome dele.".into());
         };
@@ -743,7 +751,9 @@ impl Server {
             self.space_channel_edited(store, deleted);
             return Ok(());
         }
-        self.no_server_channels()?;
+        if self.via_server() {
+            return self.change_on_server(RoomChannelOperation::Delete, channel, None);
+        }
         let before = store.current.my_channels.len();
         store.current.my_channels.retain(|c| !c.same(channel));
         if store.current.my_channels.len() == before {
@@ -757,9 +767,21 @@ impl Server {
         Ok(())
     }
 
-    /// Criar, renomear e apagar canais do servidor ScreenFlow ainda não passou para esta versão: não finge que deu certo.
-    fn no_server_channels(&self) -> Result<(), String> {
-        if self.via_server() { Err("A sala ainda não entrou no servidor. Espere conectar para mexer nos canais.".into()) } else { Ok(()) }
+    /// Confere com as regras do servidor ScreenFlow e manda a mudança: os canais ficam guardados nele. A lista muda quando
+    /// ele responde.
+    fn change_on_server(&self, operation: RoomChannelOperation, channel: &RoomChannel, renamed: Option<&RoomChannel>) -> Result<(), String> {
+        let connected = |room: &&Arc<NetworkRoom>| room.server_status().is_some_and(|status| status.state == RoomServerState::Connected);
+        let Some(room) = self.room.as_ref().filter(connected) else {
+            return Err("A sala ainda não entrou no servidor. Espere conectar para mexer nos canais.".into());
+        };
+        if let Some(problem) = channel_store::problem(&self.on_server, operation, channel, renamed) {
+            return Err(problem);
+        }
+        if room.change_server_channel(operation, channel.kind, &channel.name, renamed.map(|c| c.name.as_str())) {
+            Ok(())
+        } else {
+            Err("A sala ainda não entrou no servidor.".into())
+        }
     }
 
     fn has_channel(&self, channel: &RoomChannel) -> bool {

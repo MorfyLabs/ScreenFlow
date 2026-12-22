@@ -18,6 +18,8 @@ use screenflow_settings::color_themes;
 use screenflow_net::local_networks::{self, LocalNetworkAddress};
 use screenflow_net::preference;
 use screenflow_room::server::DEFAULT_SERVER_CONTROL_PORT;
+use crate::room::private::PrivateRoomView;
+use uuid::Uuid;
 use screenflow_settings::settings::{AppSettings, AudioMixerSettings, SAME_AS_VOICE, ServerRole};
 
 /// Os itens da lista da esquerda (as `Tag` do XAML).
@@ -115,14 +117,83 @@ pub enum SettingsAction {
     ArchiveChoose,
     ArchiveDrive,
     ArchiveOpen,
-    PrivateCreate { approved_only: bool },
-    PrivateJoin(String),
+    /// Um botão da sala privada (vale na hora).
+    Private(PrivateAction),
+    Tailscale(VpnButton),
+    Radmin(VpnButton),
     RefreshServer,
+    /// Copiar um endereço deste PC.
+    CopyAddress(String),
+    OpenFirewall,
     RefreshDiagnostics,
+    CopyDiagnostics,
     OpenLogs,
     /// O que foi pedido na tela "Atualizações".
     Updates(UpdatesAction),
 }
+
+/// O que foi pedido no cartão da sala privada.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PrivateAction {
+    Create { approved_only: bool },
+    Join(String),
+    Copy,
+    Rotate,
+    Leave,
+    ApprovedOnly(bool),
+    Approve(Uuid),
+    Remove(Uuid),
+    Unblock(Uuid),
+}
+
+/// Um botão do cartão do Tailscale ou do Radmin VPN.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VpnButton {
+    /// Instalar, entrar na conta, ligar ou abrir (o texto diz qual).
+    Main,
+    Cancel,
+    Open,
+    Guide,
+}
+
+/// O cartão do Tailscale ou do Radmin VPN.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct VpnCard {
+    pub text: String,
+    /// O botão principal (nada: já está ligado).
+    pub main: Option<&'static str>,
+    pub busy: bool,
+    pub progress: Option<f64>,
+    /// Mostra "Abrir o Tailscale".
+    pub open: bool,
+}
+
+/// O teste do microfone e o retorno.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MicView {
+    /// O volume na barra (0 a 1).
+    pub level: f32,
+    pub testing: bool,
+    pub test_text: (String, &'static str),
+    pub monitoring: bool,
+    pub monitor_text: (String, &'static str),
+}
+
+impl Default for MicView {
+    fn default() -> Self {
+        let subtle = |text: &str| (text.to_owned(), "TextSubtle");
+        Self {
+            level: 0.0,
+            testing: false,
+            test_text: subtle(MIC_TEST_TEXT),
+            monitoring: false,
+            monitor_text: subtle(MIC_MONITOR_TEXT),
+        }
+    }
+}
+
+pub const MIC_TEST_TEXT: &str = "Fale normalmente: a barra precisa passar da marca para a sua voz ir. Se não passar, puxe a sensibilidade para a direita.";
+pub const MIC_MONITOR_TEXT: &str = "Toca o seu microfone no fone, para você ouvir como a sua voz está saindo.";
 
 /// Um microfone ou saída de som da lista (o id do Windows e o nome).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -151,6 +222,9 @@ pub struct SettingsView {
     pub encoders: Vec<EncoderChoice>,
     /// "Feita em …" da configuração automática.
     pub auto_result: String,
+    /// A detecção está rodando.
+    pub auto_busy: bool,
+    pub mic: MicView,
     /// O nome do PC, usado quando o nome fica vazio.
     pub machine_name: String,
     /// "Abrir o ScreenFlow junto com o Windows": vem do registro, não do `settings.json`.
@@ -160,9 +234,13 @@ pub struct SettingsView {
     /// O botão da tecla de apertar para falar está esperando a tecla.
     pub capturing_key: bool,
     pub archive_on: bool,
-    pub archive_status: String,
+    /// O texto e a cor da bolinha.
+    pub archive_status: (String, &'static str),
     pub archive_path: Option<String>,
-    pub private_status: String,
+    /// A pasta foi escolhida (não é a do Google Drive).
+    pub archive_custom: bool,
+    pub private_room: PrivateRoomView,
+    /// "Só participa quem eu aprovar" para a sala que ainda vai ser criada.
     pub private_approved_only: bool,
     pub private_invite: String,
     // A aba Servidor: os campos de texto e o que se sabe agora.
@@ -174,8 +252,10 @@ pub struct SettingsView {
     pub server_status: (String, &'static str),
     /// As redes deste PC (o nome da rede e o endereço).
     pub addresses: Vec<(String, String)>,
-    pub tailscale_text: String,
-    pub radmin_text: String,
+    /// O que passa pelo servidor deste PC agora (nada: ele não está rodando aqui).
+    pub hosted: Option<String>,
+    pub tailscale: VpnCard,
+    pub radmin: VpnCard,
     // A aba Rede: as portas e os números como texto (o que a pessoa digitou).
     pub ports: [String; 4],
     pub upload: String,
@@ -183,6 +263,7 @@ pub struct SettingsView {
     pub network_note: String,
     /// O firewall: `None` enquanto não foi conferido.
     pub firewall_ok: Option<bool>,
+    pub firewall_busy: bool,
     pub diagnostics: String,
     /// A tela "Atualizações" (o app preenche a cada quadro com ela aberta).
     pub updates: UpdatesView,
@@ -211,28 +292,18 @@ impl SettingsView {
         self.upload = if current.upload_mbps > 0.0 { format!("{:.0}", current.upload_mbps) } else { String::new() };
         self.max_viewers = current.max_viewers.to_string();
         self.draft.preferred_network = Some(preference::clean(current.preferred_network.as_deref()).to_string());
-        self.server_status = server_status_text(current.server_role);
-        self.tailscale_text = "O estado do Tailscale ainda não é lido nesta versão.".into();
-        self.radmin_text = "O estado do Radmin VPN ainda não é lido nesta versão.".into();
-        self.diagnostics = "O diagnóstico ainda não é gerado nesta versão.".into();
+        self.server_status = ("Sem servidor: a sala e as transmissões vão direto de um PC para o outro.".into(), "TextSubtle");
+        self.diagnostics = "Carregando…".into();
         self.firewall_ok = None;
         self.set_networks(&[]);
         self.capturing_key = false;
-        if self.archive_status.is_empty() {
-            self.archive_status = "Desligado.".into();
-        }
-        if self.private_status.is_empty() {
-            self.private_status = "Sala aberta: todo mundo da rede do Radmin vê a sala.".into();
-        }
+        self.archive_status = ("Desligado. As conversas ficam só enquanto o ScreenFlow está aberto.".into(), "TextSubtle");
     }
 
     /// As redes ligadas deste PC: a lista de "Como está", a nota da rede preferida e o Radmin VPN ligado.
     pub fn set_networks(&mut self, up: &[LocalNetworkAddress]) {
         self.addresses = up.iter().map(|a| (a.label().to_string(), a.address.to_string())).collect();
         self.network_note = network_note(self.draft.preferred_network.as_deref(), up);
-        if up.iter().any(|a| a.kind == local_networks::NetworkKind::Radmin) {
-            self.radmin_text = "Ligado. Ele só é usado quando o Tailscale não está ligado (ou para falar com quem só tem o Radmin VPN).".into();
-        }
     }
 
     /// Confere e monta as configurações a gravar (`SaveAsync`): o PIN precisa de 4 caracteres ou ficar vazio, a bitrate
@@ -272,6 +343,24 @@ impl SettingsView {
     }
 }
 
+/// Passa para `settings` só o que esta página edita com "Salvar alterações": o que mudou por fora com ela aberta (a chave
+/// da sala privada, os canais, o tema, o mixer…) continua como está.
+pub fn merge(edited: AppSettings, settings: &mut AppSettings) {
+    macro_rules! copy {
+        ($($field:ident),* $(,)?) => { $(settings.$field = edited.$field;)* };
+    }
+    copy!(
+        adaptive_quality, approve_each_viewer, audio_bitrate_kbps, bitrate_kbps, camera_fps, camera_resolution, control_port, device_name,
+        discovery_port, fec_group_size, file_port, fps, gpu_video_renderer, hosted_server_name, hosted_server_password, keep_stream_volume,
+        live_overlay, max_viewers, media_port, message_sounds, mic_gain_db, microphone_id, minimize_to_tray, music_bitrate_kbps,
+        notification_speaker_id, pin, player_in_own_window, preferred_encoder, preferred_network, push_to_talk, push_to_talk_key, resolution,
+        separate_app_audio, server_address, server_password, server_role, show_stats_overlay, show_window_when_session_ends, speaker_id,
+        sticker_animate, sticker_auto_play_sound, sticker_max_audio_seconds, sticker_max_kb, sticker_max_seconds, stream_speaker_id,
+        system_media_controls, transmit_via_server, upload_mbps, voice_auto_gain, voice_leveler, voice_noise_suppression, voice_sensitivity,
+        voice_sounds,
+    );
+}
+
 /// O texto da configuração automática (`AutoResult`).
 pub fn auto_result(s: &AppSettings) -> String {
     match &s.last_auto_config {
@@ -288,14 +377,6 @@ pub fn auto_result(s: &AppSettings) -> String {
             )
         }
         None => "Detecta a GPU, os codecs, o monitor e a rede e escolhe a melhor qualidade para este PC.".into(),
-    }
-}
-
-/// A linha de "Como está" que não depende do servidor estar ligado (sem servidor), ou o que esta versão ainda não lê.
-pub fn server_status_text(role: ServerRole) -> (String, &'static str) {
-    match role {
-        ServerRole::None => ("Sem servidor: a sala e as transmissões vão direto de um PC para o outro.".into(), "TextSubtle"),
-        _ => ("O estado do servidor ainda não é lido nesta versão.".into(), "TextSubtle"),
     }
 }
 
@@ -658,15 +739,15 @@ fn settings_page(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, images: 
                     server_card(ui, theme, gradients, view);
                 } else {
                     server_status_card(ui, theme, view, actions);
-                    network_app_card(ui, theme, Tile::Violet, ("\u{E968}", "Tailscale", "Junta os PCs numa rede só, até pela internet, sem abrir portas no roteador. Cada pessoa entra na própria conta."), &view.tailscale_text, &["Instalar o Tailscale", "Guia do servidor"]);
-                    network_app_card(ui, theme, Tile::Amber, ("\u{E701}", "Radmin VPN", "A reserva: o chat e as transmissões vão pelo Tailscale e só usam o Radmin VPN quando o Tailscale não está ligado."), &view.radmin_text, &["Instalar o Radmin VPN"]);
+                    network_app_card(ui, theme, gradients, (Tile::Violet, "\u{E968}", "Tailscale", "Junta os PCs numa rede só, até pela internet, sem abrir portas no roteador. Cada pessoa entra na própria conta."), &view.tailscale, true, actions);
+                    network_app_card(ui, theme, gradients, (Tile::Amber, "\u{E701}", "Radmin VPN", "A reserva: o chat e as transmissões vão pelo Tailscale e só usam o Radmin VPN quando o Tailscale não está ligado."), &view.radmin, false, actions);
                 }
             });
         }
         Tab::Network => {
             columns(ui, stacked, |ui, column| {
                 if column == 0 {
-                    network_card(ui, theme, view);
+                    network_card(ui, theme, view, actions);
                 } else {
                     diagnostics_card(ui, theme, view, actions);
                 }
@@ -812,7 +893,8 @@ fn auto_card(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, images: &mut
     widgets::text_trimmed(ui, pos2(x, top), "Configuração automática", font(20.0, Weight::DisplayBold), Color32::WHITE, text_w.max(40.0));
     result.paint(ui.painter(), pos2(x, top + 25.0 + 4.0));
     let button = Rect::from_min_size(pos2(inner.max.x - button_w, inner.center().y - 23.0), vec2(button_w, 46.0));
-    if widgets::primary_button(ui, theme, gradients, button, "", 14.0).clicked() {
+    let clicked = ui.add_enabled_ui(!view.auto_busy, |ui| widgets::primary_button(ui, theme, gradients, button, "", 14.0).clicked()).inner;
+    if clicked {
         actions.push(SettingsAction::AutoConfigure);
     }
     let ink = solid(theme, "OnAccent");
@@ -1005,13 +1087,18 @@ fn voice_card(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, view: &mut 
         ui.painter().rect(meter, 5.0, solid(theme, "SurfaceSunken"), Stroke::new(1.0, solid(theme, "Border")), egui::StrokeKind::Inside);
         let mark_x = meter.min.x + (threshold_fraction(d.voice_sensitivity) as f32 * meter.width() - 1.5).max(0.0);
         let mark = Rect::from_min_size(pos2(mark_x, meter.min.y - 4.0), vec2(3.0, 18.0));
+        if view.mic.level > 0.0 {
+            let inside = meter.shrink(1.0);
+            let level = Rect::from_min_size(inside.min, vec2((inside.width() * view.mic.level).max(8.0), inside.height()));
+            gradients.fill(ui.painter(), theme, "AccentGradient", level, 4.0);
+        }
         ui.painter().rect_filled(mark, 1.5, solid(theme, "Text"));
         ui.interact(mark.expand(3.0), ui.scope_id().with("marca"), Sense::hover()).on_hover_text("A voz só vai pela rede quando passa desta marca.");
         ui.add_space(10.0);
-        if form::caption_with_button(ui, theme, "Fale normalmente: a barra precisa passar da marca para a sua voz ir. Se não passar, puxe a sensibilidade para a direita.", "Testar microfone", None, form::FIELD_GAP).clicked() {
+        if form::caption_with_button_ink(ui, theme, (&view.mic.test_text.0, view.mic.test_text.1), if view.mic.testing { "Parar o teste" } else { "Testar microfone" }, None, form::FIELD_GAP).clicked() {
             actions.push(SettingsAction::MicTest);
         }
-        if form::caption_with_button(ui, theme, "Toca o seu microfone no fone, para você ouvir como a sua voz está saindo.", "Ouvir meu microfone", Some("\u{E7F6}"), form::FIELD_GAP).clicked() {
+        if form::caption_with_button_ink(ui, theme, (&view.mic.monitor_text.0, view.mic.monitor_text.1), if view.mic.monitoring { "Parar de ouvir" } else { "Ouvir meu microfone" }, Some("\u{E7F6}"), form::FIELD_GAP).clicked() {
             actions.push(SettingsAction::MicMonitor);
         }
         form::switch(ui, theme, gradients, &mut d.voice_auto_gain, "Ajustar o volume do microfone sozinho (a sua voz chega no nível de uma chamada, sem estourar)", 8.0);
@@ -1107,7 +1194,7 @@ fn mixer_card(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, view: &mut 
 }
 
 /// O quadro de estado (`InsetCard` com a bolinha): o texto e, embaixo, um detalhe opcional.
-fn status_box(ui: &mut Ui, theme: &Theme, on: bool, text: &str, detail: Option<(&str, bool)>) {
+fn status_box(ui: &mut Ui, theme: &Theme, dot: &str, text: &str, detail: Option<(&str, bool)>) {
     let width = ui.available_width();
     let text_w = width - 28.0 - 23.0;
     let main = ui.fonts_mut(|f| f.layout(text.to_string(), font(13.5, Weight::Regular), solid(theme, "Text"), text_w));
@@ -1118,8 +1205,7 @@ fn status_box(ui: &mut Ui, theme: &Theme, on: bool, text: &str, detail: Option<(
     let height = 24.0 + main.size().y + extra.as_ref().map_or(0.0, |g| 4.0 + g.size().y);
     let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
     ui.painter().rect(rect, 12.0, solid(theme, "SurfaceSunken"), Stroke::new(1.0, solid(theme, "Border")), egui::StrokeKind::Inside);
-    let dot = if on { solid(theme, "Success") } else { solid(theme, "TextSubtle") };
-    ui.painter().circle_filled(pos2(rect.min.x + 14.0 + 2.0 + 4.5, rect.min.y + 12.0 + 6.0 + 4.5), 4.5, dot);
+    ui.painter().circle_filled(pos2(rect.min.x + 14.0 + 2.0 + 4.5, rect.min.y + 12.0 + 6.0 + 4.5), 4.5, solid(theme, dot));
     let x = rect.min.x + 14.0 + 23.0;
     let main_h = main.size().y;
     ui.painter().galley(pos2(x, rect.min.y + 12.0), main, solid(theme, "Text"));
@@ -1135,7 +1221,7 @@ fn archive_card(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, view: &mu
         if form::switch(ui, theme, gradients, &mut view.archive_on, "Guardar as conversas da sala (todos os canais, com as imagens)", 14.0) {
             actions.push(SettingsAction::Archive(view.archive_on));
         }
-        status_box(ui, theme, view.archive_on, &view.archive_status, view.archive_path.as_deref().map(|p| (p, true)));
+        status_box(ui, theme, view.archive_status.1, &view.archive_status.0, view.archive_path.as_deref().map(|p| (p, true)));
         let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 34.0), Sense::hover());
         let choose_w = widgets::text_width(ui, "Escolher outra pasta", font(14.0, Weight::SemiBold)) + 28.0 + 22.0;
         let choose = Rect::from_min_size(row.min, vec2(choose_w, 34.0));
@@ -1143,7 +1229,8 @@ fn archive_card(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, view: &mu
             actions.push(SettingsAction::ArchiveChoose);
         }
         let mut x = choose.max.x + 8.0;
-        for (label, action) in [("Voltar para o Google Drive", SettingsAction::ArchiveDrive), ("Abrir a pasta", SettingsAction::ArchiveOpen)] {
+        let rows = [("Voltar para o Google Drive", SettingsAction::ArchiveDrive, view.archive_custom), ("Abrir a pasta", SettingsAction::ArchiveOpen, view.archive_path.is_some())];
+        for (label, action, _) in rows.into_iter().filter(|(.., shown)| *shown) {
             let w = widgets::button_width(ui, label, 14.0, 12.0);
             if x + w > row.max.x {
                 break;
@@ -1159,30 +1246,115 @@ fn archive_card(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, view: &mu
     ui.add_space(22.0);
 }
 
+const PRIVATE_CAPTION: &str = "A sala privada não muda quem assiste às transmissões (isso continua pelo PIN e pela aprovação em Transmissão). Quem tem o convite consegue ler a sala até ser removido: Remover troca a chave para todo mundo que está na sala, e quem estiver offline nessa hora precisa de um convite novo. Quem está na 1.3 ou mais antiga não entra em sala privada.";
+
 fn private_room_card(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, view: &mut SettingsView, actions: &mut Vec<SettingsAction>) {
     form::card(ui, theme, form::STACK_GAP, |ui| {
         form::card_header(ui, theme, Tile::Pink, "\u{E72E}", "Sala privada", "Só quem tem o convite vê e ouve a sala. Presença, chat, voz e imagens vão cifrados de ponta a ponta.");
-        status_box(ui, theme, false, &view.private_status, None);
-        form::switch(ui, theme, gradients, &mut view.private_approved_only, "Só participa quem eu aprovar (mesmo com o convite)", 10.0);
-        let label = "Criar sala privada";
-        let w = widgets::text_width(ui, label, font(14.0, Weight::SemiBold)) + 32.0;
-        let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 34.0), Sense::hover());
-        if widgets::primary_button(ui, theme, gradients, Rect::from_min_size(row.min, vec2(w, 34.0)), label, 14.0).clicked() {
-            actions.push(SettingsAction::PrivateCreate { approved_only: view.private_approved_only });
+        let mut picked = None;
+        if view.private_room.on {
+            private_room_on(ui, theme, gradients, &view.private_room, &mut picked);
+        } else {
+            private_room_off(ui, theme, gradients, view, &mut picked);
         }
-        ui.add_space(16.0);
-        form::label(ui, theme, "Recebeu um convite?");
-        let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), tokens::CONTROL_HEIGHT), Sense::hover());
-        let enter_w = widgets::button_width(ui, "Entrar", 14.0, 16.0);
-        let field = Rect::from_min_max(row.min, pos2(row.max.x - enter_w - 8.0, row.max.y));
-        widgets::text_box(ui, theme, field, &mut view.private_invite, "", 14.0, vec2(14.0, 0.0)).on_hover_text("Cole aqui o código SF1-… que você recebeu");
-        let enter = Rect::from_min_size(pos2(row.max.x - enter_w, row.center().y - 17.0), vec2(enter_w, 34.0));
-        if widgets::button(ui, theme, enter, "Entrar", 14.0).clicked() && !view.private_invite.trim().is_empty() {
-            actions.push(SettingsAction::PrivateJoin(view.private_invite.trim().to_string()));
+        if !view.private_room.blocked.is_empty() {
+            ui.add_space(8.0);
+            form::label(ui, theme, "Pessoas bloqueadas");
+            for (id, name) in &view.private_room.blocked {
+                if person_row(ui, theme, name, "Desbloquear") {
+                    picked = Some(PrivateAction::Unblock(*id));
+                }
+            }
         }
         ui.add_space(8.0);
-        form::caption(ui, theme, "A sala privada não muda quem assiste às transmissões (isso continua pelo PIN e pela aprovação em Transmissão). Quem tem o convite consegue ler a sala até ser removido: Remover troca a chave para todo mundo que está na sala, e quem estiver offline nessa hora precisa de um convite novo. Quem está na 1.3 ou mais antiga não entra em sala privada.", 0.0);
+        form::caption(ui, theme, PRIVATE_CAPTION, 0.0);
+        actions.extend(picked.map(SettingsAction::Private));
     });
+}
+
+fn private_room_off(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, view: &mut SettingsView, picked: &mut Option<PrivateAction>) {
+    status_box(ui, theme, "TextSubtle", "Sala aberta: todo mundo da rede do Radmin com o ScreenFlow vê a sala.", None);
+    form::switch(ui, theme, gradients, &mut view.private_approved_only, "Só participa quem eu aprovar (mesmo com o convite)", 10.0);
+    let label = "Criar sala privada";
+    let w = widgets::text_width(ui, label, font(14.0, Weight::SemiBold)) + 32.0;
+    let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 34.0), Sense::hover());
+    if widgets::primary_button(ui, theme, gradients, Rect::from_min_size(row.min, vec2(w, 34.0)), label, 14.0).clicked() {
+        *picked = Some(PrivateAction::Create { approved_only: view.private_approved_only });
+    }
+    ui.add_space(16.0);
+    form::label(ui, theme, "Recebeu um convite?");
+    let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), tokens::CONTROL_HEIGHT), Sense::hover());
+    let enter_w = widgets::button_width(ui, "Entrar", 14.0, 16.0);
+    let field = Rect::from_min_max(row.min, pos2(row.max.x - enter_w - 8.0, row.max.y));
+    widgets::text_box(ui, theme, field, &mut view.private_invite, "", 14.0, vec2(14.0, 0.0)).on_hover_text("Cole aqui o código SF1-… que você recebeu");
+    let enter = Rect::from_min_size(pos2(row.max.x - enter_w, row.center().y - 17.0), vec2(enter_w, 34.0));
+    if widgets::button(ui, theme, enter, "Entrar", 14.0).clicked() && !view.private_invite.trim().is_empty() {
+        *picked = Some(PrivateAction::Join(view.private_invite.trim().to_string()));
+    }
+}
+
+fn private_room_on(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, room: &PrivateRoomView, picked: &mut Option<PrivateAction>) {
+    let text = if room.owner { "Sala privada ativa. Você é o dono: mande o convite para quem pode entrar." } else { "Sala privada ativa. Só quem tem o convite vê e ouve a sala." };
+    let check = format!("Código de conferência da chave: {}. Todo mundo na mesma sala vê o mesmo código.", room.fingerprint);
+    status_box(ui, theme, "Accent", text, Some((&check, false)));
+    form::label(ui, theme, "Convite");
+    let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), tokens::CONTROL_HEIGHT), Sense::hover());
+    let copy_w = widgets::button_width(ui, "Copiar", 14.0, 14.0);
+    let field = Rect::from_min_max(row.min, pos2(row.max.x - copy_w - 8.0, row.max.y));
+    // Só leitura: o que for digitado volta ao código na próxima volta.
+    let style = widgets::BoxStyle { placeholder: "", font: egui::FontId::monospace(12.0), padding: vec2(14.0, 0.0), password: false };
+    widgets::text_box_styled(ui, theme, field, &mut room.code.clone(), &style);
+    if widgets::button(ui, theme, Rect::from_min_size(pos2(row.max.x - copy_w, row.center().y - 17.0), vec2(copy_w, 34.0)), "Copiar", 14.0).clicked() {
+        *picked = Some(PrivateAction::Copy);
+    }
+    ui.add_space(12.0);
+    if room.owner {
+        let mut approved_only = room.approved_only;
+        if form::switch(ui, theme, gradients, &mut approved_only, "Só participa quem eu aprovar (mesmo com o convite)", 10.0) {
+            *picked = Some(PrivateAction::ApprovedOnly(approved_only));
+        }
+        if !room.pending.is_empty() {
+            form::label(ui, theme, "Pedindo para entrar");
+            for (id, name) in &room.pending {
+                if person_row(ui, theme, name, "Aprovar") {
+                    *picked = Some(PrivateAction::Approve(*id));
+                }
+            }
+            ui.add_space(10.0);
+        }
+        form::label(ui, theme, "Na sala agora");
+        if room.members.is_empty() {
+            form::caption(ui, theme, "Ninguém além de você por enquanto.", 0.0);
+        }
+        for (id, name) in &room.members {
+            if person_row(ui, theme, name, "Remover") {
+                *picked = Some(PrivateAction::Remove(*id));
+            }
+        }
+        ui.add_space(10.0);
+    }
+    let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 34.0), Sense::hover());
+    let mut x = row.min.x;
+    if room.owner {
+        let w = widgets::button_width(ui, "Trocar a chave", 14.0, 14.0);
+        let rotate = widgets::button(ui, theme, Rect::from_min_size(row.min, vec2(w, 34.0)), "Trocar a chave", 14.0);
+        if rotate.on_hover_text("Todo mundo que está na sala agora recebe a chave nova; o convite antigo deixa de valer.").clicked() {
+            *picked = Some(PrivateAction::Rotate);
+        }
+        x += w + 8.0;
+    }
+    let w = widgets::button_width(ui, "Sair da sala privada", 14.0, 12.0);
+    if widgets::ghost_button(ui, theme, Rect::from_min_size(pos2(x, row.min.y), vec2(w, 34.0)), "Sair da sala privada", 14.0).clicked() {
+        *picked = Some(PrivateAction::Leave);
+    }
+}
+
+/// Um nome com um botão à direita.
+fn person_row(ui: &mut Ui, theme: &Theme, name: &str, label: &str) -> bool {
+    let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 34.0), Sense::hover());
+    let w = widgets::button_width(ui, label, 14.0, 12.0);
+    widgets::text_trimmed(ui, pos2(row.min.x, row.center().y - 9.0), name, font(14.0, Weight::Regular), solid(theme, "Text"), row.width() - w - 10.0);
+    widgets::ghost_button(ui, theme, Rect::from_min_size(pos2(row.max.x - w, row.center().y - 15.0), vec2(w, 30.0)), label, 14.0).clicked()
 }
 
 // ───────────────────────── Servidor ─────────────────────────
@@ -1231,7 +1403,6 @@ fn server_card(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, view: &mut
             let checked = view.draft.server_role == *role;
             if mode_card(ui, theme, gradients, (title, text), checked, if i < 2 { 10.0 } else { 0.0 }) && !checked {
                 view.draft.server_role = *role;
-                view.server_status = server_status_text(*role);
             }
         }
         let mono = egui::FontId::monospace(14.0);
@@ -1282,6 +1453,10 @@ fn server_status_card(ui: &mut Ui, theme: &Theme, view: &SettingsView, actions: 
         }
         let (text, color) = &view.server_status;
         status_box_color(ui, theme, solid(theme, color), text);
+        if let Some(hosted) = &view.hosted {
+            form::label(ui, theme, "O servidor deste PC");
+            status_box(ui, theme, "Accent", hosted, None);
+        }
         ui.add_space(18.0 - 14.0);
         form::label(ui, theme, "Redes deste PC");
         for (network, address) in &view.addresses {
@@ -1291,7 +1466,7 @@ fn server_status_card(ui: &mut Ui, theme: &Theme, view: &SettingsView, actions: 
             widgets::text(ui, pos2(r.max.x + 10.0, row.center().y), Align2::LEFT_CENTER, address, egui::FontId::monospace(13.0), solid(theme, "TextMuted"));
             let copy = Rect::from_min_size(pos2(row.max.x - 12.0 - 28.0, row.center().y - 14.0), vec2(28.0, 28.0));
             if widgets::icon_button(ui, theme, copy, "\u{E8C8}", 13.0, "Copiar o endereço").clicked() {
-                ui.ctx().copy_text(address.clone());
+                actions.push(SettingsAction::CopyAddress(address.clone()));
             }
             ui.add_space(6.0);
         }
@@ -1307,22 +1482,52 @@ fn server_status_card(ui: &mut Ui, theme: &Theme, view: &SettingsView, actions: 
     });
 }
 
-/// O cartão do Tailscale ou do Radmin VPN: o estado e os botões (ainda desligados: instalar e ligar não foram passados).
-fn network_app_card(ui: &mut Ui, theme: &Theme, kind: Tile, (glyph, title, caption): (&str, &str, &str), text: &str, buttons: &[&str]) {
+/// O cartão do Tailscale ou do Radmin VPN: o estado, o andamento e os botões.
+fn network_app_card(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, head: (Tile, &str, &str, &str), card: &VpnCard, tailscale: bool, actions: &mut Vec<SettingsAction>) {
+    let (kind, glyph, title, caption) = head;
     form::card(ui, theme, form::STACK_GAP, |ui| {
         form::card_header(ui, theme, kind, glyph, title, caption);
-        form::paragraph(ui, text, font(13.5, Weight::Regular), solid(theme, "Text"), 19.0);
+        form::paragraph(ui, &card.text, font(13.5, Weight::Regular), solid(theme, "Text"), 19.0);
+        if let Some(progress) = card.progress {
+            ui.add_space(10.0);
+            let (bar, _) = ui.allocate_exact_size(vec2(ui.available_width(), 6.0), Sense::hover());
+            form::progress_bar(ui, theme, gradients, bar, progress as f32, solid(theme, "SurfaceSunken"));
+        }
+        let mut buttons: Vec<(&str, VpnButton)> = card.main.map(|label| (label, VpnButton::Main)).into_iter().collect();
+        if card.busy {
+            buttons.push(("Cancelar", VpnButton::Cancel));
+        }
+        if card.open {
+            buttons.push(("Abrir o Tailscale", VpnButton::Open));
+        }
+        if tailscale {
+            buttons.push(("Guia do servidor", VpnButton::Guide));
+        }
+        if buttons.is_empty() {
+            return;
+        }
         ui.add_space(12.0);
-        let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 34.0), Sense::hover());
-        let mut x = row.min.x;
-        for (i, label) in buttons.iter().enumerate() {
-            let w = widgets::button_width(ui, label, 14.0, if i == 0 { 14.0 } else { 12.0 });
+        let left = ui.cursor().min.x;
+        let right = left + ui.available_width();
+        let (mut row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 34.0), Sense::hover());
+        let mut x = left;
+        for (label, button) in buttons {
+            let main = button == VpnButton::Main;
+            let w = widgets::button_width(ui, label, 14.0, if main { 14.0 } else { 12.0 });
+            if x > left && x + w > right {
+                ui.add_space(8.0);
+                (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 34.0), Sense::hover());
+                x = left;
+            }
             let rect = Rect::from_min_size(pos2(x, row.min.y), vec2(w, 34.0));
-            let mut child = ui.new_child(UiBuilder::new().max_rect(rect));
-            child.disable();
-            child.set_opacity(0.5);
-            let response = if i == 0 { widgets::button(&mut child, theme, rect, label, 14.0) } else { widgets::ghost_button(&mut child, theme, rect, label, 14.0) };
-            response.on_disabled_hover_text("Ainda não passado para a versão nova do ScreenFlow.");
+            let clicked = if main {
+                ui.add_enabled_ui(!card.busy, |ui| widgets::button(ui, theme, rect, label, 14.0).clicked()).inner
+            } else {
+                widgets::ghost_button(ui, theme, rect, label, 14.0).clicked()
+            };
+            if clicked {
+                actions.push(if tailscale { SettingsAction::Tailscale(button) } else { SettingsAction::Radmin(button) });
+            }
             x += w + 8.0;
         }
     });
@@ -1341,7 +1546,7 @@ fn status_box_color(ui: &mut Ui, theme: &Theme, dot: Color32, text: &str) {
 
 // ───────────────────────── Rede e diagnóstico ─────────────────────────
 
-fn network_card(ui: &mut Ui, theme: &Theme, view: &mut SettingsView) {
+fn network_card(ui: &mut Ui, theme: &Theme, view: &mut SettingsView, actions: &mut Vec<SettingsAction>) {
     form::card(ui, theme, form::STACK_GAP, |ui| {
         form::card_header(ui, theme, Tile::Blue, "\u{E968}", "Rede e firewall", "Portas usadas pelo ScreenFlow na rede (Radmin VPN ou Tailscale).");
         form::label(ui, theme, "Rede da call e da transmissão");
@@ -1384,10 +1589,21 @@ fn network_card(ui: &mut Ui, theme: &Theme, view: &mut SettingsView) {
         let (text, dot) = match view.firewall_ok {
             Some(true) => (format!("Portas {}, {}, {} e {} (arquivos) liberadas no firewall.", view.draft.media_port, view.draft.control_port, view.draft.discovery_port, view.draft.file_port), solid(theme, "Success")),
             Some(false) => ("As portas estão fechadas no firewall: quem está na sua rede pode não conseguir assistir.".to_string(), solid(theme, "Warning")),
-            None => ("O firewall ainda não é conferido nesta versão.".to_string(), solid(theme, "TextSubtle")),
+            None => ("Conferindo o firewall…".to_string(), solid(theme, "TextSubtle")),
         };
         status_box_color(ui, theme, dot, &text);
-        ui.add_space(-14.0);
+        if view.firewall_ok == Some(false) {
+            let label = "Liberar portas";
+            let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 36.0), Sense::hover());
+            let w = widgets::button_width(ui, label, 14.0, 16.0);
+            let rect = Rect::from_min_size(pos2(row.max.x - w, row.min.y), vec2(w, 36.0));
+            let clicked = ui.add_enabled_ui(!view.firewall_busy, |ui| widgets::button(ui, theme, rect, label, 14.0).clicked()).inner;
+            if clicked {
+                actions.push(SettingsAction::OpenFirewall);
+            }
+        } else {
+            ui.add_space(-14.0);
+        }
     });
 }
 
@@ -1402,7 +1618,7 @@ fn diagnostics_card(ui: &mut Ui, theme: &Theme, view: &SettingsView, actions: &m
             if widgets::icon_button(ui, theme, rect, glyph, 14.0, tip).clicked() {
                 match i {
                     0 => actions.push(SettingsAction::RefreshDiagnostics),
-                    1 => ui.ctx().copy_text(view.diagnostics.clone()),
+                    1 => actions.push(SettingsAction::CopyDiagnostics),
                     _ => actions.push(SettingsAction::OpenLogs),
                 }
             }

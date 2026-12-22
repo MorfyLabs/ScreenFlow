@@ -229,6 +229,17 @@ impl App {
                 };
                 self.notice(ctx, record, Some(("Abrir Cargos", Command::Roles(id))));
             }
+            News::ArchiveFailed(error) => {
+                let record = NotificationRecord {
+                    id: "chat-archive".into(),
+                    kind: NotificationKind::SYSTEM,
+                    title: "O chat não está sendo guardado".into(),
+                    body: format!("{error} As conversas continuam na sala; quando a pasta voltar, as novas são guardadas de novo."),
+                    ..Default::default()
+                };
+                self.notice(ctx, record, Some(("Configurações", Command::Settings(Nav::Voice))));
+                self.toasts.push(ToastKind::Warning, format!("O chat não foi guardado na pasta: {error}"));
+            }
             News::Message(..) | News::WentLive(_) | News::Direct(..) => {}
         }
     }

@@ -2884,6 +2884,7 @@ dependencies = [
  "screenflow-room",
  "screenflow-security",
  "screenflow-segment",
+ "screenflow-server",
  "screenflow-session",
  "screenflow-settings",
  "screenflow-update",

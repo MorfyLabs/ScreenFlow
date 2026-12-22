@@ -37,7 +37,9 @@ use screenflow_session::host::{
 use screenflow_session::media::CameraOverlay;
 use screenflow_session::system_audio::SystemAudioOptions;
 use screenflow_settings::settings::ServerRole;
-use screenflow_update::radmin::{self, RadminError};
+use screenflow_update::radmin;
+use screenflow_update::vendor::{Step, VendorError};
+use std::sync::atomic::AtomicBool;
 use std::collections::{HashMap, HashSet};
 use std::net::{IpAddr, Ipv4Addr};
 use std::sync::mpsc::{Sender, channel};
@@ -125,9 +127,10 @@ pub(super) struct Transmit {
     party: Vec<(StreamSound, Option<bool>)>,
     networks: Vec<LocalNetworkAddress>,
     network: Option<Ipv4Addr>,
-    vpn_installed: bool,
+    pub(super) vpn_installed: bool,
     /// Instalando o Radmin VPN: em que passo está.
-    vpn_status: Option<String>,
+    pub(super) vpn_status: Option<Step>,
+    pub(super) vpn_cancel: Arc<AtomicBool>,
     badge: Badge,
     state: String,
     starting: bool,
@@ -165,6 +168,7 @@ impl Transmit {
             network: None,
             vpn_installed: false,
             vpn_status: None,
+            vpn_cancel: Default::default(),
             badge: Badge::Stopped,
             state: IDLE.into(),
             starting: false,
@@ -288,7 +292,7 @@ impl App {
         (t.monitors, t.sources) = (monitors, sources);
     }
 
-    fn refresh_networks(&mut self) {
+    pub(super) fn refresh_networks(&mut self) {
         let settings = &self.store.current;
         let networks: Vec<LocalNetworkAddress> = self.platform.networks().into_iter().filter(|n| n.is_up).collect();
         let of = |kind: NetworkKind| networks.iter().find(|n| n.kind == kind);
@@ -1105,16 +1109,18 @@ impl App {
             }
             return;
         }
-        self.transmit.vpn_status = Some("Procurando a versão mais nova do Radmin VPN…".into());
+        self.transmit.vpn_status = Some(Step::text("Procurando a versão mais nova do Radmin VPN…"));
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.transmit.vpn_cancel = cancel.clone();
         let post = self.jobs.post();
         let version = super::current_version();
         self.jobs.run(
             "instalar o Radmin VPN",
             move || {
-                radmin::install(version, &mut |text| {
+                radmin::install(version, &cancel, &mut |step| {
                     post.send(move |app, _| {
                         if app.transmit.vpn_status.is_some() {
-                            app.transmit.vpn_status = Some(text);
+                            app.transmit.vpn_status = Some(step);
                         }
                     });
                 })
@@ -1131,8 +1137,8 @@ impl App {
                         };
                         app.toasts.push(ToastKind::Success, text);
                     }
-                    Err(RadminError::Cancelled) => app.toasts.push(ToastKind::Info, "Instalação do Radmin VPN cancelada."),
-                    Err(RadminError::Failed(problem)) => app.toasts.push_with(ToastKind::Warning, problem, "Abrir o site", Command::Open(HOME_PAGE)),
+                    Err(VendorError::Cancelled) => app.toasts.push(ToastKind::Info, "Instalação do Radmin VPN cancelada."),
+                    Err(VendorError::Failed(problem)) => app.toasts.push_with(ToastKind::Warning, problem, "Abrir o site", Command::Open(HOME_PAGE)),
                 }
                 app.refresh_networks();
             },

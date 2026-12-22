@@ -7,6 +7,11 @@ mod files;
 mod viewer;
 mod calls;
 mod desk;
+mod diagnostics;
+mod mic_test;
+mod preferences;
+mod relay;
+mod vpn;
 mod embeds;
 mod direct;
 mod jobs;
@@ -35,7 +40,7 @@ pub(crate) use files::card as file_card;
 use crate::model::{Center, Columns, Model};
 use crate::pages::notices::NoticeAction;
 use crate::pages::quick_mixer::QuickMixerAction;
-use crate::pages::settings::{self, Nav, SettingsAction};
+use crate::pages::settings::{self, Nav, SettingsAction, VpnButton};
 use crate::pages::stickers as sticker_panel;
 use crate::pages::updates::{UpdatesAction, UpdatesView, friendly};
 use crate::platform::Platform;
@@ -111,6 +116,9 @@ enum Command {
     Roles(Uuid),
     /// Mostrar na pasta um arquivo do chat.
     ShowFile(String),
+    /// Liberar as portas no firewall.
+    OpenFirewall,
+    OpenTailscale,
 }
 
 pub struct App {
@@ -176,6 +184,12 @@ pub struct App {
     asks: Vec<asks::Ask>,
     watching: watch::Watching,
     transmit: transmit::Transmit,
+    /// O app fala com a rede de verdade (falso nos testes e na demonstração).
+    online: bool,
+    relay: relay::Relay,
+    vpn: vpn::Vpn,
+    mic: mic_test::MicTest,
+    setup: diagnostics::Diagnostics,
     /// Quem assina por este PC (a chave é criada na primeira vez).
     /// Gravar as configurações daqui a pouco (o que muda a cada pixel arrastado).
     save_at: Option<Instant>,
@@ -264,6 +278,11 @@ impl App {
             save_at: None,
             transmit: transmit::Transmit::new(setup.platform.studio()),
             platform: setup.platform,
+            online: setup.network == Network::Real,
+            relay: Default::default(),
+            vpn: Default::default(),
+            mic: Default::default(),
+            setup: Default::default(),
             images: settings::Images::default(),
             machine: screenflow_settings::dotnet::machine_name(),
             rooms,
@@ -298,6 +317,7 @@ impl App {
         };
         app.sounds_changed();
         app.start_desk();
+        app.start_setup(startup.options);
         app
     }
 
@@ -326,6 +346,8 @@ impl App {
         self.sync_rooms(ctx);
         self.sync_calls(ctx);
         self.sync_desk(ctx);
+        self.sync_relay(ctx);
+        self.sync_mic_test();
     }
 
     /// Desenha a janela inteira e trata o que foi pedido nela.
@@ -445,6 +467,7 @@ impl App {
         self.files.stop();
         self.close_voices();
         self.rooms.stop(&self.store.current);
+        self.close_relay();
         if let Some(persistence) = &mut self.persistence {
             persistence.close();
         }
@@ -460,6 +483,8 @@ impl App {
             Command::Transmit => self.open_transmit(ctx),
             Command::Open(site) => self.open_link(site),
             Command::ShowFile(share) => self.show_file(&share),
+            Command::OpenFirewall => self.open_firewall(),
+            Command::OpenTailscale => self.open_tailscale(),
             Command::Roles(id) => self.open_roles(id, roles::Section::Server),
         }
     }
@@ -589,6 +614,7 @@ impl App {
         view.microphones = self.platform.microphones();
         view.speakers = self.platform.speakers();
         view.set_networks(&self.platform.networks());
+        self.shown_nav = None;
     }
 
     fn show_settings(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
@@ -603,10 +629,12 @@ impl App {
             if nav == Nav::Updates && self.update_check_is_stale() {
                 self.updates.check(false);
             }
+            self.settings_shown(nav);
         }
         if nav == Nav::Updates {
             self.model.settings.updates = self.updates_view();
         }
+        self.fill_settings(ctx);
         let (view, images) = (&mut self.model.settings, &mut self.images);
         let actions = self.shell.overlay(ui, |ui, theme, gradients| settings::show(ui, theme, gradients, images, view));
         for action in actions {
@@ -624,8 +652,9 @@ impl App {
             SettingsAction::Save(settings) => {
                 let start = self.model.settings.start_with_windows;
                 let problem = if start == self.platform.starts_with_windows() { None } else { self.platform.set_starts_with_windows(start) };
-                let file_port = self.store.current.file_port;
-                self.store.current = *settings;
+                let ports = |s: &screenflow_settings::settings::AppSettings| (s.media_port, s.control_port, s.discovery_port, s.file_port);
+                let (old_ports, file_port) = (ports(&self.store.current), self.store.current.file_port);
+                settings::merge(*settings, &mut self.store.current);
                 if self.store.current.file_port != file_port {
                     let post = self.jobs.post();
                     self.files.listen(self.store.current.file_port, &post);
@@ -638,6 +667,10 @@ impl App {
                     self.sounds_changed();
                     self.stream_speaker_changed();
                     self.audio_options_changed();
+                    self.update_relay();
+                    if ports(&self.store.current) != old_ports {
+                        self.ports_changed();
+                    }
                     if self.transmit.is_live() {
                         self.quality_changed(None);
                     }
@@ -665,7 +698,11 @@ impl App {
             }
             SettingsAction::RefreshMicrophones => self.model.settings.microphones = self.platform.microphones(),
             SettingsAction::RefreshSpeakers => self.model.settings.speakers = self.platform.speakers(),
-            SettingsAction::RefreshServer => self.model.settings.set_networks(&self.platform.networks()),
+            SettingsAction::RefreshServer => {
+                self.read_networks(true);
+                self.read_tailscale(true);
+                self.retry_relay();
+            }
             SettingsAction::OpenLogs => {
                 let dir = self.data.join("logs");
                 let _ = std::fs::create_dir_all(&dir);
@@ -679,17 +716,31 @@ impl App {
                 self.open_transmit(ctx);
             }
             SettingsAction::OpenPresence => self.open_presence_settings(),
-            // Ainda não passados para a versão em Rust: não fazem nada em vez de fingir.
-            SettingsAction::AutoConfigure
-            | SettingsAction::MicTest
-            | SettingsAction::MicMonitor
-            | SettingsAction::Archive(_)
-            | SettingsAction::ArchiveChoose
-            | SettingsAction::ArchiveDrive
-            | SettingsAction::ArchiveOpen
-            | SettingsAction::PrivateCreate { .. }
-            | SettingsAction::PrivateJoin(_)
-            | SettingsAction::RefreshDiagnostics => {}
+            SettingsAction::AutoConfigure => self.auto_configure(),
+            SettingsAction::MicTest => self.toggle_mic_test(),
+            SettingsAction::MicMonitor => self.toggle_mic_monitor(),
+            SettingsAction::Archive(on) => self.set_archive(on, self.store.current.chat_archive_folder.clone()),
+            SettingsAction::ArchiveChoose => self.choose_archive(),
+            SettingsAction::ArchiveDrive => self.set_archive(true, None),
+            SettingsAction::ArchiveOpen => self.open_archive(),
+            SettingsAction::Private(action) => self.private_action(ctx, action),
+            SettingsAction::RefreshDiagnostics => self.write_diagnostics(true),
+            SettingsAction::CopyDiagnostics => self.copy_diagnostics(ctx),
+            SettingsAction::OpenFirewall => self.open_firewall(),
+            SettingsAction::CopyAddress(address) => {
+                ctx.copy_text(address.clone());
+                self.toasts.push(ToastKind::Success, format!("Endereço {address} copiado. É só mandar para quem vai entrar no servidor."));
+            }
+            SettingsAction::Tailscale(button) => match button {
+                VpnButton::Main => self.tailscale_main(),
+                VpnButton::Cancel => self.cancel_vpn(true),
+                VpnButton::Open => self.open_tailscale(),
+                VpnButton::Guide => self.open_server_guide(),
+            },
+            SettingsAction::Radmin(button) => match button {
+                VpnButton::Cancel => self.cancel_vpn(false),
+                _ => self.open_radmin(),
+            },
         }
     }
 

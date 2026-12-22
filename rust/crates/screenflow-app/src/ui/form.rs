@@ -360,10 +360,15 @@ pub fn key_cap(ui: &Ui, theme: &Theme, left: Pos2, height: f32, text: &str) -> f
 /// Um botão com texto ao lado de uma legenda à direita (`MinHeight 34`, `MinWidth 172`), como o "Testar microfone": a
 /// legenda quebra na largura que sobra. Devolve o clique do botão.
 pub fn caption_with_button(ui: &mut Ui, theme: &Theme, caption: &str, button: &str, glyph: Option<&str>, bottom: f32) -> egui::Response {
+    caption_with_button_ink(ui, theme, (caption, "TextSubtle"), button, glyph, bottom)
+}
+
+/// [`caption_with_button`] com a legenda na cor dada.
+pub fn caption_with_button_ink(ui: &mut Ui, theme: &Theme, (caption, ink): (&str, &str), button: &str, glyph: Option<&str>, bottom: f32) -> egui::Response {
     let width = ui.available_width();
     let button_w = (widgets::text_width(ui, button, font(14.0, Weight::SemiBold)) + 28.0 + if glyph.is_some() { 22.0 } else { 0.0 }).max(172.0);
     let text_w = width - button_w - 12.0;
-    let lines = Lines::new(ui, caption, Wrap::left(text_w, font(tokens::FONT_SIZE_CAPTION, Weight::Regular), solid(theme, "TextSubtle"), 17.0));
+    let lines = Lines::new(ui, caption, Wrap::left(text_w, font(tokens::FONT_SIZE_CAPTION, Weight::Regular), solid(theme, ink), 17.0));
     let text_h = lines.height();
     let (rect, _) = ui.allocate_exact_size(vec2(width, text_h.max(34.0)), Sense::hover());
     lines.paint(ui.painter(), pos2(rect.min.x, rect.center().y - text_h / 2.0));
