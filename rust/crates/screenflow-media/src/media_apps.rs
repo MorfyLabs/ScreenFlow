@@ -189,3 +189,32 @@ fn pick_among<'a, T>(
     let pool = if active.is_empty() { candidates.to_vec() } else { active };
     current_id.and_then(|c| pool.iter().copied().find(|s| id_of(s) == c)).unwrap_or(pool[0])
 }
+
+/// Um app tocando mídia no Windows (Spotify, YouTube no navegador…), como aparece nos controles de mídia.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MediaSession {
+    pub id: String,
+    pub app_id: String,
+    pub app_name: String,
+    pub title: String,
+    pub artist: String,
+    pub timeline: PlaybackTimeline,
+    pub can_previous: bool,
+    pub can_next: bool,
+    pub can_play_pause: bool,
+    pub can_seek: bool,
+    /// A capa, como o app mandou (PNG ou JPEG).
+    pub cover: Option<std::sync::Arc<Vec<u8>>>,
+    /// O trecho em que dá para buscar, em segundos (igual nos dois: não dá).
+    pub seek: (f64, f64),
+    pub live: bool,
+}
+
+/// O que as teclas de mídia fazem.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MediaKey {
+    PlayPause,
+    Previous,
+    Next,
+}
+

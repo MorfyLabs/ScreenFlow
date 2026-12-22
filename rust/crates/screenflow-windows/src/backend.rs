@@ -7,14 +7,15 @@ use screenflow_control::area::RemoteInputArea;
 use screenflow_media::audio::AudioProfile;
 use screenflow_media::display::{CaptureTarget, DisplayMonitor};
 use screenflow_media::layout::CaptureArea;
-use screenflow_session::media::{AudioPlayer, AudioSource, CameraOverlay, CaptureSource, MediaBackend, NoticeSink, PlaybackBackend};
+use screenflow_media::meter::AudioMeter;
+use screenflow_session::media::{AudioPlayer, AudioSink, AudioSource, CameraOverlay, CaptureSource, MediaBackend, NoticeSink, PlaybackBackend};
 use screenflow_session::speaker_output::{OutputRole, output_opener};
 use screenflow_session::stream_audio::DecodingPlayback;
 use screenflow_session::system_audio::{SystemAudioCapture, SystemAudioOptions};
 use screenflow_winaudio::{WindowsAudio, WindowsSpeakers};
 use screenflow_wincapture::screen::ScreenCapture;
 use std::any::Any;
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 
 /// O modo de desempenho do processo (um só, contado por pedido como na 1.8.5).
 pub fn performance() -> Box<dyn Any + Send> {
@@ -26,14 +27,72 @@ pub fn performance() -> Box<dyn Any + Send> {
 /// (a placa onde a câmera roda) vêm da interface antes de transmitir.
 #[derive(Default)]
 pub struct WindowsMedia {
+    /// O som da transmissão em andamento (some junto com ela).
+    running: Mutex<Weak<Mutex<Capture>>>,
     audio: Arc<WindowsAudio>,
     audio_options: Mutex<SystemAudioOptions>,
     monitor: Mutex<Option<DisplayMonitor>>,
 }
 
+type Capture = SystemAudioCapture<WindowsAudio>;
+
+/// O som da transmissão, também à mão da interface enquanto a sessão o usa.
+struct SharedCapture(Arc<Mutex<Capture>>);
+
+fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
+    value.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+impl AudioSource for SharedCapture {
+    fn description(&self) -> String {
+        AudioSource::description(&*lock(&self.0))
+    }
+
+    fn set_paused(&self, paused: bool) {
+        lock(&self.0).set_paused(paused);
+    }
+
+    fn start(&mut self, sink: AudioSink) -> Result<(), String> {
+        lock(&self.0).start(sink)
+    }
+
+    fn take_notices(&mut self) -> Vec<String> {
+        lock(&self.0).take_notices()
+    }
+}
+
+/// O som que está indo agora, para a tela de quem transmite.
+#[derive(Clone)]
+pub struct Sound {
+    /// "todo o som do PC", "sem a voz da rede", "sem Spotify e a voz da rede".
+    pub separation: String,
+    pub separated: bool,
+    pub only_app: Option<String>,
+    pub notice: Option<String>,
+    pub meter: Arc<AudioMeter>,
+}
+
 impl WindowsMedia {
+    /// Os apps que ficam fora, o app que vai sozinho e o volume: vale na hora, até no meio da transmissão.
     pub fn set_audio_options(&self, options: SystemAudioOptions) {
-        *self.audio_options.lock().unwrap_or_else(PoisonError::into_inner) = options;
+        *lock(&self.audio_options) = options.clone();
+        let running = lock(&self.running).upgrade();
+        if let Some(running) = running {
+            lock(&running).configure(options);
+        }
+    }
+
+    /// O som da transmissão em andamento.
+    pub fn sound(&self) -> Option<Sound> {
+        let running = lock(&self.running).upgrade()?;
+        let capture = lock(&running);
+        Some(Sound {
+            separation: capture.separation(),
+            separated: capture.separated(),
+            only_app: capture.only_app(),
+            notice: capture.last_notice(),
+            meter: capture.meter(),
+        })
     }
 
     pub fn set_monitor(&self, monitor: Option<DisplayMonitor>) {
@@ -53,7 +112,9 @@ impl MediaBackend for WindowsMedia {
 
     fn open_audio(&self, profile: &AudioProfile) -> Result<Box<dyn AudioSource>, String> {
         let options = self.audio_options.lock().unwrap_or_else(PoisonError::into_inner).clone();
-        Ok(Box::new(SystemAudioCapture::new(self.audio.clone(), profile, options)?))
+        let capture = Arc::new(Mutex::new(SystemAudioCapture::new(self.audio.clone(), profile, options)?));
+        *lock(&self.running) = Arc::downgrade(&capture);
+        Ok(Box::new(SharedCapture(capture)))
     }
 
     /// (Segurança) Onde o mouse do controle remoto pode andar: o monitor ou a janela transmitida, com o recorte.

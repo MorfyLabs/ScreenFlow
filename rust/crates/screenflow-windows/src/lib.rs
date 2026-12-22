@@ -8,6 +8,16 @@
 pub mod performance;
 
 #[cfg(windows)]
+pub mod apps;
+#[cfg(windows)]
 pub mod backend;
+#[cfg(windows)]
+mod gdi;
+#[cfg(windows)]
+pub mod hardware;
+#[cfg(windows)]
+pub mod media_controls;
+#[cfg(windows)]
+pub mod thumbnails;
 #[cfg(windows)]
 pub mod system;

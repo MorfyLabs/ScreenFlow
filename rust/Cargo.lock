@@ -3144,14 +3144,19 @@ dependencies = [
 name = "screenflow-windows"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "screenflow-control",
+ "screenflow-ffmpeg",
  "screenflow-media",
+ "screenflow-protocol",
  "screenflow-room",
  "screenflow-session",
+ "screenflow-settings",
  "screenflow-winaudio",
  "screenflow-wincapture",
  "screenflow-wincontrol",
  "windows",
+ "windows-future",
 ]
 
 [[package]]

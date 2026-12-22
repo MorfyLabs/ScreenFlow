@@ -227,3 +227,21 @@ pub fn sound_options(running: &[(MutedApp, bool)], per_app_supported: bool, allo
     }
     list
 }
+
+/// Uma imagem pequena em RGBA (o ícone de um app, a miniatura de uma janela).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SmallImage {
+    pub width: u32,
+    pub height: u32,
+    pub rgba: Vec<u8>,
+}
+
+/// Um app aberto que pode ficar fora do som, ou ir sozinho.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RunningApp {
+    pub exe: String,
+    pub name: String,
+    /// Está tocando som agora.
+    pub playing: bool,
+    pub icon: Option<SmallImage>,
+}
