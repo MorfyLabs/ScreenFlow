@@ -1,7 +1,7 @@
 //! O que cada linha da sala mostra (`RoomRows.cs`): textos, ordem e agrupamento. São funções puras: a hora e o fuso
 //! entram de fora ([`Clock`]) e nada aqui sabe da rede nem da tela.
 
-use crate::model::{Activity, Connection, MemberGroup, MemberRow, Message, NameColor, VoiceMember};
+use crate::model::{Activity, Connection, MemberGroup, MemberRow, Message, NameColor, TextPart, VoiceMember};
 use crate::ui::avatar::{Status, palette_index};
 use screenflow_protocol::control::StreamMode;
 use screenflow_room::archive::LocalTime;
@@ -603,6 +603,12 @@ pub fn message_rows(messages: &[RoomChatMessage], me: Uuid, name: &str, clock: &
                 show_day || previous.is_none_or(|p| p.author_id != message.author_id || message.time_ms - p.time_ms > GROUP_WINDOW_MS);
             previous = Some(message);
             let mine = message.author_id == me;
+            let invite = screenflow_room::spaces::find_invite(Some(message.caption()));
+            let body = match &invite {
+                // O código vira o cartão do convite.
+                Some((code, _)) => message.caption().replace(code.as_str(), "").split_whitespace().collect::<Vec<_>>().join(" "),
+                None => message.caption().to_owned(),
+            };
             Message {
                 id: message_id(message.author_id, message.message_id),
                 author: message.author_name.clone(),
@@ -611,7 +617,15 @@ pub fn message_rows(messages: &[RoomChatMessage], me: Uuid, name: &str, clock: &
                 time_text: time_text(clock, message.time_ms),
                 day_text: if show_day { day_text(clock, message.time_ms) } else { String::new() },
                 show_header,
-                body: message.caption().to_owned(),
+                parts: link_parts(&body),
+                body,
+                full_time: full_time(clock, message.time_ms),
+                invite: invite.map(|(_, invite)| {
+                    let name = if invite.name.is_empty() { "um servidor" } else { &invite.name };
+                    format!("Convite para entrar em {name}")
+                }),
+                image_id: message.image.as_ref().map(|i| i.id.clone()).unwrap_or_default(),
+                image_info: message.image.as_ref().map(|i| image_info(i.width, i.height, i.size as usize)).unwrap_or_default(),
                 reply: message.reply.as_ref().filter(|r| r.is_valid()).map(|r| {
                     let snippet = if r.snippet.is_empty() { "Mensagem sem texto".to_owned() } else { r.snippet.clone() };
                     (r.author_name.clone(), snippet)
@@ -622,6 +636,42 @@ pub fn message_rows(messages: &[RoomChatMessage], me: Uuid, name: &str, clock: &
             }
         })
         .collect()
+}
+
+/// "1920 × 1080 · 320 KB".
+pub fn image_info(width: i32, height: i32, bytes: usize) -> String {
+    format!("{width} × {height} · {:.0} KB", (bytes as f64 / 1024.0).round_ties_even())
+}
+
+/// "segunda-feira, 21/12/2026 às 20:05".
+pub fn full_time(clock: &Clock, ms: i64) -> String {
+    let t = clock.at(ms);
+    format!("{}, {:02}/{:02}/{} às {:02}:{:02}", t.weekday_name(), t.day, t.month, t.year, t.hour, t.minute)
+}
+
+/// O texto com os links separados (vazio quando não tem nenhum).
+fn link_parts(body: &str) -> Vec<TextPart> {
+    if !body.contains("://") && !body.contains("www.") && !body.contains('.') {
+        return Vec::new();
+    }
+    let parts = screenflow_room::links::split(Some(body));
+    if !parts.iter().any(|part| part.is_link()) {
+        return Vec::new();
+    }
+    let part = |part: screenflow_room::links::ChatTextPart| match part.url {
+        Some(url) => TextPart::Link(part.text, url.to_string()),
+        None => TextPart::Text(part.text),
+    };
+    parts.into_iter().map(part).collect()
+}
+
+/// O começo do texto de uma mensagem, para as listas.
+pub fn snippet(message: &RoomChatMessage) -> String {
+    let text = message.caption().split_whitespace().collect::<Vec<_>>().join(" ");
+    if text.is_empty() {
+        return "Imagem, arquivo ou figurinha".into();
+    }
+    if text::utf16_len(&text) > 110 { format!("{}…", text::cut_utf16(&text, 110)) } else { text }
 }
 
 // ───────────────────────── Lista de servidores ─────────────────────────

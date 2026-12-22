@@ -4,7 +4,8 @@ use super::ChatAction;
 use crate::model::{ChatView, KeyBanner};
 use crate::theme::Theme;
 use crate::ui::fonts::{Weight, font, icon};
-use crate::ui::paint::Gradients;
+use crate::app::PENDING_PICTURE;
+use crate::ui::paint::{Gradients, Look};
 use crate::ui::widgets::{self, Lines, Wrap, solid};
 use egui::{Align2, Pos2, Rect, Stroke, Ui, pos2, vec2};
 
@@ -13,15 +14,105 @@ const GAP: f32 = 10.0;
 
 /// A altura de tudo, com o espaço embaixo de cada faixa.
 pub(super) fn height(ui: &Ui, theme: &Theme, width: f32, chat: &ChatView) -> f32 {
-    chat.banner.as_ref().map_or(0.0, |banner| KeyStrip::new(ui, theme, width, banner).height() + GAP)
+    let restriction = chat.restriction.as_ref().map_or(0.0, |r| notice(ui, theme, width, &r.text).height().max(18.0) + 20.0 + 8.0);
+    let reply = if chat.reply.is_some() { REPLY + GAP } else { 0.0 };
+    let banner = chat.banner.as_ref().map_or(0.0, |banner| KeyStrip::new(ui, theme, width, banner).height() + GAP);
+    let picture = if chat.attachment.is_some() { PICTURE + GAP } else { 0.0 };
+    let typing = if chat.typing.is_some() { TYPING } else { 0.0 };
+    restriction + reply + banner + picture + typing
 }
 
 pub(super) fn show(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, at: Pos2, width: f32, chat: &mut ChatView, actions: &mut Vec<ChatAction>) {
+    let mut y = at.y;
+    let mut slot = |height: f32, gap: f32| {
+        let rect = Rect::from_min_size(pos2(at.x, y), vec2(width, height));
+        y += height + gap;
+        rect
+    };
+    if let Some(restriction) = &chat.restriction {
+        let text = notice(ui, theme, width, &restriction.text);
+        let rect = slot(text.height().max(18.0) + 20.0, 8.0);
+        card(ui, theme, rect, "AmberSoft");
+        ui.painter().text(rect.min + vec2(12.0, 11.0), Align2::LEFT_TOP, "\u{E72E}", icon(16.0), solid(theme, "Amber"));
+        text.paint(ui.painter(), rect.min + vec2(40.0, 10.0));
+    }
+    if let Some((title, text)) = &chat.reply {
+        let rect = slot(REPLY, GAP);
+        card(ui, theme, rect, "Border");
+        ui.painter().text(pos2(rect.min.x + 14.0, rect.center().y), Align2::LEFT_CENTER, "\u{E97A}", icon(16.0), solid(theme, "AccentText"));
+        if close(ui, theme, rect, "Cancelar a resposta (Esc)") {
+            actions.push(ChatAction::CancelReply);
+        }
+        two_lines(ui, theme, rect, 42.0, title, text);
+    }
     if let Some(banner) = &chat.banner {
         let strip = KeyStrip::new(ui, theme, width, banner);
-        let rect = Rect::from_min_size(at, vec2(width, strip.height()));
+        let rect = slot(strip.height(), GAP);
         strip.show(ui, theme, gradients, rect, actions);
     }
+    if let Some(info) = &chat.attachment {
+        let rect = slot(PICTURE, GAP);
+        card(ui, theme, rect, "Border");
+        let face = Rect::from_min_size(rect.min + vec2(10.0, 10.0), vec2(64.0, 64.0));
+        if let Look::Ready(texture, size) = gradients.picture(PENDING_PICTURE[usize::from(chat.direct.is_some())]) {
+            Gradients::cover(ui.painter(), texture, size, face, 10.0);
+        }
+        ui.painter().rect_stroke(face, 10.0, Stroke::new(1.0, solid(theme, "Border")), egui::StrokeKind::Inside);
+        if close(ui, theme, rect, "Tirar a imagem") {
+            actions.push(ChatAction::RemoveAttachment);
+        }
+        two_lines(ui, theme, rect, 88.0, "Imagem pronta para mandar", info);
+    }
+    if let Some((text, recording)) = &chat.typing {
+        typing(ui, theme, slot(TYPING, 0.0), text, *recording);
+    }
+}
+
+/// A altura da resposta, da imagem pronta e de quem está digitando.
+const REPLY: f32 = 16.0 + 38.0;
+const PICTURE: f32 = 64.0 + 20.0;
+const TYPING: f32 = 17.0 + 6.0;
+
+fn notice(ui: &Ui, theme: &Theme, width: f32, text: &str) -> Lines {
+    Lines::new(ui, text, Wrap::left(width - 52.0, font(14.0, Weight::Regular), solid(theme, "Text"), 19.0))
+}
+
+/// O X de uma faixa.
+fn close(ui: &mut Ui, theme: &Theme, rect: Rect, tooltip: &str) -> bool {
+    let button = Rect::from_center_size(pos2(rect.max.x - 10.0 - 18.0, rect.center().y), vec2(36.0, 36.0));
+    widgets::icon_button(ui, theme, button, widgets::glyph::CLOSE, 12.0, tooltip).clicked()
+}
+
+/// O título e a linha de baixo de uma faixa, a partir de `left`.
+fn two_lines(ui: &mut Ui, theme: &Theme, rect: Rect, left: f32, title: &str, text: &str) {
+    let x = rect.min.x + left;
+    let room = rect.max.x - 10.0 - 36.0 - 8.0 - x;
+    widgets::text_trimmed(ui, pos2(x, rect.center().y - 19.0), title, font(14.0, Weight::SemiBold), solid(theme, "Text"), room);
+    widgets::text_trimmed(ui, pos2(x, rect.center().y + 2.0), text, font(12.0, Weight::Regular), solid(theme, "TextSubtle"), room);
+}
+
+/// "Ana está digitando…", com os três pontos pulsando (ou o microfone, se alguém grava um áudio).
+fn typing(ui: &Ui, theme: &Theme, rect: Rect, text: &str, recording: bool) {
+    let time = ui.input(|i| i.time);
+    // Vai e volta em 420 ms cada lado, um ponto depois do outro.
+    let pulse = |delay: f64| {
+        let phase = ((time - delay) / 0.42).rem_euclid(2.0);
+        0.25 + 0.75 * (if phase > 1.0 { 2.0 - phase } else { phase }) as f32
+    };
+    let cy = rect.min.y + 8.5;
+    let mut x = rect.min.x + 4.0;
+    if recording {
+        ui.painter().text(pos2(x, cy), Align2::LEFT_CENTER, "\u{E720}", icon(12.0), solid(theme, "Live").gamma_multiply(pulse(0.0)));
+        x += 12.0 + 8.0;
+    } else {
+        for dot in 0..3 {
+            ui.painter().circle_filled(pos2(x + 3.0, cy + 1.0), 3.0, solid(theme, "AccentText").gamma_multiply(pulse(f64::from(dot) * 0.16)));
+            x += 9.0;
+        }
+        x += 5.0;
+    }
+    widgets::text_trimmed(ui, pos2(x, cy - 8.0), text, font(12.0, Weight::Regular), solid(theme, "TextSubtle"), rect.max.x - x);
+    ui.ctx().request_repaint_after(std::time::Duration::from_millis(50));
 }
 
 /// O cartão de uma faixa (`InsetCard`).

@@ -2,9 +2,14 @@
 //! canal e a busca, as mensagens agrupadas por autor com a linha do dia, a caixa de escrever e, à direita, a atividade e
 //! as pessoas agrupadas pelo cargo.
 
+pub(crate) use popups::emoji_button;
+
+mod info;
+mod popups;
+mod row;
 mod strips;
 
-use crate::model::{Activity, Blocked, Card, ChatView, Delivery, DirectPerson, Follow, MemberRow, Message};
+use crate::model::{Activity, Blocked, Card, ChatView, Delivery, DirectPerson, Follow, MemberRow};
 use crate::theme::{Theme, tokens};
 use crate::ui::avatar::{self, Avatar};
 use crate::ui::fonts::{Weight, font, icon};
@@ -40,9 +45,27 @@ pub enum ChatAction {
     Notifications,
     TogglePeople,
     React(String),
+    /// Pôr ou tirar esta reação.
+    ToggleReaction(String, i32),
     Reply(String),
+    CancelReply,
+    RemoveAttachment,
     OpenImage(String),
+    ImageMenu(String),
+    /// Pedir de novo uma imagem que não chegou (o arquivo dela).
+    RetryImage(String),
+    /// Abrir um endereço no navegador.
+    OpenLink(String),
+    JoinInvite(String),
     MessageMenu(String),
+    /// O texto da caixa de escrever mudou.
+    Typed,
+    /// Ctrl+V sem texto: uma imagem ou arquivos copiados.
+    Paste,
+    /// Procurar o que está escrito na busca.
+    Search,
+    /// Ir até uma mensagem da lista.
+    GoTo(String),
     OpenProfile(String),
     PersonMenu(String),
     MessageMember(String),
@@ -91,11 +114,14 @@ pub fn show(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, chat: &mut Ch
     self::header(ui, theme, gradients, header, chat, &mut actions);
     widgets::divider(ui, theme, Rect::from_min_size(pos2(header.min.x, header.max.y - 1.0), vec2(header.width(), 1.0)));
 
+    popups::keys(ui, chat);
     let block = Block::measure(ui, theme, card.width(), chat);
     let composer = Rect::from_min_max(pos2(card.min.x, card.max.y - block.height()), card.max);
     let list = Rect::from_min_max(pos2(card.min.x, header.max.y), pos2(card.max.x, composer.min.y));
     messages(ui, theme, gradients, list, chat, &mut actions);
     self::composer(ui, theme, gradients, composer, &block, chat, &mut actions);
+    popups::show(ui, theme, gradients, chat);
+    info::show(ui, theme, card, chat, &mut actions);
 
     if let Some(people) = people {
         match &chat.direct {
@@ -229,8 +255,15 @@ fn header(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect, cha
     let cy = inner.center().y;
     // A direita: fixadas, conversas, avisos, membros e a busca.
     let search = Rect::from_min_size(pos2(inner.max.x - 170.0, cy - 15.0), vec2(170.0, 30.0));
-    widgets::text_box(ui, theme, search, &mut chat.search, "🔍 Buscar no servidor", 12.5, vec2(10.0, 4.0))
+    let typed = widgets::text_box(ui, theme, search, &mut chat.search, "🔍 Buscar no servidor", 12.5, vec2(10.0, 4.0))
         .on_hover_text("Procura no texto e no nome de quem escreveu, em todos os canais (Enter abre a lista; Esc fecha)");
+    if typed.changed() || (typed.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter))) {
+        actions.push(ChatAction::Search);
+    }
+    if typed.lost_focus() && ui.input(|i| i.key_pressed(Key::Escape)) {
+        chat.search.clear();
+        chat.info = None;
+    }
     let mut right = search.min.x - 8.0;
     let mut button = |w: f32| {
         right -= w;
@@ -241,7 +274,7 @@ fn header(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect, cha
     let threads = button(32.0);
     let pins = button(32.0);
     people_toggle(ui, theme, toggle, chat, "Mostrar ou esconder quem está na rede", actions);
-    if widgets::icon_button(ui, theme, notify, glyph::BELL, 14.0, "Avisos deste canal").clicked() {
+    if widgets::icon_button(ui, theme, notify, if chat.silent { "\u{E7ED}" } else { glyph::BELL }, 14.0, &chat.notify_tip).clicked() {
         actions.push(ChatAction::Notifications);
     }
     if widgets::icon_button(ui, theme, threads, g::THREADS, 14.0, "Tópicos: mensagens com respostas").clicked() {
@@ -269,6 +302,7 @@ fn layout(ui: &Ui, value: &str, font: FontId, fill: Color32, width: f32) -> Arc<
 }
 
 fn messages(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect, chat: &mut ChatView, actions: &mut Vec<ChatAction>) {
+    let hidden = chat.restriction.as_ref().is_some_and(|r| r.hidden);
     let area = ui.scope_builder(UiBuilder::new().max_rect(rect), |ui| {
         ui.set_clip_rect(rect);
         widgets::scroll(ui, "mensagens").stick_to_bottom(true).show(ui, |ui| {
@@ -282,14 +316,17 @@ fn messages(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect, c
                 }
             }
             ui.add_space(8.0);
-            for message in &chat.messages {
+            for message in chat.messages.iter().filter(|_| !hidden) {
                 if !message.day_text.is_empty() {
                     day_line(ui, theme, rect, &message.day_text);
                 }
                 if message.show_header {
                     ui.add_space(14.0);
                 }
-                message_row(ui, theme, gradients, rect, message, actions);
+                let slot = row::show(ui, theme, gradients, rect, message, actions);
+                if chat.go_to.as_ref() == Some(&message.id) {
+                    ui.scroll_to_rect(slot, Some(Align::Center));
+                }
             }
             ui.add_space(10.0);
             if chat.follow.jump {
@@ -298,6 +335,9 @@ fn messages(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect, c
         })
     });
     let area = area.inner;
+    if chat.go_to.take().is_some() {
+        chat.follow.jump = false;
+    }
     if chat.follow.jump {
         // O lugar certo só vale no próximo desenho: este, ainda no lugar antigo, nem chega a aparecer.
         chat.follow = Follow { at_end: true, jump: false, fresh: false };
@@ -308,6 +348,7 @@ fn messages(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect, c
     chat.follow.fresh &= !chat.follow.at_end;
     if chat.messages.is_empty()
         && chat.direct.is_none()
+        && !hidden
         && let Some(card) = &chat.empty
     {
         empty(ui, theme, rect, card);
@@ -398,115 +439,6 @@ fn day_line(ui: &mut Ui, theme: &Theme, rect: Rect, day: &str) {
     ui.add_space(2.0);
 }
 
-fn message_row(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect, message: &Message, actions: &mut Vec<ChatAction>) {
-    let left = rect.min.x + 66.0;
-    let width = rect.max.x - 22.0 - left;
-    let text = solid(theme, "Text");
-    // Mede o que vai na mensagem para reservar a altura certa.
-    let mut height = 0.0;
-    if message.show_header {
-        height += 19.0 + 1.0;
-    }
-    let reply = message.reply.as_ref().map(|(author, snippet)| (author, snippet, 5.0 + 16.0 + 1.0 + 15.0 + 5.0 + 4.0));
-    if let Some((_, _, h)) = reply {
-        height += h;
-    }
-    // O texto começa 2 px depois do nome (a caixa de texto selecionável da 1.8.5 tem essa margem).
-    let body = (!message.body.is_empty()).then(|| layout(ui, &message.body, font(tokens::FONT_SIZE_BODY, Weight::Regular), text, width - 2.0));
-    if let Some(galley) = &body {
-        height += galley.size().y + 2.0;
-    }
-    if let Some((_, h)) = message.image {
-        height += 4.0 + h + 6.0;
-    }
-    if message.delivery.is_some() {
-        height += 16.0 + 4.0;
-    }
-    let height = height.max(if message.show_header { 40.0 } else { 0.0 });
-    let (slot, response) = ui.allocate_exact_size(vec2(rect.width(), height), Sense::click());
-    let hovered = response.hovered();
-    if message.mentions_me {
-        ui.painter().rect_filled(slot, 0.0, solid(theme, "AccentSoft"));
-    }
-    if hovered {
-        ui.painter().rect_filled(slot, 0.0, solid(theme, "SurfaceHover"));
-    }
-    let mut y = slot.min.y;
-    if message.show_header {
-        let face = Rect::from_min_size(pos2(rect.min.x + 66.0 - 14.0 - 38.0, y + 2.0), vec2(38.0, 38.0));
-        let photo = gradients.photo(&message.id);
-        avatar::paint(ui.painter(), gradients, face, &Avatar { name: &message.author, palette: message.palette, photo, font_size: 15.0 });
-        let name_ink = message.name_color.map_or_else(|| solid(theme, if message.mine { "AccentText" } else { "Text" }), |color| color.ink(theme));
-        let name = widgets::text(ui, pos2(left, y), Align2::LEFT_TOP, &message.author, font(14.0, Weight::SemiBold), name_ink);
-        let mut x = name.max.x;
-        if !message.role_tag.is_empty() {
-            let f = font(9.0, Weight::Bold);
-            let w = widgets::text_width(ui, &message.role_tag, f.clone()) + 10.0;
-            let pill = Rect::from_min_size(pos2(x + 8.0, name.center().y - 7.0), vec2(w, 14.0));
-            let ink = message.name_color.map_or_else(|| solid(theme, "AccentText"), |color| color.ink(theme));
-            ui.painter().rect_filled(pill, 4.0, ink.gamma_multiply(0.16));
-            ui.painter().text(pill.center(), Align2::CENTER_CENTER, &message.role_tag, f, ink);
-            x = pill.max.x;
-        }
-        let time = widgets::text(ui, pos2(x + 9.0, name.center().y + 1.0), Align2::LEFT_CENTER, &message.time_text, font(tokens::FONT_SIZE_CAPTION, Weight::Regular), solid(theme, "TextSubtle"));
-        if message.pinned {
-            let pin = widgets::text(ui, pos2(time.max.x + 8.0, name.center().y + 1.0), Align2::LEFT_CENTER, g::PIN, icon(11.0), solid(theme, "AccentText"));
-            widgets::hit(ui, pin).on_hover_text("Fixada por você");
-        }
-        y += 20.0;
-    } else if hovered {
-        // Nas seguintes de um grupo, a hora aparece ao lado ao passar o mouse.
-        widgets::text(ui, pos2(rect.min.x + 66.0 - 14.0, y + 3.0), Align2::RIGHT_TOP, &message.time_text, font(11.0, Weight::Regular), solid(theme, "TextSubtle"));
-    }
-    if let Some((author, snippet, h)) = reply {
-        let quote_w = (width).min(460.0);
-        let author_g = layout(ui, author, font(12.5, Weight::SemiBold), solid(theme, "AccentText"), quote_w - 22.0);
-        let w = (author_g.size().x.max(widgets::text_width(ui, snippet, font(12.0, Weight::Regular))) + 22.0).min(quote_w);
-        let quote = Rect::from_min_size(pos2(left, y), vec2(w, h - 4.0));
-        ui.painter().rect_filled(quote, 6.0, solid(theme, "SurfaceSunken"));
-        ui.painter().rect_filled(Rect::from_min_size(quote.min, vec2(3.0, quote.height())), egui::CornerRadius { nw: 6, sw: 6, ne: 0, se: 0 }, solid(theme, "AccentBorder"));
-        widgets::text_trimmed(ui, pos2(quote.min.x + 10.0, quote.min.y + 5.0), author, font(12.5, Weight::SemiBold), solid(theme, "AccentText"), w - 22.0);
-        widgets::text_trimmed(ui, pos2(quote.min.x + 10.0, quote.min.y + 5.0 + 17.0), snippet, font(12.0, Weight::Regular), solid(theme, "TextSubtle"), w - 22.0);
-        y += h;
-    }
-    if let Some(galley) = body {
-        let h = galley.size().y;
-        ui.painter().galley(pos2(left + 2.0, y), galley, text);
-        y += h + 2.0;
-    }
-    if let Some((w, h)) = message.image {
-        let picture = Rect::from_min_size(pos2(left, y + 4.0), vec2(w, h));
-        let response = widgets::hit(ui, picture);
-        ui.painter().rect(picture, 12.0, solid(theme, "SurfaceSunken"), Stroke::new(1.0, solid(theme, "Border")), egui::StrokeKind::Inside);
-        ui.painter().text(picture.center(), Align2::CENTER_CENTER, g::EMOJI, icon(22.0), solid(theme, "TextSubtle"));
-        if response.clicked() {
-            actions.push(ChatAction::OpenImage(message.id.clone()));
-        }
-        y += 4.0 + h + 6.0;
-    }
-    if let Some(delivery) = message.delivery {
-        let (mark, label, hint) = delivery_text(delivery);
-        let cy = y + 8.0;
-        let m = widgets::text(ui, pos2(left, cy), Align2::LEFT_CENTER, mark, icon(11.0), solid(theme, "TextSubtle"));
-        let t = widgets::text(ui, pos2(m.max.x + 6.0, cy), Align2::LEFT_CENTER, label, font(11.5, Weight::Regular), solid(theme, "TextSubtle"));
-        widgets::hit(ui, m.union(t)).on_hover_text(hint);
-    }
-    // As ferramentas ao passar o mouse: reagir e responder.
-    if hovered || ui.rect_contains_pointer(slot) {
-        let react = Rect::from_min_size(pos2(rect.max.x - 26.0 - 60.0, slot.min.y - 2.0), vec2(30.0, 30.0));
-        let reply_button = react.translate(vec2(30.0, 0.0));
-        if widgets::icon_button(ui, theme, react, g::EMOJI, 13.0, "Reagir com um emoji").clicked() {
-            actions.push(ChatAction::React(message.id.clone()));
-        }
-        if widgets::icon_button(ui, theme, reply_button, g::REPLY, 13.0, "Responder").clicked() {
-            actions.push(ChatAction::Reply(message.id.clone()));
-        }
-    }
-    if response.secondary_clicked() {
-        actions.push(ChatAction::MessageMenu(message.id.clone()));
-    }
-}
-
 // ───────────────────────── Caixa de escrever ─────────────────────────
 
 /// As medidas do que fica embaixo das mensagens. A caixa cresce com o texto (para cima), até rolar por dentro.
@@ -529,7 +461,7 @@ const FOOTER: f32 = 6.0 + 17.0;
 impl Block {
     fn measure(ui: &Ui, theme: &Theme, width: f32, chat: &ChatView) -> Self {
         // As margens da caixa, o anexar e, à direita, figurinhas, GIF, microfone e enviar.
-        let field = width - 2.0 * (16.0 + 6.0) - (34.0 + 2.0) - 3.0 * (34.0 + 2.0) - (34.0 + 4.0);
+        let field = width - 2.0 * (16.0 + 6.0) - (34.0 + 2.0) - 3.0 * (34.0 + 2.0) - (34.0 + 4.0) - if chat.emojis.is_empty() { 0.0 } else { 34.0 + 2.0 };
         let f = font(tokens::FONT_SIZE_BODY, Weight::Regular);
         let line = ui.fonts_mut(|fonts| fonts.row_height(&f));
         let text = layout(ui, &chat.composer, f, Color32::PLACEHOLDER, field - 2.0 * FIELD_PADDING).size().y;
@@ -554,6 +486,18 @@ fn take_enter(input: &mut egui::InputState) -> bool {
     input.events.len() != before
 }
 
+/// Tira o Ctrl+V que não trouxe texto (uma imagem ou arquivos): quem lê a área de transferência é o app.
+fn take_paste(input: &mut egui::InputState) -> bool {
+    let before = input.events.len();
+    input.events.retain(|event| !matches!(event, egui::Event::PasteImage(_)));
+    if input.events.len() != before {
+        return true;
+    }
+    // Arquivos copiados não viram evento nenhum: sobra soltar o V.
+    let released = |event: &egui::Event| matches!(event, egui::Event::Key { key: Key::V, pressed: false, modifiers, .. } if modifiers.command);
+    input.events.iter().any(released)
+}
+
 fn composer(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect, block: &Block, chat: &mut ChatView, actions: &mut Vec<ChatAction>) {
     widgets::divider(ui, theme, Rect::from_min_size(rect.min, vec2(rect.width(), 1.0)));
     strips::show(ui, theme, gradients, rect.min + vec2(16.0, 1.0 + 12.0), rect.width() - 32.0, chat, actions);
@@ -561,7 +505,7 @@ fn composer(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect, b
     ui.painter().rect_filled(boxed, 10.0, solid(theme, "SurfaceRaised"));
     chat.composer_row = Some(boxed);
     let row = Rect::from_min_max(boxed.min + vec2(6.0, 4.0), boxed.max - vec2(6.0, 4.0));
-    let open = chat.closed.is_none();
+    let open = chat.closed.is_none() && !chat.restriction.as_ref().is_some_and(|r| r.closed);
     // Os botões ficam embaixo quando a caixa cresce.
     let at = |x: f32| Rect::from_min_size(pos2(x, row.max.y - 34.0), vec2(34.0, 34.0));
     let send = at(row.max.x - 34.0);
@@ -569,6 +513,17 @@ fn composer(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect, b
     let gif = at(mic.min.x - 2.0 - 34.0);
     let stickers = at(gif.min.x - 2.0 - 34.0);
     let attach = at(row.min.x);
+    if !chat.emojis.is_empty() {
+        let rect = at(stickers.min.x - 2.0 - 34.0);
+        let response = widgets::hit(ui, rect).on_hover_text("Emojis deste servidor");
+        if response.hovered() {
+            ui.painter().rect_filled(rect, 10.0, solid(theme, "SurfaceHover"));
+        }
+        ui.painter().text(rect.center(), Align2::CENTER_CENTER, "😀", font(17.0, Weight::Regular), solid(theme, "TextMuted"));
+        if response.clicked() && open {
+            chat.emojis_open = !chat.emojis_open;
+        }
+    }
     ui.add_enabled_ui(open, |ui| {
         let button = |ui: &mut Ui, rect: Rect, glyph: &str, tooltip: &str| widgets::icon_button(ui, theme, rect, glyph, 14.0, tooltip).clicked();
         if button(ui, mic, glyph::MIC, "Gravar uma mensagem de voz (até 5 minutos)") {
@@ -597,6 +552,15 @@ fn composer(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect, b
         ui.memory_mut(|m| m.request_focus(id));
     }
     // Enter manda; Shift+Enter quebra a linha.
+    let focused = open && ui.memory(|m| m.has_focus(id));
+    if focused && chat.reply.is_some() && ui.input(|i| i.key_pressed(Key::Escape)) {
+        actions.push(ChatAction::CancelReply);
+        // Esc tira a resposta, não o cursor da caixa.
+        ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape));
+    }
+    if focused && ui.input_mut(take_paste) {
+        actions.push(ChatAction::Paste);
+    }
     let enter = open && ui.memory(|m| m.has_focus(id)) && ui.input_mut(take_enter);
     let placeholder = match (&chat.closed, &chat.direct) {
         (Some(text), _) => text.clone(),
@@ -621,9 +585,13 @@ fn composer(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect, b
     if !open {
         child.disable();
     }
-    widgets::scroll(&child, "escrever").show(&mut child, |ui| ui.add(edit));
+    let edited = widgets::scroll(&child, "escrever").show(&mut child, |ui| ui.add(edit)).inner;
+    popups::follow(ui, id, chat, edited.changed(), edited.has_focus());
+    if edited.changed() {
+        actions.push(ChatAction::Typed);
+    }
 
-    let ready = open && !text::is_null_or_white_space(Some(&chat.composer));
+    let ready = open && (!text::is_null_or_white_space(Some(&chat.composer)) || chat.attachment.is_some());
     let clicked = ui
         .add_enabled_ui(ready, |ui| {
             let clicked = widgets::primary_button(ui, theme, gradients, send, "", 14.0).on_hover_text("Enviar (Enter)").clicked();

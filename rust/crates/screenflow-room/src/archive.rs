@@ -73,7 +73,7 @@ impl LocalTime {
         Self::from_datetime(&zone.timestamp_millis_opt(ms).unwrap())
     }
 
-    fn weekday_name(&self) -> &'static str {
+    pub fn weekday_name(&self) -> &'static str {
         ["domingo", "segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado"][self.weekday as usize % 7]
     }
 }

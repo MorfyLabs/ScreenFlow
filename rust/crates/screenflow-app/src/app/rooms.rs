@@ -8,12 +8,14 @@ use crate::pages::stickers;
 use crate::room::rows::Clock;
 use crate::room::service::News;
 use crate::room::view;
-use crate::ui::toast::ToastKind;
 use egui::Context;
 use screenflow_media::stream_mode::StreamMode;
 use screenflow_room::channels::RoomChannelKind;
-use screenflow_room::log;
 use screenflow_room::notifications::NotificationTarget;
+use std::time::{Duration, Instant};
+
+/// De quanto em quanto tempo o aviso de um castigo é refeito.
+const RESTRICTION_STEP: Duration = Duration::from_secs(2);
 
 impl App {
     /// Trata o que chegou das salas e, se algo mudou, passa para as telas.
@@ -34,12 +36,22 @@ impl App {
             }
         }
         self.sync_photos(ctx);
-        let changed = self.rooms.take_changed();
+        // Um castigo por enquete acaba sozinho: a contagem do aviso anda de 2 em 2 segundos.
+        let punished = self.model.chat.restriction.is_some() && self.restriction_at.is_none_or(|at| at.elapsed() >= RESTRICTION_STEP);
+        if self.model.chat.restriction.is_some() {
+            ctx.request_repaint_after(RESTRICTION_STEP);
+        }
+        let changed = self.rooms.take_changed() || punished;
+        if punished {
+            self.restriction_at = Some(Instant::now());
+        }
         self.sync_direct(ctx, changed);
         if changed {
             view::fill(&self.rooms, &self.store.current, &Clock::local(), &mut self.model);
         }
-        if self.direct.take_changed() && self.direct.exists() {
+        let direct_changed = self.direct.take_changed();
+        self.sync_pictures(changed || direct_changed);
+        if direct_changed && self.direct.exists() {
             let name = &self.store.current.device_name;
             crate::room::direct::fill(&self.direct, &self.rooms, name, &Clock::local(), &mut self.model);
             ctx.request_repaint();
@@ -122,7 +134,6 @@ impl App {
         let direct = self.model.center() == Center::Direct;
         let chat = if direct { &mut self.model.direct_chat } else { &mut self.model.chat };
         match action {
-            ChatAction::Send(text) if direct => self.send_direct(&text),
             ChatAction::AcceptKey => self.accept_key(),
             ChatAction::KeepKey => self.direct.keep_key(),
             ChatAction::Dial => self.dial(ctx),
@@ -153,11 +164,6 @@ impl App {
                     self.remove_server(id);
                 }
             }
-            ChatAction::Send(text) if !direct => match self.rooms.active_mut().send(&text, None, None) {
-                Ok(()) => chat.composer.clear(),
-                // O texto fica na caixa: nada do que foi escrito se perde.
-                Err(problem) => self.toasts.push(ToastKind::Warning, problem),
-            },
             // Em cima da caixa de escrever, com a borda direita junto da dela.
             ChatAction::Stickers => {
                 if let Some(row) = chat.composer_row {
@@ -185,7 +191,7 @@ impl App {
                 }
             }
             ChatAction::TogglePeople => self.model.columns.people = Some(chat.people_width == 0.0),
-            _ => log::info("Isso ainda não foi passado para esta versão."),
+            action => self.content_action(ctx, action),
         }
     }
 }

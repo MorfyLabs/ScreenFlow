@@ -37,6 +37,43 @@ pub struct Gradients {
     textures: HashMap<String, TextureHandle>,
     /// A foto de cada pessoa, pelo id dela.
     photos: HashMap<String, TextureHandle>,
+    pictures: Pictures,
+}
+
+/// As imagens do chat (e os emojis dos servidores), pelo arquivo de cada uma. A tela pede o que vai mostrar; as que não
+/// aparecem há mais tempo saem quando passam do limite.
+#[derive(Default)]
+struct Pictures {
+    known: HashMap<String, (Slot, u64)>,
+    wanted: Vec<String>,
+    tick: u64,
+}
+
+enum Slot {
+    Ready(TextureHandle),
+    Failed,
+}
+
+/// O que há para mostrar de uma imagem.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Look {
+    Loading,
+    Failed,
+    Ready(egui::TextureId, egui::Vec2),
+}
+
+/// Quanto as imagens abertas podem ocupar na memória de vídeo.
+const MAX_PICTURE_BYTES: usize = 192 * 1024 * 1024;
+
+impl Pictures {
+    fn trim(&mut self) {
+        let bytes = |slot: &Slot| if let Slot::Ready(texture) = slot { texture.byte_size() } else { 0 };
+        let mut total: usize = self.known.values().map(|(slot, _)| bytes(slot)).sum();
+        while total > MAX_PICTURE_BYTES {
+            let Some(oldest) = self.known.iter().min_by_key(|(_, (_, used))| *used).map(|(id, _)| id.clone()) else { return };
+            total -= self.known.remove(&oldest).map_or(0, |(slot, _)| bytes(&slot));
+        }
+    }
 }
 
 /// O id de uma pessoa como as fotos o guardam: aceita com ou sem traços, e o id de uma mensagem ("pessoa:número").
@@ -60,6 +97,55 @@ impl Gradients {
 
     pub fn photo(&self, person: &str) -> Option<egui::TextureId> {
         self.photos.get(&person_key(person)).map(TextureHandle::id)
+    }
+
+    /// A imagem de um arquivo. Se ainda não está aberta, fica pedida (veja [`Self::take_wanted`]).
+    pub fn picture(&mut self, id: &str) -> Look {
+        self.pictures.tick += 1;
+        match self.pictures.known.get_mut(id) {
+            Some((slot, used)) => {
+                *used = self.pictures.tick;
+                match slot {
+                    Slot::Ready(texture) => Look::Ready(texture.id(), texture.resolution_vec2()),
+                    Slot::Failed => Look::Failed,
+                }
+            }
+            None => {
+                self.pictures.wanted.push(id.to_owned());
+                Look::Loading
+            }
+        }
+    }
+
+    /// As imagens que a tela quis mostrar e não tinha.
+    pub fn take_wanted(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.pictures.wanted)
+    }
+
+    /// A imagem abriu (nada: não abriu ou não chegou).
+    pub fn set_picture(&mut self, id: &str, texture: Option<TextureHandle>) {
+        self.pictures.tick += 1;
+        self.pictures.known.insert(id.to_owned(), (texture.map_or(Slot::Failed, Slot::Ready), self.pictures.tick));
+        self.pictures.trim();
+    }
+
+    /// Esquece a imagem: ela é pedida de novo.
+    pub fn forget_picture(&mut self, id: &str) {
+        self.pictures.known.remove(id);
+    }
+
+    /// Pinta uma imagem cobrindo a caixa toda (`UniformToFill`: o que sobra de um lado fica de fora).
+    pub fn cover(painter: &Painter, texture: egui::TextureId, size: egui::Vec2, rect: Rect, radius: impl Into<CornerRadius>) {
+        let scale = (rect.width() / size.x.max(1.0)).max(rect.height() / size.y.max(1.0));
+        let used = rect.size() / (size * scale).max(egui::vec2(1.0, 1.0));
+        let uv = Rect::from_center_size(pos2(0.5, 0.5), used.min(egui::vec2(1.0, 1.0)));
+        painter.add(RectShape::filled(rect, radius, Color32::WHITE).with_texture(texture, uv));
+    }
+
+    /// Pinta uma imagem inteira dentro da caixa, no meio.
+    pub fn contain(painter: &Painter, texture: egui::TextureId, size: egui::Vec2, rect: Rect) {
+        let scale = (rect.width() / size.x.max(1.0)).min(rect.height() / size.y.max(1.0));
+        painter.add(textured(Rect::from_center_size(rect.center(), size * scale), CornerRadius::ZERO, texture));
     }
 
     fn texture(&mut self, ctx: &egui::Context, name: &str, brush: &Brush) -> &TextureHandle {

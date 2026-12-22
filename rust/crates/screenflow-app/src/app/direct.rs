@@ -8,7 +8,6 @@ use crate::room::direct::{DirectNews, FriendChange};
 use crate::ui::dialog::Dialog;
 use crate::ui::toast::ToastKind;
 use egui::Context;
-use screenflow_room::direct::DirectPayload;
 use screenflow_room::log;
 use screenflow_room::notifications::{HIDDEN_PREVIEW, NotificationKind, NotificationRecord, NotificationTarget, NotificationTargetType, now_ticks};
 use uuid::Uuid;
@@ -136,19 +135,14 @@ impl App {
 
     fn keep_direct_draft(&mut self) {
         if let Some(peer) = self.direct.current() {
-            self.drafts.insert(peer, std::mem::take(&mut self.model.direct_chat.composer));
+            let draft = self.take_compose(true);
+            self.drafts.insert(peer, draft);
         }
     }
 
     fn load_direct_draft(&mut self) {
-        self.model.direct_chat.composer = self.direct.current().and_then(|peer| self.drafts.remove(&peer)).unwrap_or_default();
-    }
-
-    pub(super) fn send_direct(&mut self, text: &str) {
-        match self.direct.send(&DirectPayload::text(text)) {
-            Ok(()) => self.model.direct_chat.composer.clear(),
-            Err(problem) => self.toasts.push(ToastKind::Warning, problem),
-        }
+        let draft = self.direct.current().and_then(|peer| self.drafts.remove(&peer)).unwrap_or_default();
+        self.put_compose(true, draft);
     }
 
     /// O + de MENSAGENS DIRETAS: alguém das suas salas para conversar.

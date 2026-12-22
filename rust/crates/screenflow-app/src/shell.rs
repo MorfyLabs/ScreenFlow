@@ -70,6 +70,19 @@ impl Shell {
         self.gradients.set_photo(person, photo);
     }
 
+    /// As imagens que as telas quiseram mostrar e não tinham.
+    pub fn take_wanted(&mut self) -> Vec<String> {
+        self.gradients.take_wanted()
+    }
+
+    pub fn set_picture(&mut self, id: &str, picture: Option<egui::TextureHandle>) {
+        self.gradients.set_picture(id, picture);
+    }
+
+    pub fn forget_picture(&mut self, id: &str) {
+        self.gradients.forget_picture(id);
+    }
+
     /// Troca o tema (as texturas dos degradês são refeitas).
     pub fn set_theme(&mut self, ctx: &Context, theme: Theme) {
         self.theme = theme;

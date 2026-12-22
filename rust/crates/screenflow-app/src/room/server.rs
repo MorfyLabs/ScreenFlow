@@ -912,6 +912,16 @@ impl Server {
         }
     }
 
+    /// As mensagens de todos os canais.
+    pub fn messages(&self) -> impl Iterator<Item = &RoomChatMessage> {
+        self.text.values().flat_map(|row| row.talk.messages())
+    }
+
+    /// O canal em que a mensagem está.
+    pub fn text_of(&self, message: &RoomChatMessage) -> Option<&TextRow> {
+        self.text.get(&channels::key(Some(&self.channel_of(message))))
+    }
+
     /// Uma mensagem de qualquer canal.
     pub fn find_message(&self, author: Uuid, message_id: u64) -> Option<&RoomChatMessage> {
         self.text.values().find_map(|row| row.talk.find(author, message_id))

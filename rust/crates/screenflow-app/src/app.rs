@@ -2,6 +2,8 @@
 //! Windows (o que é dele vem pelo [`Platform`]), então a janela inteira roda também nos testes.
 
 mod asks;
+mod chat;
+mod viewer;
 mod calls;
 mod desk;
 mod direct;
@@ -19,6 +21,8 @@ mod watch;
 mod channel_menus;
 mod people;
 mod windows;
+
+pub(crate) use chat::PENDING_PICTURE;
 
 use crate::model::{Center, Columns, Model};
 use crate::pages::notices::NoticeAction;
@@ -112,9 +116,14 @@ pub struct App {
     rooms: RoomService,
     direct: DirectService,
     /// O que ficou escrito pela metade em cada conversa privada.
-    drafts: HashMap<Uuid, String>,
+    drafts: HashMap<Uuid, chat::Compose>,
     /// O que ficou escrito em cada servidor (nada: a sala da rede).
-    server_drafts: HashMap<Option<Uuid>, String>,
+    server_drafts: HashMap<Option<Uuid>, chat::Compose>,
+    /// O que está pronto para mandar no canal e na conversa privada abertos.
+    compose: [chat::Compose; 2],
+    pictures: chat::ChatPictures,
+    /// Quando o aviso de um castigo foi refeito pela última vez.
+    restriction_at: Option<Instant>,
     menu: Option<menus::OpenMenu>,
     /// As janelas com conteúdo próprio, a de cima por último.
     windows: Vec<Box<dyn windows::Window>>,
@@ -221,6 +230,9 @@ impl App {
             direct,
             drafts: HashMap::new(),
             server_drafts: HashMap::new(),
+            compose: Default::default(),
+            pictures: Default::default(),
+            restriction_at: None,
             menu: None,
             windows: Vec::new(),
             chat_in_front: false,

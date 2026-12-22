@@ -7,6 +7,7 @@ pub mod server;
 pub mod service;
 pub mod public;
 pub mod space;
+pub mod social;
 pub mod spaces;
 #[cfg(test)]
 pub mod testing;

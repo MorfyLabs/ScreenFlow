@@ -144,5 +144,11 @@ pub enum FileDialog {
     Folder { title: String, start: Option<PathBuf> },
 }
 
+/// O que há para colar que não é texto.
+pub enum Pasted {
+    Files(Vec<PathBuf>),
+    Image(image::RgbaImage),
+}
+
 /// O que a pessoa escolheu no seletor (nada: cancelou).
 pub type Picked = Box<dyn FnOnce(Vec<PathBuf>) + Send>;

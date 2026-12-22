@@ -5,10 +5,14 @@
 use super::rows::{self, Clock, SelfState};
 use super::server::Server;
 use super::service::RoomService;
+use super::social;
 use super::spaces::network_label;
 use crate::model::{Blocked, Card, ChatView, Me, MemberRow, Model, RailServer, ServerView, TextChannel, VoiceChannel, VoiceDock};
 use screenflow_room::net_time::NetTime;
-use screenflow_room::presence::ChannelNotifyMode;
+use screenflow_room::control::ChatActivity;
+use screenflow_room::mentions;
+use screenflow_room::presence::{ChannelNotifyMode, channel_notifications};
+use screenflow_room::typing::TypingTracker;
 use screenflow_room::spaces::SpaceKeySource;
 use screenflow_room::status;
 use screenflow_protocol::control::StreamMode;
@@ -145,6 +149,17 @@ fn conversation(rooms: &RoomService, settings: &AppSettings, clock: &Clock, chat
             }
         }
     }
+    social::decorate(server, rooms.pins(), clock.now_ms, &mut chat.messages, row.talk.messages());
+    let channel = (!row.channel.is_default()).then_some(row.channel.name.as_str());
+    chat.typing = server.room().map(|room| room.typing(channel)).filter(|typing| !typing.is_empty()).map(|typing| {
+        let recording = typing.iter().any(|(_, _, activity)| *activity == ChatActivity::Recording);
+        (TypingTracker::describe(&typing), recording)
+    });
+    chat.restriction = social::restriction(server, me, clock.now_ms);
+    chat.emojis = social::emojis(server);
+    chat.names = server.people().iter().map(|person| person.name.clone()).chain([mentions::EVERYONE.to_owned()]).filter(|name| !name.is_empty()).collect();
+    chat.silent = row.notify == ChannelNotifyMode::Muted;
+    chat.notify_tip = format!("Avisos deste canal: {}", channel_notifications::label(row.notify));
     chat.empty = Some(if nowhere {
         Card {
             title: "Este servidor ainda não tem canal de texto".into(),

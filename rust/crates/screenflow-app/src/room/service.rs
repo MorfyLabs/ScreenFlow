@@ -6,6 +6,7 @@ use super::direct::Routes;
 use super::rows::Person;
 use super::server::{Arrived, Server, peer_volume, save};
 use super::public::{self, PublicServers};
+use super::social::Pins;
 use super::space::{RulesNews, Space};
 use crate::pictures::Faces;
 use screenflow_media::sticker_library::StickerLibrary;
@@ -235,6 +236,9 @@ pub struct RoomService {
     live_noticed: HashMap<Uuid, Instant>,
     pub(super) changed: bool,
     on_air: OnAir,
+    pins: Pins,
+    /// Os arquivos que não chegaram.
+    failed: Vec<String>,
 }
 
 impl RoomService {
@@ -243,6 +247,7 @@ impl RoomService {
         let (sender, events) = channel();
         let faces = Faces::open(setup.data.join("fotos.txt"));
         let keep = store.current.avatar_id.clone().into_iter().chain(faces.iter().map(|(_, photo)| photo.to_owned())).collect();
+        let pins = Pins::open(setup.data.join("pins.json"));
         let signer = open_signer(store);
         let list = SpaceStore::open(setup.data.join("servers.json"));
         let spaces: Vec<Server> = list
@@ -291,6 +296,8 @@ impl RoomService {
             live_noticed: HashMap::new(),
             changed: true,
             on_air: OnAir::default(),
+            pins,
+            failed: Vec::new(),
         };
         if service.kit.network != Network::Off {
             // O id deste PC na sala precisa continuar o mesmo nas próximas vezes.
@@ -783,7 +790,8 @@ impl RoomService {
                 }
             }
             // As telas leem direto da sala o que falta: enquetes, reações, quem está digitando e as transmissões por perto.
-            RoomEvent::PollsChanged | RoomEvent::ReactionsChanged(..) | RoomEvent::TypingChanged | RoomEvent::HostsChanged | RoomEvent::BlobFailed(_) => {}
+            RoomEvent::PollsChanged | RoomEvent::ReactionsChanged(..) | RoomEvent::TypingChanged | RoomEvent::HostsChanged => {}
+            RoomEvent::BlobFailed(id) => self.failed.push(id),
         }
         self.changed = true;
     }
@@ -856,6 +864,21 @@ impl RoomService {
     }
 
     /// Um arquivo da pasta das imagens (uma foto, uma imagem do chat).
+    pub fn pins(&self) -> &Pins {
+        &self.pins
+    }
+
+    /// Fixa ou solta uma mensagem, só para você. Devolve se ficou fixada.
+    pub fn toggle_pin(&mut self, author: Uuid, id: u64) -> bool {
+        self.changed = true;
+        self.pins.toggle(author, id)
+    }
+
+    /// Os arquivos que não chegaram desde a última vez.
+    pub fn take_failed(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.failed)
+    }
+
     pub fn blobs(&self) -> Option<Arc<RoomBlobStore>> {
         self.blobs.clone()
     }

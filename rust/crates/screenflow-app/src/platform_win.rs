@@ -182,6 +182,10 @@ impl Platform for Windows {
         KeyPoll::start(key, changed).map(|poll| Box::new(poll) as KeyWatch)
     }
 
+    fn paste(&self) -> Option<crate::desk::Pasted> {
+        clipboard::read()
+    }
+
     fn copy_image(&self, image: &image::RgbaImage) -> bool {
         match clipboard::set_image(image) {
             Ok(()) => true,

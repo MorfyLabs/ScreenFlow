@@ -1,11 +1,12 @@
 //! A área de transferência do Windows: imagens (o texto fica com o egui) e arquivos copiados no Explorador.
 
+use crate::desk::Pasted;
 use std::path::PathBuf;
 use windows::Win32::Foundation::{GlobalFree, HANDLE, HGLOBAL};
 use windows::Win32::Graphics::Gdi::{BI_BITFIELDS, BI_RGB, BITMAPINFOHEADER, BITMAPV5HEADER, LCS_GM_IMAGES};
 use windows::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard, GetClipboardData, IsClipboardFormatAvailable, OpenClipboard, SetClipboardData};
 use windows::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock};
-use windows::Win32::System::Ole::{CF_DIB, CF_DIBV5, CF_HDROP};
+use windows::Win32::System::Ole::{CF_DIB, CF_DIBV5, CF_HDROP, CF_UNICODETEXT};
 use windows::Win32::UI::Shell::{DragQueryFileW, HDROP};
 
 /// A área de transferência aberta (fecha sozinha). Outro programa pode estar com ela: tenta algumas vezes.
@@ -81,17 +82,11 @@ pub fn set_image(image: &image::RgbaImage) -> windows::core::Result<()> {
     }
 }
 
-/// O que há para colar que não é texto.
-pub enum Pasted {
-    Files(Vec<PathBuf>),
-    Image(image::RgbaImage),
-}
-
 /// Lê os arquivos ou a imagem copiados (nada: só texto, ou vazio).
 pub fn read() -> Option<Pasted> {
     unsafe {
         let has = |format: u16| IsClipboardFormatAvailable(format.into()).is_ok();
-        if !has(CF_HDROP.0) && !has(CF_DIB.0) {
+        if has(CF_UNICODETEXT.0) || (!has(CF_HDROP.0) && !has(CF_DIB.0)) {
             return None;
         }
         let _open = Clipboard::open().ok()?;

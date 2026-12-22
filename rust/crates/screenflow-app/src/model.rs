@@ -258,6 +258,73 @@ pub struct ChatView {
     pub focus: bool,
     /// Onde ficou a caixa de escrever no último quadro (o painel das figurinhas abre em cima dela).
     pub composer_row: Option<egui::Rect>,
+    /// "Ana está digitando…" e se alguém está gravando um áudio.
+    pub typing: Option<(String, bool)>,
+    /// A mensagem que está sendo respondida: "Respondendo a Ana" e um pedaço do texto.
+    pub reply: Option<(String, String)>,
+    /// Uma imagem pronta para mandar ("1920 × 1080 · 320 KB…").
+    pub attachment: Option<String>,
+    /// Um castigo por enquete: o que aparece em cima da caixa de escrever.
+    pub restriction: Option<Restriction>,
+    /// Quem dá para chamar com @.
+    pub names: Vec<String>,
+    /// Os emojis do servidor.
+    pub emojis: Vec<EmojiChoice>,
+    pub emojis_open: bool,
+    pub mention: Mention,
+    /// A lista da busca, das fixadas ou das respostas.
+    pub info: Option<InfoPanel>,
+    /// Rolar até esta mensagem no próximo quadro.
+    pub go_to: Option<String>,
+    /// Este canal não avisa, e a dica do botão dos avisos.
+    pub silent: bool,
+    pub notify_tip: String,
+}
+
+/// O que uma enquete do servidor tirou de você no chat.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Restriction {
+    pub text: String,
+    /// A caixa de escrever está desligada.
+    pub closed: bool,
+    /// Nem as mensagens aparecem.
+    pub hidden: bool,
+}
+
+/// Um emoji do servidor: o ":nome:" e o arquivo da imagem.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct EmojiChoice {
+    pub code: String,
+    pub blob: String,
+}
+
+/// A lista que abre ao digitar "@".
+#[derive(Clone, Debug, Default)]
+pub struct Mention {
+    pub choices: Vec<String>,
+    pub selected: usize,
+    /// Fechada com Esc: só volta quando o texto muda.
+    pub dismissed: bool,
+}
+
+/// A lista embaixo do topo da conversa (`InfoPopup`).
+#[derive(Clone, Debug, Default)]
+pub struct InfoPanel {
+    pub title: String,
+    pub hint: String,
+    pub items: Vec<InfoItem>,
+    /// É a busca: fica aberta enquanto a pessoa escreve nela.
+    pub search: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct InfoItem {
+    /// O id da mensagem.
+    pub id: String,
+    pub author: String,
+    pub channel: String,
+    pub time_text: String,
+    pub snippet: String,
 }
 
 impl ChatView {
@@ -392,10 +459,43 @@ pub struct Message {
     pub reply: Option<(String, String)>,
     /// Uma imagem anexada: o tamanho mostrado (o espaço fica reservado enquanto baixa).
     pub image: Option<(f32, f32)>,
+    /// O arquivo da imagem e "1920 × 1080 · 320 KB".
+    pub image_id: String,
+    pub image_info: String,
+    /// "segunda-feira, 21/12/2026 às 20:05".
+    pub full_time: String,
+    /// O texto em pedaços, quando tem links ou emojis do servidor; vazio num texto comum.
+    pub parts: Vec<TextPart>,
+    /// "Convite para entrar em Clube".
+    pub invite: Option<String>,
+    pub reactions: Vec<Reaction>,
+    /// Dá para reagir e responder (só nos canais).
+    pub can_react: bool,
     pub pinned: bool,
     pub mentions_me: bool,
     /// Só nas minhas mensagens diretas: a linha "Enviada"/"Entregue" embaixo da última.
     pub delivery: Option<Delivery>,
+}
+
+/// Um pedaço do texto de uma mensagem.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TextPart {
+    Text(String),
+    /// O texto do link e o endereço de verdade.
+    Link(String, String),
+    Emoji(EmojiChoice),
+}
+
+/// Uma reação e quantas pessoas a usaram.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Reaction {
+    pub index: i32,
+    /// O emoji, ou o ":nome:" de um do servidor.
+    pub text: String,
+    /// A imagem do emoji do servidor.
+    pub blob: Option<String>,
+    pub count: usize,
+    pub mine: bool,
 }
 
 /// O cartão de atividade no topo da coluna dos membros (quem está transmitindo).

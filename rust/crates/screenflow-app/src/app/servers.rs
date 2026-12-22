@@ -109,9 +109,12 @@ impl App {
     pub(super) fn show_server(&mut self, id: Option<Uuid>) {
         let before = self.rooms.active().id();
         if before != id && self.rooms.server(id).is_some() {
-            let draft = std::mem::take(&mut self.model.chat.composer);
+            // A resposta era a uma mensagem do outro servidor: não vai junto.
+            let draft = super::chat::Compose { reply: None, ..self.take_compose(false) };
             self.server_drafts.insert(before, draft);
-            self.model.chat.composer = self.server_drafts.remove(&id).unwrap_or_default();
+            let draft = self.server_drafts.remove(&id).unwrap_or_default();
+            self.put_compose(false, draft);
+            self.model.chat.info = None;
         }
         self.rooms.show_server(&mut self.store, id, false);
         self.model.showing_direct = false;
@@ -176,7 +179,8 @@ impl App {
             app.rooms.remove_server(&mut app.store, id);
             app.server_drafts.remove(&Some(id));
             if app.rooms.active().id() != Some(id) {
-                app.model.chat.composer = app.server_drafts.remove(&app.rooms.active().id()).unwrap_or_default();
+                let draft = app.server_drafts.remove(&app.rooms.active().id()).unwrap_or_default();
+                app.put_compose(false, draft);
             }
             app.toasts.push(ToastKind::Info, format!("{name} saiu da sua lista."));
         });

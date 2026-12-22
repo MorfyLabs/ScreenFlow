@@ -2891,6 +2891,7 @@ dependencies = [
  "screenflow-wincapture",
  "screenflow-wincontrol",
  "screenflow-windows",
+ "serde_json",
  "tiny-skia",
  "uuid",
  "windows",

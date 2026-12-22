@@ -2,7 +2,7 @@
 //! contrato: o app inteiro roda nos testes com um Windows de mentira, e no PC com o de verdade (`platform_win.rs`). O que
 //! tem um corpo aqui é o que o app sabe viver sem.
 
-use crate::desk::{DeskEvent, FileDialog, Hotkeys, NativeNotice, Picked, Tray, Watch};
+use crate::desk::{DeskEvent, FileDialog, Hotkeys, NativeNotice, Pasted, Picked, Tray, Watch};
 use crate::pages::settings::Device;
 use egui::Color32;
 use screenflow_control::area::ScreenRect;
@@ -152,6 +152,11 @@ pub trait Platform {
 
     /// O que o Windows faz para quem transmite (nada: este PC não transmite).
     fn studio(&self) -> Option<Arc<dyn crate::studio::Studio>> {
+        None
+    }
+
+    /// Os arquivos ou a imagem copiados (nada: só texto, ou vazio).
+    fn paste(&self) -> Option<Pasted> {
         None
     }
 
