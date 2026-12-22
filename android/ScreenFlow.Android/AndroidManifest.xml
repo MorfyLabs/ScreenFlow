@@ -4,5 +4,16 @@
   <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
   <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
   <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
-  <application android:label="ScreenFlow" android:icon="@mipmap/ic_launcher" android:usesCleartextTraffic="true" android:supportsRtl="true" />
+  <!-- Necessária para que o Android mostre a confirmação de instalação de APK baixado pelo próprio app. -->
+  <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
+  <!-- Capturadoras HDMI costumam aparecer como dispositivos USB UVC. O recurso é opcional. -->
+  <uses-feature android:name="android.hardware.usb.host" android:required="false" />
+  <uses-feature android:name="android.hardware.touchscreen" android:required="true" />
+
+  <application
+    android:label="ScreenFlow"
+    android:icon="@mipmap/ic_launcher"
+    android:usesCleartextTraffic="true"
+    android:supportsRtl="true" />
 </manifest>

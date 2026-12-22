@@ -1,6 +1,6 @@
 name: Android
 
-# Gera o APK do app de celular (android/ScreenFlow.Android) e o anexa à release mais recente como ScreenFlow-Android.apk.
+# Gera o APK do ScreenFlow Android, valida sua integridade e publica os metadados para o atualizador in-app.
 on:
   push:
     branches: [main]
@@ -31,23 +31,73 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
+
+      # Builds de PR podem usar a chave temporária do runner. Releases/main precisam da chave fixa,
+      # caso contrário o Android bloquearia a atualização por cima da versão instalada.
+      - name: Configure Android release signing
+        id: signing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          REQUIRE_RELEASE_SIGNING: ${{ github.event_name != 'pull_request' }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ] && [ -n "$ANDROID_KEY_ALIAS" ] && [ -n "$ANDROID_KEY_PASSWORD" ]; then
+            KEYSTORE_PATH="$RUNNER_TEMP/screenflow-android-release.p12"
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+            keytool -list -keystore "$KEYSTORE_PATH" -storetype PKCS12 -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias "$ANDROID_KEY_ALIAS" >/dev/null
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+            echo "KEYSTORE_PATH=$KEYSTORE_PATH" >> "$GITHUB_ENV"
+          else
+            if [ "$REQUIRE_RELEASE_SIGNING" = "true" ]; then
+              echo "::error::Configure ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD in repository Actions secrets before publishing an Android release."
+              exit 1
+            fi
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::No stable signing key on this pull request. The test APK uses the runner debug key and cannot be used for in-app upgrades."
+          fi
+
       - name: Workload Android
         run: dotnet workload install android
+
       - name: Dependências do Android SDK
         run: dotnet build android/ScreenFlow.Android/ScreenFlow.Android.csproj -t:InstallAndroidDependencies -f net10.0-android -p:AndroidSdkDirectory="$ANDROID_SDK_ROOT" -p:AcceptAndroidSDKLicenses=True
+
       - name: APK
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_SIGNING_CONFIGURED: ${{ steps.signing.outputs.configured }}
         run: |
-          dotnet publish android/ScreenFlow.Android/ScreenFlow.Android.csproj -c Release -f net10.0-android -p:AndroidSdkDirectory="$ANDROID_SDK_ROOT" -o out
-          apk=$(ls out/*-Signed.apk | head -1)
+          if [ "$ANDROID_SIGNING_CONFIGURED" = "true" ]; then
+            dotnet publish android/ScreenFlow.Android/ScreenFlow.Android.csproj -c Release -f net10.0-android -p:AndroidSdkDirectory="$ANDROID_SDK_ROOT" -p:AndroidKeyStore=true -p:AndroidSigningKeyStore="$KEYSTORE_PATH" -p:AndroidSigningKeyAlias="$ANDROID_KEY_ALIAS" -p:AndroidSigningStorePass="$ANDROID_KEYSTORE_PASSWORD" -p:AndroidSigningKeyPass="$ANDROID_KEY_PASSWORD" -o out
+          else
+            dotnet publish android/ScreenFlow.Android/ScreenFlow.Android.csproj -c Release -f net10.0-android -p:AndroidSdkDirectory="$ANDROID_SDK_ROOT" -o out
+          fi
+
+          apk=$(find out -maxdepth 1 -name '*-Signed.apk' -print -quit)
+          if [ -z "$apk" ]; then echo "::error::Signed APK was not produced"; exit 1; fi
           cp "$apk" ScreenFlow-Android.apk
-          ls -la ScreenFlow-Android.apk
+
+          VERSION_CODE=$(sed -n 's/.*<ApplicationVersion>\([^<]*\)<.*/\1/p' android/ScreenFlow.Android/ScreenFlow.Android.csproj | head -1)
+          VERSION_NAME=$(sed -n 's/.*<ApplicationDisplayVersion>\([^<]*\)<.*/\1/p' android/ScreenFlow.Android/ScreenFlow.Android.csproj | head -1)
+          test -n "$VERSION_CODE" && test -n "$VERSION_NAME"
+          printf '{"versionName":"%s","versionCode":%s}\n' "$VERSION_NAME" "$VERSION_CODE" > ScreenFlow-Android-version.json
+          sha256sum ScreenFlow-Android.apk | awk '{print $1}' > ScreenFlow-Android.apk.sha256
+          ls -lh ScreenFlow-Android.apk ScreenFlow-Android.apk.sha256 ScreenFlow-Android-version.json
+          cat ScreenFlow-Android.apk.sha256
+
       - uses: actions/upload-artifact@v4
         with:
           name: ScreenFlow-Android
-          path: ScreenFlow-Android.apk
+          path: |
+            ScreenFlow-Android.apk
+            ScreenFlow-Android.apk.sha256
+            ScreenFlow-Android-version.json
 
   smoke:
-    # Abre o APK num emulador Android: se o app fechar sozinho, a release não recebe o APK.
     needs: apk
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -60,7 +110,8 @@ jobs:
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
-      - uses: reactivecircus/android-emulator-runner@v2
+      - name: Android emulator smoke test
+        uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
           arch: x86_64
@@ -83,10 +134,10 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: ScreenFlow-Android
-      - name: Anexar à release
+      - name: Anexar APK e metadados à release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag="${{ github.event.release.tag_name }}"
           if [ -z "$tag" ]; then tag=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName -q .tagName); fi
-          gh release upload "$tag" ScreenFlow-Android.apk --clobber --repo "$GITHUB_REPOSITORY"
+          gh release upload "$tag" ScreenFlow-Android.apk ScreenFlow-Android.apk.sha256 ScreenFlow-Android-version.json --clobber --repo "$GITHUB_REPOSITORY"

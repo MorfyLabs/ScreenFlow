@@ -57,6 +57,7 @@ public sealed class ViewerSession : IAsyncDisposable
     private string? _pin;
     private IPAddress? _lastWorked;
     private float _volume;
+    private volatile bool _playbackPaused;
     private AudioPlayer? _audio;
     private ViewerStatistics? _lastStats;
     private volatile StreamConfigMessage? _config;
@@ -283,7 +284,24 @@ public sealed class ViewerSession : IAsyncDisposable
         set
         {
             _volume = Math.Clamp(value, 0, 1);
-            if (_audio is not null) _audio.Volume = _volume;
+            if (_audio is not null) _audio.Volume = _playbackPaused ? 0f : _volume;
+        }
+    }
+
+    /// <summary>
+    /// Pausa local de reprodução no aparelho. Não pausa nem modifica a transmissão para os demais espectadores.
+    /// O receptor continua drenando a rede, mas descarta os frames enquanto pausado para não acumular atraso.
+    /// </summary>
+    public bool PlaybackPaused
+    {
+        get => _playbackPaused;
+        set
+        {
+            if (_playbackPaused == value) return;
+            _playbackPaused = value;
+            if (_audio is not null) _audio.Volume = value ? 0f : _volume;
+            if (!value && _connection is { } connection)
+                _ = connection.TrySendAsync(new KeyframeRequestMessage("retomada da reprodução local"));
         }
     }
 
@@ -720,10 +738,15 @@ public sealed class ViewerSession : IAsyncDisposable
                     _owner._audio = null;
                     current.Dispose();
                 }
-                if (_owner._audio is { } reused) reused.NewStream();
+                var effectiveVolume = _owner._playbackPaused ? 0f : _owner._volume;
+                if (_owner._audio is { } reused)
+                {
+                    reused.NewStream();
+                    reused.Volume = effectiveVolume;
+                }
                 else
                 {
-                    var player = new AudioPlayer(_owner._volume, profile, _owner._options.AudioOutput, _owner._speakerId);
+                    var player = new AudioPlayer(effectiveVolume, profile, _owner._options.AudioOutput, _owner._speakerId);
                     // Sem som depois de trocar de dispositivo de saída: o aviso aparece na linha de estado (o vídeo segue).
                     player.Notice += message => { if (_owner.State == ConnectionState.Connected) _owner.SetState(ConnectionState.Connected, message); };
                     _owner._audio = player;
@@ -743,7 +766,9 @@ public sealed class ViewerSession : IAsyncDisposable
                         _clock.AddSample(pong.ViewerTimeUs, pong.HostTimeUs, MediaClock.NowUs);
                         break;
                     case StreamConfigMessage config:
-                        if (config.Codec != _config.Codec) _codecChanged = true;
+                        if (config.Codec != _config.Codec || config.Width != _config.Width
+                            || config.Height != _config.Height || config.Fps != _config.Fps)
+                            _codecChanged = true;
                         var startAudio = config.AudioEnabled && !_config.AudioEnabled;
                         _config = config;
                         if (startAudio) StartAudio();
@@ -882,6 +907,11 @@ public sealed class ViewerSession : IAsyncDisposable
         {
             foreach (var frame in frames)
             {
+                if (_owner._playbackPaused)
+                {
+                    frame.Return();
+                    continue;
+                }
                 if (frame.AfterGap && !frame.Keyframe) RequestKeyframe("perda de frame");
                 if (!_decodeQueue.TryAdd(frame))
                 {
@@ -924,6 +954,11 @@ public sealed class ViewerSession : IAsyncDisposable
             {
                 foreach (var frame in _decodeQueue.GetConsumingEnumerable(token))
                 {
+                    if (_owner._playbackPaused)
+                    {
+                        frame.Return();
+                        continue;
+                    }
                     var presenter = _owner._presenter is { Failed: false } p ? p : null;
                     if (_decoder is null || _codecChanged || presenter != _decoderPresenter)
                     {
@@ -986,7 +1021,11 @@ public sealed class ViewerSession : IAsyncDisposable
                         {
                             decoder?.Dispose();
                             decoder = null;
+#if ANDROID
+                            decoder = new VideoDecoder(codec, width: _config.Width, height: _config.Height, fps: _config.Fps);
+#else
                             decoder = new VideoDecoder(codec);
+#endif
                             if (!frame.Keyframe) RequestKeyframe("decoder da câmera novo", VideoTrack.Camera);
                         }
                         DecodedFrame? image;
@@ -1016,12 +1055,24 @@ public sealed class ViewerSession : IAsyncDisposable
 
         private VideoDecoder CreateDecoder(D3D11VideoPresenter? presenter)
         {
+            var profile = _config;
             if (presenter is not null)
             {
-                try { return new VideoDecoder(_config.Codec, presenter.DevicePointer); }
+                try
+                {
+#if ANDROID
+                    return new VideoDecoder(profile.Codec, presenter.DevicePointer, profile.Width, profile.Height, profile.Fps);
+#else
+                    return new VideoDecoder(profile.Codec, presenter.DevicePointer);
+#endif
+                }
                 catch (Exception exception) { Log.Warn($"Decoder no device do player falhou ({exception.Message}). Usando a CPU."); }
             }
-            return new VideoDecoder(_config.Codec);
+#if ANDROID
+            return new VideoDecoder(profile.Codec, width: profile.Width, height: profile.Height, fps: profile.Fps);
+#else
+            return new VideoDecoder(profile.Codec);
+#endif
         }
 
         private async Task TickLoopAsync(CancellationToken token)

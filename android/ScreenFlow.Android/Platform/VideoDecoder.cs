@@ -31,11 +31,17 @@ public sealed class VideoDecoder : IDisposable
     private readonly MediaCodec.BufferInfo _info = new();
 #endif
     private int _surfaceVersion = -1;
+    private readonly int _width;
+    private readonly int _height;
+    private readonly int _fps;
 
-    public VideoDecoder(VideoCodec codec, nint sharedDevice = 0)
+    public VideoDecoder(VideoCodec codec, nint sharedDevice = 0, int width = 1920, int height = 1080, int fps = 60)
     {
         if (codec == VideoCodec.Av1) throw new NotSupportedException("AV1 não é pedido pelo app do celular.");
         Codec = codec;
+        _width = Math.Clamp(width & ~1, 16, 7680);
+        _height = Math.Clamp(height & ~1, 16, 4320);
+        _fps = Math.Clamp(fps, 1, 240);
     }
 
     public VideoCodec Codec { get; }
@@ -72,19 +78,35 @@ public sealed class VideoDecoder : IDisposable
         if (_codec is not null && _surfaceVersion != VideoOutput.Version) Release(); // a tela foi recriada
         if (_codec is null && !TryConfigure(data, length)) return DecodeOutcome.None;
         var codec = _codec!;
-        var input = codec.DequeueInputBuffer(20_000);
+        // Não bloqueia uma fração grande do intervalo de cada frame esperando buffer: em 60 FPS, 20 ms já
+        // seriam mais que um frame inteiro. Um milissegundo mantém o pipeline responsivo e descarta o frame
+        // atrasado em vez de acumular latência.
+        var input = codec.DequeueInputBuffer(1_000);
         if (input < 0) return DecodeOutcome.None;
         var buffer = codec.GetInputBuffer(input)!;
         buffer.Clear();
-        var count = Math.Min(length, buffer.Capacity());
-        buffer.Put(data, 0, count);
-        codec.QueueInputBuffer(input, 0, count, timestampUs, 0);
+        if (length > buffer.Capacity())
+        {
+            // Nunca trunca um access unit H.264/HEVC: isso corromperia o bitstream. O próximo keyframe
+            // recupera a decodificação sem enfileirar um pacote parcial.
+            codec.QueueInputBuffer(input, 0, 0, timestampUs, 0);
+            return DecodeOutcome.None;
+        }
+        buffer.Put(data, 0, length);
+        codec.QueueInputBuffer(input, 0, length, timestampUs, 0);
         var shown = false;
+        var waitUs = 2_000L;
         while (true)
         {
-            var output = codec.DequeueOutputBuffer(_info, 0);
-            if (output >= 0) { codec.ReleaseOutputBuffer(output, true); shown = true; }
-            else if (output == (int)MediaCodecInfoState.OutputFormatChanged || output == (int)MediaCodecInfoState.OutputBuffersChanged) continue;
+            var output = codec.DequeueOutputBuffer(_info, waitUs);
+            if (output >= 0)
+            {
+                codec.ReleaseOutputBuffer(output, true);
+                shown = true;
+                waitUs = 0; // drena todos os frames já prontos, sem bloquear novamente
+            }
+            else if (output == (int)MediaCodecInfoState.OutputFormatChanged || output == (int)MediaCodecInfoState.OutputBuffersChanged)
+                waitUs = 0;
             else break;
         }
         return shown ? DecodeOutcome.Gpu : DecodeOutcome.None;
@@ -99,7 +121,7 @@ public sealed class VideoDecoder : IDisposable
         if (VideoOutput.Surface is not { IsValid: true } surface) return false;
         var nals = AnnexB.Split(data, length);
         var mime = Codec == VideoCodec.Hevc ? MediaFormat.MimetypeVideoHevc : MediaFormat.MimetypeVideoAvc;
-        var format = MediaFormat.CreateVideoFormat(mime!, 1920, 1080);
+        var format = MediaFormat.CreateVideoFormat(mime!, _width, _height);
         if (Codec == VideoCodec.H264)
         {
             var sps = nals.FirstOrDefault(n => n.Type264 == 7);
@@ -114,9 +136,14 @@ public sealed class VideoDecoder : IDisposable
             if (headers.Count < 3) return false;
             format.SetByteBuffer("csd-0", Java.Nio.ByteBuffer.Wrap([.. headers.SelectMany(h => h.WithStartCode())]));
         }
+        format.SetInteger(MediaFormat.KeyFrameRate, _fps);
+        format.SetInteger(MediaFormat.KeyMaxInputSize, (int)Math.Clamp((long)_width * _height * 2, 1_048_576, 32L * 1024 * 1024));
         format.SetInteger(MediaFormat.KeyLowLatency, 1);
         format.SetInteger(MediaFormat.KeyMaxWidth, 3840);
         format.SetInteger(MediaFormat.KeyMaxHeight, 2160);
+        // Solicita prioridade de tempo real e taxa operacional compatível com a transmissão.
+        format.SetInteger("priority", 0);
+        format.SetInteger("operating-rate", _fps);
         var codec = MediaCodec.CreateDecoderByType(mime!);
         try
         {

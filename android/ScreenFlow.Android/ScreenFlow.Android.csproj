@@ -1,6 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- App Android do ScreenFlow: assiste a uma transmissão do PC. Usa o ScreenFlow.Core e o mesmo ViewerSession do PC
-       (link, não cópia); só o decoder de vídeo, o som e a tela são do Android (pasta Platform). -->
+  <!-- App Android do ScreenFlow: visualizador, player, temas e atualizador in-app. -->
   <PropertyGroup>
     <TargetFramework>net10.0-android</TargetFramework>
     <SupportedOSPlatformVersion>26</SupportedOSPlatformVersion>
@@ -10,14 +9,11 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <ApplicationId>com.morfy3d.screenflow</ApplicationId>
     <ApplicationTitle>ScreenFlow</ApplicationTitle>
-    <ApplicationVersion>1</ApplicationVersion>
-    <ApplicationDisplayVersion>0.1.0</ApplicationDisplayVersion>
+    <ApplicationVersion>5</ApplicationVersion>
+    <ApplicationDisplayVersion>0.5.0</ApplicationDisplayVersion>
     <AndroidPackageFormat>apk</AndroidPackageFormat>
     <RootNamespace>ScreenFlow.Android</RootNamespace>
-    <!-- O Core já é testado; avisos de nulidade do código linkado não devem quebrar o build do APK. -->
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
-    <!-- Com o corte desligado (AndroidLinkMode None) o Mono abortava ao abrir (class-init.c: instance_size, visto no
-         emulador). Corte normal, mas o Core inteiro é preservado e o System.Text.Json continua por reflexão. -->
     <JsonSerializerIsReflectionEnabledByDefault>true</JsonSerializerIsReflectionEnabledByDefault>
   </PropertyGroup>
   <ItemGroup>
