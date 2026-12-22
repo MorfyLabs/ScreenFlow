@@ -773,6 +773,28 @@ pub struct VoiceMember {
     pub time_text: String,
     /// A dica ao passar o mouse.
     pub hint: String,
+    /// No Palco: o que a pessoa está fazendo nele.
+    pub stage: Option<StageSpot>,
+    /// No Palco, para quem modera: a pessoa já recebeu a palavra (nada: fala pelo cargo, ou você não modera).
+    pub floor: Option<bool>,
+}
+
+/// O lugar de alguém no Palco.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StageSpot {
+    Speaking,
+    Hand,
+    Listening,
+}
+
+/// Você no Palco.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StageSelf {
+    /// Você pode falar (o dono, quem pode expulsar, ou quem recebeu a palavra).
+    pub can_speak: bool,
+    /// Dá para pedir a palavra (num servidor com dono).
+    pub can_ask: bool,
+    pub hand: bool,
 }
 
 /// O painel da voz conectada.

@@ -2,7 +2,7 @@
 //! da chamada embaixo e, se aberto, o chat ao lado. O quadro de uma transmissão quem desenha é o player.
 
 use crate::channels::DockAction;
-use crate::model::{Message, Model, VoiceDock, VoiceMember};
+use crate::model::{Message, Model, StageSelf, StageSpot, VoiceChannel, VoiceDock, VoiceMember};
 use crate::theme::Theme;
 use crate::ui::avatar::{self, Avatar};
 use crate::ui::fonts::{Weight, font, icon};
@@ -31,6 +31,12 @@ pub struct CallView {
     pub suggested: String,
     /// Você está na voz.
     pub in_voice: bool,
+    /// O canal de voz em que você está, com quem está nele.
+    pub channel: Option<VoiceChannel>,
+    /// Você, quando o canal é o Palco.
+    pub stage: Option<StageSelf>,
+    /// O efeito da câmera está ligado.
+    pub camera_effect: bool,
 }
 
 /// Uma transmissão na chamada.
@@ -51,6 +57,12 @@ pub enum CallAction {
     ToggleDeafen,
     Dock(DockAction),
     Join(String),
+    /// Levantar ou baixar a mão no Palco.
+    Hand,
+    /// Dar ou tirar a palavra de alguém.
+    Floor(String),
+    /// O menu dos efeitos da câmera.
+    Effects,
     Send(String),
     Focus(Option<String>),
 }
@@ -76,7 +88,8 @@ pub fn show(
     let mut actions = Vec::new();
     let full = ui.max_rect();
     ui.painter().rect_filled(full, 0.0, solid(theme, "ChatGlass"));
-    let channel = model.server.voice.iter().find(|channel| channel.current && model.call.in_voice);
+    let channel = model.call.channel.as_ref().or_else(|| model.server.voice.iter().find(|channel| channel.current)).filter(|_| model.call.in_voice);
+    let stage_self = model.call.stage;
     let members: &[VoiceMember] = channel.map_or(&[], |channel| &channel.members);
     let mut tiles: Vec<Tile> = (0..streams.len()).map(Tile::Stream).collect();
     tiles.extend(members.iter().filter(|m| !streams.iter().any(|s| s.person.as_deref() == Some(&m.id))).map(Tile::Voice));
@@ -85,14 +98,18 @@ pub fn show(
     let header = Rect::from_min_size(full.min, vec2(full.width(), HEADER));
     let cy = header.center().y;
     ui.painter().text(pos2(header.min.x + 27.0, cy), Align2::CENTER_CENTER, glyph::VOLUME, icon(18.0), solid(theme, "Success"));
-    let title = channel.map_or("Chamada", |channel| channel.name.as_str());
+    let title = if stage_self.is_some() { "Palco" } else { channel.map_or("Chamada", |channel| channel.name.as_str()) };
     let name = widgets::text(ui, pos2(header.min.x + 46.0, cy), Align2::LEFT_CENTER, title, font(16.0, Weight::SemiBold), solid(theme, "Text"));
     let count = |n: usize, one: &str, many: &str| if n == 1 { format!("1 {one}") } else { format!("{n} {many}") };
     let mut info = Vec::new();
-    if model.call.in_voice {
+    if stage_self.is_some() {
+        let speaking = members.iter().filter(|m| m.stage == Some(StageSpot::Speaking)).count();
+        info.push(if speaking == 0 { "ninguém no palco".to_owned() } else { format!("{speaking} no palco") });
+        info.push(format!("{} ouvindo", members.len() - speaking));
+    } else if model.call.in_voice {
         info.push(count(members.len(), "pessoa na sala", "pessoas na sala"));
     }
-    if !streams.is_empty() {
+    if !streams.is_empty() && stage_self.is_none() {
         info.push(count(streams.len(), "transmissão", "transmissões"));
     }
     if model.call.in_voice && !model.call.time_text.is_empty() {
@@ -104,6 +121,9 @@ pub fn show(
     let lit = |on: bool| on.then(|| solid(theme, "AccentText"));
     if model.call.focus.as_ref().is_some_and(|key| !tiles.iter().any(|tile| tile.key(streams) == key)) {
         model.call.focus = None;
+    }
+    if stage_self.is_some() {
+        focus_speaker(&mut model.call.focus, members, streams);
     }
     let focused = model.call.focus.is_some();
     if tiles.len() > 1 {
@@ -135,13 +155,21 @@ pub fn show(
             Tile::Stream(index) => stream(ui, *index, rect),
             Tile::Voice(member) => {
                 let big = picked.is_some_and(|i| tiles[i].key(streams) == member.id);
-                voice_tile(ui, theme, gradients, rect, member, Look { me: member.id == me, big, alone: tiles.len() < 2 }, &mut actions);
+                let look = Look { me: member.id == me, big, alone: tiles.len() < 2 };
+                if member.stage == Some(StageSpot::Listening) {
+                    let mut quiet = ui.new_child(UiBuilder::new().id_salt(("ouvindo", &member.id)).max_rect(rect));
+                    quiet.set_opacity(0.7);
+                    voice_tile(&mut quiet, theme, gradients, rect, member, look, &mut actions);
+                } else {
+                    voice_tile(ui, theme, gradients, rect, member, look, &mut actions);
+                }
             }
         }
     }
     widgets::divider(ui, theme, Rect::from_min_size(dock.min, vec2(dock.width(), 1.0)));
     if model.call.in_voice || !streams.is_empty() {
-        buttons(ui, theme, dock, model.voice.as_ref(), (model.me.muted, model.me.deafened), &mut actions);
+        let own = Own { muted: model.me.muted, deafened: model.me.deafened, stage: stage_self, effect: model.call.camera_effect };
+        buttons(ui, theme, dock, model.voice.as_ref(), &own, &mut actions);
     }
     if chat.width() > 0.0 {
         ui.painter().rect_filled(Rect::from_min_size(chat.min, vec2(1.0, chat.height())), 0.0, solid(theme, "Divider"));
@@ -149,6 +177,19 @@ pub fn show(
         side_chat(ui, theme, gradients, chat, model, &mut actions);
     }
     actions
+}
+
+/// No Palco quem fala vai para o quadro grande, a não ser que você tenha escolhido uma transmissão.
+fn focus_speaker(focus: &mut Option<String>, members: &[VoiceMember], streams: &[Stream]) {
+    if focus.as_ref().is_some_and(|key| streams.iter().any(|stream| &stream.key == key)) {
+        return;
+    }
+    let on_stage = |m: &&VoiceMember| m.stage == Some(StageSpot::Speaking) && !streams.iter().any(|s| s.person.as_deref() == Some(&m.id));
+    let Some(speaker) = members.iter().filter(on_stage).find(|m| m.speaking).or_else(|| members.iter().find(on_stage)) else { return };
+    let current = focus.as_ref().and_then(|key| members.iter().find(|m| &m.id == key));
+    if speaker.speaking || current.is_none_or(|m| m.muted || m.deafened) {
+        *focus = Some(speaker.id.clone());
+    }
 }
 
 /// Onde fica cada quadro (`PlayerPane`): o focado grande com os outros empilhados à direita, um sozinho na caixa toda, ou
@@ -228,6 +269,15 @@ fn voice_tile(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect,
         ui.painter().text(pos2(badge.max.x - 14.0, badge.center().y), Align2::CENTER_CENTER, mark, icon(12.0), solid(theme, "Danger"));
     }
 
+    if let Some(spot) = member.stage {
+        let (label, ink) = match spot {
+            StageSpot::Speaking => ("NO PALCO", "AccentText"),
+            StageSpot::Hand => ("✋ QUER FALAR", "TextSubtle"),
+            StageSpot::Listening => ("OUVINDO", "TextSubtle"),
+        };
+        widgets::text(ui, pos2(rect.max.x - 12.0, rect.min.y + 12.0), Align2::RIGHT_TOP, label, font(11.0, Weight::Bold), solid(theme, ink));
+    }
+    let mut lift = 0.0;
     if member.live || member.party {
         let label = match (look.me, member.party) {
             (true, false) => "Ver a minha tela",
@@ -243,6 +293,16 @@ fn voice_tile(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect,
             if widgets::primary_button(ui, theme, gradients, button, label, 13.0).clicked() {
                 actions.push(if look.me { CallAction::WatchSelf } else { CallAction::Watch(member.id.clone()) });
             }
+            lift = height + 6.0;
+        }
+    }
+    // Quem modera aceita o pedido (ou tira do palco quem recebeu a palavra) no próprio quadro.
+    if let Some(granted) = member.floor.filter(|granted| *granted || member.stage == Some(StageSpot::Hand)) {
+        let label = if granted { "Tirar do palco" } else { "Dar a palavra" };
+        let width = widgets::button_width(ui, label, 13.0, 16.0);
+        let button = Rect::from_min_size(pos2(rect.center().x - width / 2.0, rect.max.y - 12.0 - 32.0 - lift), vec2(width, 32.0));
+        if widgets::primary_button(ui, theme, gradients, button, label, 13.0).clicked() {
+            actions.push(CallAction::Floor(member.id.clone()));
         }
     }
     if response.clicked() && !look.alone {
@@ -256,8 +316,17 @@ fn voice_tile(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect,
     }
 }
 
+/// Você na chamada, para os botões.
+struct Own {
+    muted: bool,
+    deafened: bool,
+    stage: Option<StageSelf>,
+    /// A câmera está com um efeito ligado.
+    effect: bool,
+}
+
 /// Os botões redondos de baixo.
-fn buttons(ui: &Ui, theme: &Theme, rect: Rect, dock: Option<&VoiceDock>, (muted, deafened): (bool, bool), actions: &mut Vec<CallAction>) {
+fn buttons(ui: &Ui, theme: &Theme, rect: Rect, dock: Option<&VoiceDock>, own: &Own, actions: &mut Vec<CallAction>) {
     struct Button {
         glyph: &'static str,
         tip: &'static str,
@@ -266,16 +335,23 @@ fn buttons(ui: &Ui, theme: &Theme, rect: Rect, dock: Option<&VoiceDock>, (muted,
         width: f32,
         action: CallAction,
     }
+    let (muted, deafened) = (own.muted, own.deafened);
+    let listener = own.stage.is_some_and(|stage| !stage.can_speak);
     let blank = VoiceDock::default();
     let voice = dock.is_some();
     let dock = dock.unwrap_or(&blank);
     let on = |lit: bool| lit.then_some("Accent");
     let button = |glyph, tip, fill, action| Button { glyph, tip, fill, enabled: true, width: 48.0, action };
-    let (mic_glyph, mic_tip) = match (muted, deafened) {
+    let (mic_glyph, mut mic_tip) = match (muted, deafened) {
         (_, true) => ("\u{E74F}", "Ligar o som e o microfone"),
         (true, _) => ("\u{E74F}", "Ligar o microfone"),
         _ => (glyph::MIC, "Desligar o microfone"),
     };
+    if listener {
+        mic_tip = "No Palco deste servidor só fala quem modera (o dono, ou quem tem um cargo que pode expulsar)";
+    } else if own.stage.is_some() {
+        mic_tip = if muted || deafened { "Subir ao palco (ligar o microfone)" } else { "Descer do palco (desligar o microfone)" };
+    }
     let camera_tip = match (dock.screen_live, dock.camera_live) {
         (true, true) => "Tirar a câmera de junto da tela",
         (true, false) => "Mandar a câmera junto da tela",
@@ -285,12 +361,23 @@ fn buttons(ui: &Ui, theme: &Theme, rect: Rect, dock: Option<&VoiceDock>, (muted,
     let mut row = Vec::new();
     if voice {
         let action = if deafened { CallAction::ToggleDeafen } else { CallAction::ToggleMute };
-        row.push(button(mic_glyph, mic_tip, (muted || deafened).then_some("Danger"), action));
+        let off = muted || deafened;
+        row.push(Button { enabled: !(listener && off), ..button(mic_glyph, mic_tip, off.then_some("Danger"), action) });
+        if let Some(stage) = own.stage.filter(|stage| stage.can_ask) {
+            let (label, tip) = if stage.hand {
+                ("✋ Baixar a mão", "Você pediu a palavra: quem modera o Palco vê a sua mão levantada. Clique para baixar a mão.")
+            } else {
+                ("✋ Pedir para falar", "Levantar a mão: o dono ou quem pode expulsar neste servidor aceita e você passa a falar")
+            };
+            let width = (widgets::text_width(ui, label, font(13.0, Weight::Regular)) + 28.0).max(64.0);
+            row.push(Button { width, ..button(label, tip, on(stage.hand), CallAction::Hand) });
+        }
         row.push(button(glyph::CAMERA, camera_tip, on(dock.camera_live), CallAction::Dock(DockAction::Camera)));
         let tip = if dock.screen_live { "Parar de transmitir a tela" } else { "Transmitir a tela" };
         row.push(button(glyph::SCREEN, tip, on(dock.screen_live), CallAction::Dock(DockAction::Screen)));
         let tip = if dock.party_live { "Parar a festa de música" } else { "Começar uma festa de música" };
         row.push(button(glyph::MUSIC, tip, on(dock.party_live), CallAction::Dock(DockAction::Party)));
+        row.push(button("✨", "Efeitos e fundo da câmera", on(own.effect), CallAction::Effects));
     }
     let tip = if dock.can_remote {
         "Pedir, usar ou largar o controle remoto desta transmissão"
@@ -312,7 +399,12 @@ fn buttons(ui: &Ui, theme: &Theme, rect: Rect, dock: Option<&VoiceDock>, (muted,
         let ink = if b.fill.is_some() { solid(theme, "OnAccent") } else { solid(theme, "Text") };
         let dim = if b.enabled { 1.0 } else { 0.45 };
         ui.painter().rect_filled(r, 24.0, fill.gamma_multiply(dim));
-        ui.painter().text(r.center(), Align2::CENTER_CENTER, b.glyph, icon(18.0), ink.gamma_multiply(dim));
+        let face = match b.action {
+            CallAction::Hand => font(13.0, Weight::Regular),
+            CallAction::Effects => font(17.0, Weight::Regular),
+            _ => icon(18.0),
+        };
+        widgets::text(ui, r.center(), Align2::CENTER_CENTER, b.glyph, face, ink.gamma_multiply(dim));
         if b.enabled && response.clicked() {
             actions.push(b.action);
         }

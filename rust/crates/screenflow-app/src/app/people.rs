@@ -251,7 +251,14 @@ impl Window for MemberVolume {
             Mute,
             Normal,
             Block,
+            Floor,
+            Remove,
         }
+        let floor = app.rooms.voice_room().filter(|_| app.rooms.voice_server().is_some_and(|server| server.on_stage())).and_then(|room| {
+            let floor = room.has_stage_floor(self.id);
+            (room.can_give_stage_floor() && (floor || !room.can_be_heard(self.id))).then_some(floor)
+        });
+        let owner = app.rooms.owns_private_room(&app.store.current);
         let (name, volume, card) = (&self.name, &mut self.volume, &mut self.card);
         let before = *volume;
         let mut act = None;
@@ -267,12 +274,20 @@ impl Window for MemberVolume {
                 let percent = format!("{:.0}%", *volume * 100.0);
                 widgets::text(ui, pos2(bar.max.x - 4.0, bar.center().y), Align2::RIGHT_CENTER, &percent, font(12.0, Weight::Regular), solid(theme, "TextSubtle"));
                 line(ui, theme);
-                for (text, mark, checked, what) in [
+                let mut rows = Vec::new();
+                if let Some(floor) = floor {
+                    rows.push((if floor { "Tirar do palco" } else { "Dar a palavra" }, "\u{E720}", false, Do::Floor));
+                }
+                rows.extend([
                     ("Mandar mensagem", "\u{E8BD}", false, Do::Message),
                     ("Silenciar para mim", "", *volume <= 0.001, Do::Mute),
                     ("Volume normal (100%)", "", false, Do::Normal),
                     ("Bloquear para mim", "\u{E8F8}", false, Do::Block),
-                ] {
+                ]);
+                if owner {
+                    rows.push(("Remover da sala privada", "\u{E8F8}", false, Do::Remove));
+                }
+                for (text, mark, checked, what) in rows {
                     if what == Do::Block {
                         line(ui, theme);
                     }
@@ -282,6 +297,9 @@ impl Window for MemberVolume {
                     widgets::text(ui, pos2(rect.min.x + 40.0, cy), Align2::LEFT_CENTER, text, font(13.5, Weight::Regular), solid(theme, "Text"));
                     if checked {
                         widgets::text(ui, pos2(rect.max.x - 10.0, cy), Align2::RIGHT_CENTER, glyph::CHECK, icon(12.0), solid(theme, "AccentText"));
+                    }
+                    if what == Do::Floor {
+                        line(ui, theme);
                     }
                     if response.clicked() {
                         act = Some(what);
@@ -294,12 +312,14 @@ impl Window for MemberVolume {
             Some(Do::Normal) => *volume = 1.0,
             Some(Do::Message) => app.open_direct(ctx, self.id, &self.name),
             Some(Do::Block) => app.block(self.id, &self.name),
+            Some(Do::Floor) => app.give_floor(self.id),
+            Some(Do::Remove) => app.remove_from_private_room(self.id),
             None => {}
         }
         if (self.volume - before).abs() > 0.0001 {
             app.rooms.set_peer_volume(&mut app.store, self.id, self.volume);
         }
-        !closed && !matches!(act, Some(Do::Message | Do::Block))
+        !closed && !matches!(act, Some(Do::Message | Do::Block | Do::Floor | Do::Remove))
     }
 }
 

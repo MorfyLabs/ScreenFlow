@@ -7,7 +7,7 @@ use super::server::Server;
 use super::service::RoomService;
 use super::social;
 use super::spaces::network_label;
-use crate::model::{Blocked, Card, ChatView, Me, MemberRow, Model, RailServer, ServerView, TextChannel, VoiceChannel, VoiceDock};
+use crate::model::{Blocked, Card, ChatView, Me, MemberRow, Model, RailServer, ServerView, StageSelf, StageSpot, TextChannel, VoiceChannel, VoiceDock};
 use screenflow_room::net_time::NetTime;
 use screenflow_room::control::ChatActivity;
 use screenflow_room::mentions;
@@ -33,6 +33,8 @@ pub fn fill(rooms: &RoomService, settings: &AppSettings, clock: &Clock, model: &
     };
     channels(server, &mut model.server);
     model.voice = voice_dock(rooms);
+    model.call.channel = call_channel(rooms);
+    model.call.stage = stage(rooms);
     conversation(rooms, settings, clock, &mut model.chat);
 }
 
@@ -110,6 +112,40 @@ fn channels(server: &Server, view: &mut ServerView) {
             hint: rows::voice_hint(&server.display_name(&row.channel), row.current, row.members.len(), &row.source),
         })
         .collect();
+}
+
+/// O canal de voz em que você está, com quem está nele (de qualquer servidor, e não só do aberto).
+fn call_channel(rooms: &RoomService) -> Option<VoiceChannel> {
+    let server = rooms.voice_server()?;
+    let row = server.voice_channels().iter().find(|row| row.current)?;
+    let on_stage = server.on_stage();
+    let members = row.members.iter().map(|member| {
+        let mut shown = member.row("");
+        if let Some(room) = server.room().filter(|_| on_stage) {
+            let (heard, floor) = (room.can_be_heard(member.id), room.has_stage_floor(member.id));
+            shown.stage = Some(if heard && !member.muted && !member.deafened {
+                StageSpot::Speaking
+            } else if room.stage_hands().contains(&member.id) {
+                StageSpot::Hand
+            } else {
+                StageSpot::Listening
+            });
+            shown.floor = (!member.me && room.can_give_stage_floor() && (floor || !heard)).then_some(floor);
+        }
+        shown
+    });
+    let mut name = rooms.voice_name()?;
+    if server.is_space() {
+        name = format!("{name} · {}", server.title());
+    }
+    Some(VoiceChannel { id: row.channel.key(), name, members: members.collect(), current: true, ..Default::default() })
+}
+
+fn stage(rooms: &RoomService) -> Option<StageSelf> {
+    let server = rooms.voice_server().filter(|server| server.on_stage())?;
+    let room = server.room()?;
+    let can_speak = room.can_be_heard(rooms.self_id());
+    Some(StageSelf { can_speak, can_ask: !can_speak && server.is_space(), hand: room.hand_raised() })
 }
 
 fn voice_dock(rooms: &RoomService) -> Option<VoiceDock> {

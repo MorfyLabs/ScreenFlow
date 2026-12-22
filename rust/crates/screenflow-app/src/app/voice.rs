@@ -23,6 +23,8 @@ pub(super) struct VoiceKeys {
     next_speaking: Option<Instant>,
     /// Desde quando você está na voz.
     since: Option<Instant>,
+    /// O canal da última volta: quem entra no Palco entra ouvindo.
+    channel: Option<String>,
 }
 
 impl App {
@@ -84,6 +86,37 @@ impl App {
         }
     }
 
+    /// No Palco: quem entra começa ouvindo, e quem não pode falar fica com o microfone desligado (os outros nem tocariam a
+    /// voz).
+    fn sync_stage(&mut self) {
+        let Some(server) = self.rooms.voice_server() else { return };
+        let channel = server.voice_channel();
+        let arrived = channel != self.voice_keys.channel;
+        let listener = server.on_stage() && (arrived || server.room().is_some_and(|room| !room.can_be_heard(self.rooms.self_id())));
+        self.voice_keys.channel = channel;
+        if listener && !self.rooms.microphone_off() {
+            self.rooms.set_muted(&mut self.store, true);
+        }
+    }
+
+    /// Levanta (ou baixa) a mão no Palco.
+    pub(super) fn toggle_hand(&mut self) {
+        let Some(room) = self.rooms.voice_room() else { return };
+        if let Some(problem) = room.set_hand(!room.hand_raised()) {
+            self.toasts.push(ToastKind::Info, problem);
+        }
+        self.rooms.touch();
+    }
+
+    /// Dá (ou tira) a palavra de alguém no Palco.
+    pub(super) fn give_floor(&mut self, person: Uuid) {
+        let Some(room) = self.rooms.voice_room() else { return };
+        if let Some(problem) = room.grant_floor(person, !room.has_stage_floor(person)) {
+            self.toasts.push(ToastKind::Info, problem);
+        }
+        self.rooms.touch();
+    }
+
     /// A cada volta: a tecla de falar só é olhada na voz, e o anel de quem fala segue o som.
     pub(super) fn sync_voice(&mut self, ctx: &Context) {
         let settings = &self.store.current;
@@ -98,6 +131,7 @@ impl App {
             }
         }
         self.model.call.in_voice = self.rooms.in_voice();
+        self.model.call.camera_effect = matches!(self.store.current.camera_effect.as_str(), "blur" | "image");
         self.model.call.suggested = {
             let server = self.rooms.call_server();
             server.voice_name(server.suggested_voice_channel())
@@ -105,8 +139,10 @@ impl App {
         if !self.rooms.in_voice() {
             self.voice_keys.since = None;
             self.voice_keys.next_speaking = None;
+            self.voice_keys.channel = None;
             return;
         }
+        self.sync_stage();
         let now = Instant::now();
         let seconds = (now - *self.voice_keys.since.get_or_insert(now)).as_secs();
         let time = format!("{}:{:02}:{:02}", seconds / 3600, seconds / 60 % 60, seconds % 60);

@@ -398,6 +398,7 @@ impl VoiceState {
             party: self.party,
             time_text: if self.me { time_text.to_owned() } else { String::new() },
             hint: self.hint(),
+            ..Default::default()
         }
     }
 

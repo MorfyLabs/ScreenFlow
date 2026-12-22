@@ -1073,7 +1073,7 @@ impl App {
         }
     }
 
-    fn pick_background(&mut self) {
+    pub(super) fn pick_background(&mut self) {
         let patterns = ["*.png", "*.jpg", "*.jpeg", "*.bmp", "*.gif"].join(";");
         let filters = vec![crate::desk::Filter { name: "Imagens".into(), patterns }];
         let dialog = crate::desk::FileDialog::Open { title: "Escolha a imagem do fundo da câmera".into(), filters, many: false };

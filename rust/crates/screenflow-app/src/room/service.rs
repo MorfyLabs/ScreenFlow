@@ -1147,6 +1147,11 @@ impl RoomService {
     }
 
     /// O botão do microfone mostra cortado também com o fone cortado.
+    /// Algo que a tela mostra mudou: ela é preenchida de novo.
+    pub fn touch(&mut self) {
+        self.changed = true;
+    }
+
     pub fn microphone_off(&self) -> bool {
         self.muted || self.deafened
     }
