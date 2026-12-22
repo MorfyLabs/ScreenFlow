@@ -86,6 +86,8 @@ pub struct RoomLocalState {
     pub status: UserStatus,
     pub activity: Option<String>,
     pub custom_status: Option<String>,
+    /// A imagem pequena da transmissão, para o quadro da chamada.
+    pub live_preview: Option<RoomBlobRef>,
 }
 
 impl RoomLocalState {
@@ -108,6 +110,7 @@ impl RoomLocalState {
             status: UserStatus::Available,
             activity: None,
             custom_status: None,
+            live_preview: None,
         }
     }
 }
@@ -992,6 +995,7 @@ impl Inner {
         presence.identity_key = self.options.identity_key.clone();
         presence.live_addresses = (local.live && !local.live_addresses.is_empty()).then(|| local.live_addresses.clone());
         presence.signing_key = self.options.signing_key.clone();
+        presence.live_preview = local.live_preview.clone().filter(|_| local.live);
         presence.status = local.status;
         presence.activity = if invisible { None } else { local.activity.clone() };
         presence.custom_status = if invisible { None } else { local.custom_status.clone() };
@@ -1442,6 +1446,10 @@ impl Inner {
         }
         if let Some(avatar) = &presence.avatar {
             self.maybe_fetch(state, avatar, now, &[sender]);
+        }
+        // Só interessa a quem está na mesma chamada (é lá que ela aparece).
+        if let Some(preview) = presence.live_preview.as_ref().filter(|_| state.in_voice && presence.live() && presence.in_any_voice()) {
+            self.maybe_fetch(state, preview, now, &[sender]);
         }
         let changed = update.is_new
             || previous.as_ref().is_none_or(|p| presence_without_sequence(p) != presence_without_sequence(&presence));

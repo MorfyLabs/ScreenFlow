@@ -106,6 +106,7 @@ struct Live {
     sound: sound::LiveMedia,
     control: Option<control::LiveControl>,
     badge: badge::Overlay,
+    pub(super) preview: super::live_preview::Preview,
 }
 
 /// Quem estava assistindo e pode voltar sem pedir aprovação de novo: o endereço e até quando.
@@ -211,6 +212,21 @@ impl Transmit {
 
     fn chosen(&self) -> Option<&CaptureTarget> {
         self.sources.iter().find(|s| Some(&s.id) == self.source.as_ref())
+    }
+
+    /// O que está indo na tela, para a prévia (nada: câmera, festa, ou só entra quem tem o PIN ou a sua aprovação).
+    pub(super) fn preview_source(&self) -> Option<(u64, CaptureTarget, Option<DisplayMonitor>)> {
+        let live = self.live.as_ref().filter(|live| live.mode == StreamMode::Screen)?;
+        let options = live.session.options();
+        (options.pin.is_none() && !options.approve_each_viewer).then(|| (live.serial, live.target.clone(), self.monitor_of(&live.target)))
+    }
+
+    pub(super) fn preview(&mut self) -> Option<&mut super::live_preview::Preview> {
+        self.live.as_mut().map(|live| &mut live.preview)
+    }
+
+    pub(super) fn is_serial(&self, serial: u64) -> bool {
+        self.is(serial)
     }
 
     /// O monitor de uma fonte (a de todos os monitores vira um só, do tamanho da soma).
@@ -614,6 +630,7 @@ impl App {
                             sound: Default::default(),
                             control: None,
                             badge: Default::default(),
+                            preview: Default::default(),
                         };
                         app.on_air(ctx, live);
                     }
@@ -730,6 +747,7 @@ impl App {
             on_air.only_for = live.only_for;
             on_air.mode = wire(live.mode);
             on_air.summary = session.summary();
+            on_air.preview = live.preview.shown();
             on_air.audio = session.audio_enabled();
             on_air.camera = session.has_camera_overlay();
             on_air.viewers = session.watching_count();
@@ -778,6 +796,9 @@ impl App {
     /// Solta tudo o que é da transmissão neste PC; sobra a sessão, para despedir e fechar.
     fn take_down(&mut self, ctx: &Context, mut live: Live, end: End) -> Arc<HostSession> {
         self.detach_control(&mut live);
+        if let Some(preview) = live.preview.shown() {
+            self.forget_preview(&preview);
+        }
         self.transmit.approvals.clear();
         self.transmit.view.apps = None;
         let device = &self.store.current.device_name;
@@ -864,6 +885,7 @@ impl App {
         self.sync_media();
         self.sync_control_grants();
         self.sync_badge();
+        self.sync_live_preview();
         ctx.request_repaint_after(Duration::from_millis(500));
     }
 

@@ -6,6 +6,7 @@ use crate::pictures;
 use crate::ui::toast::ToastKind;
 use egui::{ColorImage, Context, TextureHandle, TextureOptions};
 use std::collections::{HashMap, HashSet};
+use uuid::Uuid;
 
 #[derive(Default)]
 pub(super) struct PhotoCache {
@@ -44,6 +45,22 @@ impl App {
             self.calls.gradients.set_photo(&who, None);
         }
         ctx.request_repaint();
+    }
+
+    /// O arquivo da foto de alguém (o seu também).
+    pub(super) fn photo_file(&self, person: Uuid) -> Option<String> {
+        if person == self.rooms.self_id() { self.store.current.avatar_id.clone() } else { self.rooms.photo_of(person) }
+    }
+
+    pub(super) fn photo_bytes(&self, file: &str) -> Option<Vec<u8>> {
+        self.rooms.blob(file).map(|data| data.to_vec())
+    }
+
+    /// A foto de alguém, ampliada.
+    pub(super) fn enlarge_photo(&mut self, person: Uuid, name: &str) {
+        let Some(file) = self.photo_file(person) else { return };
+        let item = super::viewer::Item { id: String::new(), source: super::viewer::Source::Photo(file), gif: None, author: name.to_owned(), caption: String::new() };
+        self.open_window(super::viewer::Viewer::new(vec![item], 0));
     }
 
     pub(super) fn choose_photo(&mut self) {

@@ -47,7 +47,7 @@ pub(super) struct PrivateCalls {
     /// Onde a voz da chamada está.
     media: Option<Arc<NetworkRoom>>,
     /// Entrando na voz da chamada.
-    joining: bool,
+    pub(super) joining: bool,
     /// O canal em que você estava antes da chamada.
     before: Option<(Option<Uuid>, String)>,
     /// A chamada recebida com um aviso esperando no sininho.

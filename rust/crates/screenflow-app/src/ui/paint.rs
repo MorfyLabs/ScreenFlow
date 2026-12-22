@@ -40,6 +40,8 @@ pub struct Gradients {
     pictures: Pictures,
     /// As figurinhas das conversas.
     pub stickers: crate::sticker_art::ChatArt,
+    /// Os GIFs das conversas, animados, pelo arquivo de cada um.
+    pub gifs: crate::sticker_art::ChatArt,
 }
 
 /// As imagens do chat (e os emojis dos servidores), pelo arquivo de cada uma. A tela pede o que vai mostrar; as que não
@@ -116,6 +118,14 @@ impl Gradients {
                 self.pictures.wanted.push(id.to_owned());
                 Look::Loading
             }
+        }
+    }
+
+    /// A imagem, só se já está aberta (não pede).
+    pub fn known_picture(&self, id: &str) -> Look {
+        match self.pictures.known.get(id) {
+            Some((Slot::Ready(texture), _)) => Look::Ready(texture.id(), texture.resolution_vec2()),
+            _ => Look::Loading,
         }
     }
 

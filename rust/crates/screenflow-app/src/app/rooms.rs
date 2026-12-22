@@ -63,6 +63,7 @@ impl App {
         }
         let direct_changed = self.direct.take_changed();
         self.sync_pictures(changed || direct_changed);
+        self.sync_gifs(ctx);
         let files_changed = self.files.take_changed();
         if direct_changed && self.direct.exists() {
             let name = &self.store.current.device_name;

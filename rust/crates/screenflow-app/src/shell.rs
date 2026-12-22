@@ -75,6 +75,10 @@ impl Shell {
         &mut self.gradients.stickers
     }
 
+    pub fn gifs(&mut self) -> &mut crate::sticker_art::ChatArt {
+        &mut self.gradients.gifs
+    }
+
     pub fn take_wanted(&mut self) -> Vec<String> {
         self.gradients.take_wanted()
     }
@@ -339,7 +343,7 @@ impl Shell {
         let theme = &theme;
         ui.painter().rect_filled(rect, 0.0, solid(theme, "PanelGlass"));
         let voice_height = if model.voice.is_some() { channels::VOICE_DOCK_HEIGHT } else { 0.0 };
-        let dock_height = 1.0 + 8.0 + voice_height + 36.0 + 8.0;
+        let dock_height = 1.0 + 8.0 + voice_height + PROFILE + 4.0 + BUTTONS + 8.0;
         let dock = Rect::from_min_max(pos2(rect.min.x, rect.max.y - dock_height), rect.max);
         let list = Rect::from_min_max(rect.min, pos2(rect.max.x, dock.min.y));
         if model.showing_direct {
@@ -489,45 +493,47 @@ impl Shell {
             self.actions.extend(picked.into_iter().map(Action::Dock));
             inner.min.y += channels::VOICE_DOCK_HEIGHT;
         }
+        // Você em cima e os botões embaixo: lado a lado, os ícones maiores não deixavam lugar para o nome.
+        let profile = Rect::from_min_size(inner.min, vec2(inner.width(), PROFILE));
+        let step = inner.width() / 4.0;
         let mut x = inner.max.x;
         let mut button = || {
-            x -= 30.0;
-            Rect::from_min_size(pos2(x, inner.center().y - 15.0), vec2(30.0, 30.0))
+            x -= step;
+            Rect::from_min_size(pos2(x + 2.0, profile.max.y + 4.0), vec2(step - 4.0, BUTTONS))
         };
         let settings = button();
         let mixer = button();
         let deafen = button();
         let mic = button();
-        if widgets::icon_button(ui, theme, settings, glyph::SETTINGS, 14.0, "Configurações").clicked() {
+        if widgets::icon_button(ui, theme, settings, glyph::SETTINGS, 19.0, "Configurações").clicked() {
             self.actions.push(Action::OpenSettings);
         }
         self.mixer_button = Some(mixer);
-        if widgets::icon_button(ui, theme, mixer, glyph::MIXER, 14.0, "Mixer: voz, transmissões e sons do app").clicked() {
+        if widgets::icon_button(ui, theme, mixer, glyph::MIXER, 19.0, "Mixer: voz, transmissões e sons do app").clicked() {
             self.actions.push(Action::OpenMixer);
         }
         // Microfone e fone: vermelhos quando desligados (fora da voz também: valem para a próxima vez).
         let danger = solid(theme, "Danger");
         let (deafen_tip, deafen_ink) = if model.me.deafened { ("Ligar o som", Some(danger)) } else { ("Desligar o som de todo mundo", None) };
-        if widgets::icon_button_ink(ui, theme, deafen, glyph::HEADPHONES, 14.0, deafen_tip, deafen_ink).clicked() {
+        if widgets::icon_button_ink(ui, theme, deafen, glyph::HEADPHONES, 19.0, deafen_tip, deafen_ink).clicked() {
             self.actions.push(Action::ToggleDeafen);
         }
         let (mic_glyph, mic_tip, mic_ink) = if model.me.muted { (glyph::MIC_OFF, "Ligar o microfone", Some(danger)) } else { (glyph::MIC, "Desligar o microfone", None) };
-        if widgets::icon_button_ink(ui, theme, mic, mic_glyph, 14.0, mic_tip, mic_ink).clicked() {
+        if widgets::icon_button_ink(ui, theme, mic, mic_glyph, 19.0, mic_tip, mic_ink).clicked() {
             self.actions.push(Action::ToggleMute);
         }
-        let profile = Rect::from_min_max(inner.min, pos2(mic.min.x, inner.max.y));
         let response = ui.interact(profile, ui.scope_id().with("perfil"), Sense::click()).on_hover_text("Escolher o status, trocar o nome e a foto");
         if response.hovered() {
             ui.painter().rect_filled(profile, 6.0, solid(theme, "SurfaceHover"));
         }
-        let face = Rect::from_min_size(pos2(profile.min.x + 2.0, profile.center().y - 16.0), vec2(32.0, 32.0));
+        let face = Rect::from_min_size(pos2(profile.min.x + 2.0, profile.center().y - 20.0), vec2(40.0, 40.0));
         let photo = self.gradients.photo("eu");
-        avatar::paint(ui.painter(), &mut self.gradients, face, &Avatar { name: &model.me.name, palette: model.me.palette, photo, font_size: 12.5 });
-        avatar::status_dot(ui.painter(), theme, face, model.me.status, "SurfaceSunken", 11.0, 2.5);
-        let text_x = face.max.x + 8.0;
+        avatar::paint(ui.painter(), &mut self.gradients, face, &Avatar { name: &model.me.name, palette: model.me.palette, photo, font_size: 15.5 });
+        avatar::status_dot(ui.painter(), theme, face, model.me.status, "SurfaceSunken", 13.0, 2.5);
+        let text_x = face.max.x + 10.0;
         let max_w = profile.max.x - 4.0 - text_x;
-        widgets::text_trimmed(ui, pos2(text_x, profile.center().y - 16.0), &model.me.name, font(12.5, Weight::Bold), solid(theme, "Text"), max_w);
-        widgets::text_trimmed(ui, pos2(text_x, profile.center().y + 1.0), &model.me.status_text, font(11.0, Weight::Regular), solid(theme, "TextSubtle"), max_w);
+        widgets::text_trimmed(ui, pos2(text_x, profile.center().y - 19.0), &model.me.name, font(15.0, Weight::Bold), solid(theme, "Text"), max_w);
+        widgets::text_trimmed(ui, pos2(text_x, profile.center().y + 2.0), &model.me.status_text, font(12.5, Weight::Regular), solid(theme, "TextSubtle"), max_w);
         if response.clicked() {
             self.actions.push(Action::EditProfile);
         }
@@ -538,6 +544,10 @@ impl Shell {
         self.theme.mode
     }
 }
+
+/// O seu cartão, embaixo à esquerda: a linha da foto e do nome, e a dos botões.
+const PROFILE: f32 = 46.0;
+const BUTTONS: f32 = 36.0;
 
 /// O que aconteceu com a divisa de uma coluna.
 enum Grip {

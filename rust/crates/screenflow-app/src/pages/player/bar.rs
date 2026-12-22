@@ -37,6 +37,7 @@ enum Part {
     Stats,
     Fullscreen,
     PopOut,
+    Minimize,
     Close,
 }
 
@@ -80,6 +81,9 @@ impl Player {
             self.last_move = time;
         }
 
+        if self.minimized {
+            return self.small_bar(ui, theme, rect, place, over, time);
+        }
         let (playing, hold) = self.media_shown();
         let controls = playing && self.remote.can_control_media;
         self.bar_media = controls || (hold && self.remote.can_control_media && self.bar_media);
@@ -117,7 +121,7 @@ impl Player {
         if place.embedded {
             parts.push((Part::PopOut, 38.0, 4.0, 0.0));
         }
-        parts.extend([(Part::Divider, 1.0, 8.0, 8.0), (Part::Close, 38.0, 0.0, 0.0)]);
+        parts.extend([(Part::Divider, 1.0, 8.0, 8.0), (Part::Minimize, 38.0, 0.0, 4.0), (Part::Close, 38.0, 0.0, 0.0)]);
 
         let fixed = parts.iter().map(|(_, w, l, r)| w + l + r).sum::<f32>() + 22.0;
         let room = rect.width() - 24.0;
@@ -163,7 +167,7 @@ impl Player {
         }
         // Clicar na barra não é clicar na imagem.
         ui.interact(bar, ui.scope_id().with("fundo da barra"), Sense::click_and_drag());
-        ui.painter().rect(bar, 18.0 * scale, color(0xF00B1224), Stroke::new(1.0, color(0x2EFFFFFF)), StrokeKind::Inside);
+        ui.painter().rect(bar, 18.0 * scale, color(0xA60B1224), Stroke::new(1.0, color(0x24FFFFFF)), StrokeKind::Inside);
         let mut top = bar.min.y + 9.0 * scale;
         if timeline {
             let row = Rect::from_min_size(pos2(bar.min.x + 13.0 * scale, top), vec2(bar.width() - 26.0 * scale, 30.0 * scale));
@@ -287,6 +291,12 @@ impl Player {
                         actions.push(PlayerAction::PopOut);
                     }
                 }
+                Part::Minimize => {
+                    if button(ui, theme, square, ("\u{E921}", glyph_size), "Esconder os controles (a transmissão continua)", None, true) {
+                        self.minimized = true;
+                        self.popup = Popup::None;
+                    }
+                }
                 Part::Close => {
                     if button(ui, theme, square, ("\u{E711}", glyph_size), "Sair da transmissão", Some("Danger"), true) {
                         actions.push(PlayerAction::Close);
@@ -296,6 +306,36 @@ impl Player {
             x += (w + right) * scale;
         }
         self.popups(ui, theme, gradients, bar);
+    }
+
+    /// Os controles escondidos: sobra um botãozinho para trazer eles de volta.
+    fn small_bar(&mut self, ui: &mut Ui, theme: &Theme, rect: Rect, place: Place, over: bool, time: f64) {
+        if rect.width() < 60.0 || rect.height() < 60.0 {
+            return;
+        }
+        let shown = time - self.last_move < HIDE_AFTER && (!place.embedded || over);
+        let opacity = ui.ctx().animate_bool_with_time(ui.scope_id().with("barra pequena"), shown, if shown { 0.16 } else { 0.26 });
+        if shown {
+            ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(HIDE_AFTER));
+        } else if place.fullscreen && over {
+            ui.ctx().set_cursor_icon(CursorIcon::None);
+        }
+        if opacity <= 0.01 {
+            return;
+        }
+        let pill = Rect::from_center_size(pos2(rect.center().x, rect.max.y - 24.0), vec2(56.0, 28.0));
+        if shown {
+            self.own_areas.push(pill);
+        }
+        let mut child = ui.new_child(UiBuilder::new().id_salt("barra pequena").max_rect(pill));
+        child.set_opacity(opacity);
+        if !shown {
+            child.disable();
+        }
+        child.painter().rect(pill, 14.0, color(0x8C0B1224), Stroke::new(1.0, color(0x24FFFFFF)), StrokeKind::Inside);
+        if button(&child, theme, pill, ("\u{E70E}", 13.0), "Mostrar os controles", None, true) {
+            self.minimized = false;
+        }
     }
 
     pub(super) fn media_title(&self) -> &str {

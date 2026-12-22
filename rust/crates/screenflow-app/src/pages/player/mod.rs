@@ -124,6 +124,8 @@ pub struct Player {
     /// Outra transmissão é a que toca agora.
     pub silent: bool,
     pub stats_shown: bool,
+    /// Os controles foram escondidos pela pessoa.
+    minimized: bool,
     camera_hidden: bool,
     place: CameraPlace,
     pip_drag: Option<PipDrag>,
@@ -196,6 +198,7 @@ impl Player {
             before_mute: 0.8,
             silent: false,
             stats_shown: open.stats,
+            minimized: false,
             camera_hidden: false,
             place: open.camera,
             pip_drag: None,

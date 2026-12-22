@@ -120,8 +120,8 @@ pub trait Platform {
     /// Traz a janela para a frente das outras.
     fn bring_to_front(&self) {}
 
-    /// Cobre o monitor inteiro com a janela, ou deixa de ficar por cima quando ela perde o foco.
-    fn cover_monitor(&self, _active: bool) {}
+    /// A janela perdeu o foco: ela deixa de ficar por cima das outras (em tela cheia também).
+    fn leave_top(&self) {}
 
     /// O app já fechou tudo: o Windows pode terminar de desligar.
     fn session_done(&self) {}

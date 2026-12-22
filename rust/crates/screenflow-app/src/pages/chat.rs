@@ -8,6 +8,7 @@ mod file;
 mod info;
 mod popups;
 mod row;
+pub(crate) use row::gif_frame;
 mod sticker;
 mod strips;
 mod voice;

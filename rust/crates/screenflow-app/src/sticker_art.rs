@@ -41,6 +41,46 @@ pub fn decode(data: &[u8], max_side: u32) -> Option<Decoded> {
     Some(Decoded { frames, delays_ms, loops: sticker.loops })
 }
 
+/// Quanto os quadros de um GIF podem ocupar: acima disto ele encolhe pela metade, quantas vezes precisar.
+const MAX_GIF_BYTES: usize = 48 * 1024 * 1024;
+const MAX_GIF_FRAMES: usize = 600;
+
+/// Monta os quadros de um GIF que veio de alguém, reduzidos para caber em `max_side`. Nada se ele não abrir.
+pub fn decode_gif(data: &[u8], max_side: u32) -> Option<Decoded> {
+    use image::{AnimationDecoder, ImageDecoder};
+    let decoder = image::codecs::gif::GifDecoder::new(std::io::Cursor::new(data)).ok()?;
+    let (w, h) = decoder.dimensions();
+    if w == 0 || h == 0 || w > 4096 || h > 4096 || u64::from(w) * u64::from(h) > 8_000_000 {
+        return None;
+    }
+    let shrink = |image: &image::RgbaImage, side: u32| {
+        let scale = (side as f32 / image.width().max(image.height()) as f32).min(1.0);
+        let size = |v: u32| ((v as f32 * scale).round() as u32).max(1);
+        image::imageops::thumbnail(image, size(image.width()), size(image.height()))
+    };
+    let mut side = max_side.min(w.max(h));
+    let mut frames: Vec<image::RgbaImage> = Vec::new();
+    let mut delays_ms = Vec::new();
+    // Um GIF cortado no meio toca até onde chegou.
+    for frame in decoder.into_frames().take(MAX_GIF_FRAMES).map_while(Result::ok) {
+        let (ms, of) = frame.delay().numer_denom_ms();
+        let delay = (ms / of.max(1)) as i32;
+        // Como os navegadores: quase zero vira 100 ms.
+        delays_ms.push(if delay <= 10 { 100 } else { delay });
+        let picture = frame.into_buffer();
+        frames.push(if side < w.max(h) { shrink(&picture, side) } else { picture });
+        while frames.iter().map(|f| f.as_raw().len()).sum::<usize>() > MAX_GIF_BYTES && side > 64 {
+            side /= 2;
+            frames.iter_mut().for_each(|frame| *frame = shrink(frame, side));
+        }
+    }
+    if frames.is_empty() {
+        return None;
+    }
+    let frames = frames.iter().map(|f| ColorImage::from_rgba_unmultiplied([f.width() as usize, f.height() as usize], f.as_raw())).collect();
+    Some(Decoded { frames, delays_ms, loops: 0 })
+}
+
 /// Um quadro em RGBA: o PNG já com a transparência, o JPEG opaco, ou o JPEG com a transparência num PNG cinza.
 fn patch(format: StickerFrameFormat, color: &[u8], alpha: &[u8]) -> Option<image::RgbaImage> {
     match format {
@@ -107,9 +147,16 @@ pub struct ChatArt {
     items: HashMap<String, (Option<Art>, u64)>,
     wanted: Vec<String>,
     tick: u64,
+    /// As que já abriram alguma vez (mesmo que tenham saído da memória).
+    known: HashSet<String>,
 }
 
 impl ChatArt {
+    /// Já abriu nesta sessão (não pede).
+    pub fn has_opened(&self, id: &str) -> bool {
+        self.known.contains(id)
+    }
+
     pub fn get(&mut self, id: &str) -> ArtLook<'_> {
         self.tick += 1;
         match self.items.get_mut(id) {
@@ -130,6 +177,9 @@ impl ChatArt {
 
     pub fn set(&mut self, id: &str, art: Option<Art>) {
         self.tick += 1;
+        if art.is_some() {
+            self.known.insert(id.to_owned());
+        }
         self.items.insert(id.to_owned(), (art, self.tick));
         let mut total: usize = self.items.values().filter_map(|(art, _)| art.as_ref()).map(Art::bytes).sum();
         // As que não aparecem há mais tempo saem; elas são pedidas de novo se voltarem à tela.

@@ -159,6 +159,8 @@ pub struct RoomPresence {
     pub status: UserStatus,
     pub activity: Option<String>,
     pub custom_status: Option<String>,
+    /// A imagem pequena da transmissão, para o quadro da chamada.
+    pub live_preview: Option<RoomBlobRef>,
 }
 
 impl RoomPresence {
@@ -182,6 +184,7 @@ impl RoomPresence {
             status: UserStatus::Available,
             activity: None,
             custom_status: None,
+            live_preview: None,
         }
     }
 
@@ -377,6 +380,8 @@ const SIGNING_KEY_FIELD: u8 = 7;
 const STATUS_FIELD: u8 = 8;
 const ACTIVITY_FIELD: u8 = 9;
 const CUSTOM_STATUS_FIELD: u8 = 10;
+/// Só no app em Rust: quem não conhece o campo pula ele.
+const LIVE_PREVIEW_FIELD: u8 = 11;
 pub(crate) const MAX_CHANNEL_BYTES: usize = channels::MAX_NAME_LENGTH * 4;
 const REKEY_BODY_BYTES: usize = 16 + 4 + PUBLIC_KEY_BYTES + WRAPPED_KEY_BYTES;
 
@@ -603,6 +608,16 @@ pub fn presence(sender: Uuid, presence: &RoomPresence) -> Vec<u8> {
         out.push(CUSTOM_STATUS_FIELD);
         write_short_string(&mut out, &custom, status::MAX_CUSTOM_LENGTH * 4);
     }
+    if let Some(preview) = &presence.live_preview
+        && let Some(hash) = blob::parse_id(Some(&preview.id))
+        && preview.size > 0
+        && preview.size <= blob::MAX_AVATAR_BYTES
+    {
+        out.push(LIVE_PREVIEW_FIELD);
+        out.push((blob::ID_BYTES + 4) as u8);
+        out.extend_from_slice(&hash);
+        out.extend_from_slice(&preview.size.to_be_bytes());
+    }
     let max_channels = if presence.is_server() { channels::MAX_PER_SERVER } else { channels::MAX_PER_PERSON };
     for channel in channels::normalize(presence.channels.iter().flatten(), max_channels) {
         let bytes = text::trim_to_bytes(&channel.name, MAX_CHANNEL_BYTES).as_bytes();
@@ -657,6 +672,12 @@ pub fn read_presence(body: &[u8]) -> Option<RoomPresence> {
                 let size = be_i32(value, blob::ID_BYTES);
                 if size > 0 && size <= blob::MAX_AVATAR_BYTES {
                     presence.avatar = Some(RoomBlobRef { id: blob::id_text(&value[..blob::ID_BYTES]), size });
+                }
+            }
+            LIVE_PREVIEW_FIELD if length == blob::ID_BYTES + 4 => {
+                let size = be_i32(value, blob::ID_BYTES);
+                if size > 0 && size <= blob::MAX_AVATAR_BYTES {
+                    presence.live_preview = Some(RoomBlobRef { id: blob::id_text(&value[..blob::ID_BYTES]), size });
                 }
             }
             VOICE_CHANNEL_FIELD if length > 0 => {

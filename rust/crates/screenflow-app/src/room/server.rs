@@ -371,6 +371,7 @@ impl Server {
                 party: false,
                 volume: 1.0,
                 speaking: false,
+                preview: None,
             };
             members.push((channel, me));
         }

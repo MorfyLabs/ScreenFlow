@@ -25,6 +25,9 @@ pub(super) struct VoiceKeys {
     since: Option<Instant>,
     /// O canal da última volta: quem entra no Palco entra ouvindo.
     channel: Option<String>,
+    /// Você estava numa chamada, e desde quando não está mais.
+    on_call: bool,
+    left: Option<Instant>,
     /// O microfone escolhido quando a voz abriu.
     microphone: Option<Option<String>>,
 }
@@ -94,13 +97,40 @@ impl App {
         }
     }
 
-    pub(super) fn leave_voice(&mut self, _ctx: &Context) {
+    pub(super) fn leave_voice(&mut self, ctx: &Context) {
         if let Some(room) = self.rooms.voice_room() {
             room.leave_voice();
         }
+        self.stop_with_call(ctx);
         // Sem transmissões abertas, a chamada fecha junto.
         if self.model.page == Some(Page::Call) && self.watching.is_empty() {
             self.model.page = None;
+        }
+    }
+
+    /// Quem sai da chamada para de transmitir.
+    fn stop_with_call(&mut self, ctx: &Context) {
+        self.voice_keys.on_call = false;
+        self.voice_keys.left = None;
+        if self.transmit.is_live() {
+            self.stop_broadcast(ctx);
+            self.toasts.push(ToastKind::Info, "Você saiu da chamada: a transmissão foi encerrada.");
+        }
+    }
+
+    /// Saiu da chamada sem pedir (foi tirado, o servidor fechou, a outra pessoa desligou). Trocar o microfone ou de canal
+    /// sai e volta em seguida: por isso a espera.
+    fn sync_call_end(&mut self, ctx: &Context) {
+        const WAIT: Duration = Duration::from_secs(4);
+        if self.rooms.in_voice() {
+            (self.voice_keys.on_call, self.voice_keys.left) = (true, None);
+        } else if self.voice_keys.on_call && !self.rooms.joining() && !self.calls.joining {
+            let left = *self.voice_keys.left.get_or_insert_with(Instant::now);
+            if left.elapsed() >= WAIT {
+                self.stop_with_call(ctx);
+            } else {
+                ctx.request_repaint_after(WAIT);
+            }
         }
     }
 
@@ -148,6 +178,7 @@ impl App {
                 self.voice_keys.watching = Some((key, watch));
             }
         }
+        self.sync_call_end(ctx);
         self.model.call.in_voice = self.rooms.in_voice();
         self.model.call.camera_effect = matches!(self.store.current.camera_effect.as_str(), "blur" | "image");
         self.model.call.suggested = {

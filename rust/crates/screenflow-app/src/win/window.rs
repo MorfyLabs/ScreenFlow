@@ -11,13 +11,13 @@ use windows::Win32::Graphics::Dwm::{
     DWMWA_BORDER_COLOR, DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DWMWINDOWATTRIBUTE, DwmSetWindowAttribute,
 };
 use windows::Win32::Graphics::Gdi::{
-    BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateBitmap, CreateDIBSection, DIB_RGB_COLORS, DeleteObject, GetMonitorInfoW, HMONITOR, MONITOR_DEFAULTTONEAREST,
+    BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateBitmap, CreateDIBSection, DIB_RGB_COLORS, DeleteObject, GetMonitorInfoW, HMONITOR,
     MONITOR_DEFAULTTONULL, MONITOR_FROM_FLAGS, MONITORINFO, MonitorFromWindow,
 };
 use windows::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateIconIndirect, DestroyIcon, GetForegroundWindow, GetWindowRect, GetWindowThreadProcessId, HICON, HWND_NOTOPMOST, HWND_TOPMOST, ICON_BIG, ICON_SMALL,
-    ICONINFO, SM_CXICON, SM_CXSMICON, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SendMessageW, SetForegroundWindow, SetWindowPos,
+    CreateIconIndirect, DestroyIcon, GetForegroundWindow, GetWindowRect, GetWindowThreadProcessId, HICON, HWND_NOTOPMOST, GWL_EXSTYLE, GetWindowLongPtrW, WS_EX_TOPMOST, ICON_BIG, ICON_SMALL,
+    ICONINFO, SM_CXICON, SM_CXSMICON, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SendMessageW, SetForegroundWindow, SetWindowPos,
     WM_SETICON,
 };
 
@@ -143,17 +143,16 @@ pub fn bring_to_front(window: Handle) {
     }
 }
 
-/// Tela cheia de verdade: a janela cobre o monitor inteiro, e a barra de tarefas some. Por cima de tudo só enquanto está
-/// em uso, para não tapar o programa da frente depois de um Alt+Tab.
-pub fn cover_monitor(window: Handle, active: bool) {
-    let hwnd = window.hwnd();
-    let result = if active {
-        let Some(r) = monitor_rect(hwnd, MONITOR_DEFAULTTONEAREST) else { return };
-        unsafe { SetWindowPos(hwnd, Some(HWND_TOPMOST), r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOACTIVATE | SWP_FRAMECHANGED | SWP_SHOWWINDOW) }
-    } else {
-        unsafe { SetWindowPos(hwnd, Some(HWND_NOTOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE) }
+/// A janela deixa de ficar por cima das outras, para não tapar o programa da frente depois de um clique na barra de tarefas
+/// ou de um Alt+Tab.
+pub fn leave_top(window: Handle) {
+    let result = unsafe {
+        if GetWindowLongPtrW(window.hwnd(), GWL_EXSTYLE) & WS_EX_TOPMOST.0 as isize == 0 {
+            return;
+        }
+        SetWindowPos(window.hwnd(), Some(HWND_NOTOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE)
     };
     if let Err(error) = result {
-        log::debug(&format!("Tela cheia: {error}"));
+        log::debug(&format!("Janela por cima das outras: {error}"));
     }
 }

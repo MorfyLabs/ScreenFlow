@@ -35,6 +35,8 @@ pub(super) struct DeskState {
     unseen: bool,
     /// Saindo de verdade: fechar não vai para a bandeja.
     pub(super) leaving: bool,
+    /// A janela estava em uso na última volta.
+    focused: bool,
     tray: Option<Tray>,
     keys: Hotkeys,
     /// O status que vale agora (o escolhido, ou Ausente por inatividade).
@@ -55,6 +57,7 @@ impl DeskState {
             hidden: false,
             unseen: start_in_tray,
             leaving: false,
+            focused: false,
             tray: None,
             keys: Vec::new(),
             status: UserStatus::Available,
@@ -106,6 +109,11 @@ impl App {
         }
         if ctx.input(|i| i.viewport().close_requested()) && !self.desk.leaving {
             self.close_requested(ctx);
+        }
+        // Quem clica em outro programa vai para ele: a janela nunca continua por cima dos outros sem estar em uso.
+        let focused = ctx.input_for(egui::ViewportId::ROOT, |i| i.viewport().focused.unwrap_or(true));
+        if std::mem::replace(&mut self.desk.focused, focused) && !focused {
+            self.platform.leave_top();
         }
         self.look_around(ctx);
         let tray = self.tray();

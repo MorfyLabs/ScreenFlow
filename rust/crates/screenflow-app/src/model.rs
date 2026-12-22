@@ -612,6 +612,8 @@ pub struct FileCard {
     pub summary: String,
     pub duration: String,
     pub video: bool,
+    /// Um GIF: aparece animado na conversa.
+    pub gif: bool,
     pub dangerous: bool,
     /// Um pacote de figurinhas.
     pub pack: bool,
@@ -782,6 +784,8 @@ pub struct VoiceMember {
     pub volume_changed: bool,
     pub live: bool,
     pub party: bool,
+    /// O arquivo da imagem da transmissão, para o quadro da chamada.
+    pub preview: Option<String>,
     pub time_text: String,
     /// A dica ao passar o mouse.
     pub hint: String,

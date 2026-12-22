@@ -118,8 +118,9 @@ fn download(url: &str, max: u64) -> Result<Vec<u8>, FetchError> {
     if (200..300).contains(&status) { Ok(data) } else { Err(FetchError::Network) }
 }
 
-/// Baixa o GIF para uma pasta temporária do app.
-fn download_for_chat(item: &KlipyItem) -> Result<PathBuf, ()> {
+/// Baixa o GIF para a pasta dos GIFs do app: é de lá que quem está na conversa recebe ele (a pasta temporária é limpa pelo
+/// Windows).
+fn download_for_chat(item: &KlipyItem, folder: &std::path::Path) -> Result<PathBuf, ()> {
     let data = download(&item.file, klipy::MAX_FILE_BYTES as u64).map_err(|error| log::warn(&format!("KLIPY: não deu para baixar o arquivo ({error:?}).")))?;
     let path = item.file.split(['?', '#']).next().unwrap_or_default().to_lowercase();
     let extension = if path.ends_with(".png") { "png" } else { "gif" };
@@ -127,9 +128,8 @@ fn download_for_chat(item: &KlipyItem) -> Result<PathBuf, ()> {
     let safe: String = item.slug.chars().filter(char::is_ascii_alphanumeric).take(40).collect();
     let name = if safe.is_empty() { "klipy" } else { &safe };
     let id = uuid::Uuid::new_v4().simple().to_string();
-    let folder = std::env::temp_dir().join("ScreenFlow").join("klipy");
     let target = folder.join(format!("{name}-{}.{extension}", &id[..8]));
-    std::fs::create_dir_all(&folder).and_then(|()| std::fs::write(&target, data)).map_err(|error| log::warn(&format!("KLIPY: o arquivo não foi guardado: {error}")))?;
+    std::fs::create_dir_all(folder).and_then(|()| std::fs::write(&target, data)).map_err(|error| log::warn(&format!("KLIPY: o arquivo não foi guardado: {error}")))?;
     Ok(target)
 }
 
@@ -456,7 +456,8 @@ impl Window for WebPicker {
                 let Some(item) = self.items.get(i).cloned() else { return !closed };
                 (self.busy, self.status) = (true, "Baixando…".into());
                 let inbox = self.inbox.clone();
-                app.jobs.run("baixar GIF", move || download_for_chat(&item), move |_, ctx, path| {
+                let folder = app.files.gifs();
+                app.jobs.run("baixar GIF", move || download_for_chat(&item, &folder), move |_, ctx, path| {
                     inbox.lock().unwrap_or_else(PoisonError::into_inner).push(Message::Downloaded(path));
                     ctx.request_repaint();
                 });

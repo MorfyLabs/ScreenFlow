@@ -4,6 +4,7 @@
 use super::App;
 use super::chat::Shown;
 use super::windows::Window;
+use crate::pages::chat::gif_frame;
 use crate::pictures;
 use crate::theme::{Theme, tokens};
 use crate::ui::fonts::{Weight, font};
@@ -14,12 +15,33 @@ use std::sync::{Arc, Mutex};
 
 const STEP: f32 = 1.18;
 const MAX_ZOOM: f32 = 8.0;
+/// Quanto uma imagem pequena cresce para aparecer inteira na tela.
+const MAX_GROWTH: f32 = 3.0;
 const HEADER: f32 = 64.0;
 const FOOTER: f32 = 88.0;
 
+/// De onde vem a imagem.
+#[derive(Clone)]
+pub(super) enum Source {
+    Chat(Shown),
+    /// A foto de uma pessoa (o arquivo dela).
+    Photo(String),
+}
+
+impl Source {
+    fn bytes(&self, app: &App) -> Option<Vec<u8>> {
+        match self {
+            Source::Chat(shown) => app.image_bytes(shown),
+            Source::Photo(file) => app.photo_bytes(file),
+        }
+    }
+}
+
 pub(super) struct Item {
     pub id: String,
-    pub shown: Shown,
+    pub source: Source,
+    /// O arquivo do GIF, para ele aparecer animado.
+    pub gif: Option<String>,
     /// "Ana · 21/12/2026 20:05".
     pub author: String,
     pub caption: String,
@@ -61,7 +83,7 @@ impl Viewer {
         (self.zoom, self.pan) = (1.0, Vec2::ZERO);
         let (index, shared) = (self.index, self.load.clone());
         *lock(&shared) = (index, Load::Waiting);
-        let data = app.image_bytes(&self.items[index].shown);
+        let data = self.items[index].source.bytes(app);
         app.jobs.run(
             "imagem no visualizador",
             move || data.and_then(|data| pictures::decode(&data, 0)),
@@ -88,7 +110,7 @@ impl Viewer {
 
     /// A imagem (de `size`) na área: arrastar não deixa a borda dela entrar na tela.
     fn place(&mut self, area: Rect, size: Vec2) -> Rect {
-        let fit = (area.width() / size.x).min(area.height() / size.y);
+        let fit = (area.width() / size.x).min(area.height() / size.y).min(MAX_GROWTH);
         let shown = size * fit * self.zoom;
         let limit = ((shown - area.size()) / 2.0).max(Vec2::ZERO);
         self.pan = self.pan.clamp(-limit, limit);
@@ -123,7 +145,9 @@ impl Viewer {
         let header = Rect::from_min_size(screen.min, vec2(screen.width(), HEADER));
         let footer = Rect::from_min_max(pos2(screen.min.x, screen.max.y - FOOTER), screen.max);
         let area = Rect::from_min_max(header.left_bottom(), footer.right_top());
-        self.picture(ui, area);
+        if self.picture(ui, gradients, area) {
+            act = Some(Do::Close);
+        }
 
         for (rect, edge) in [(header, header.max.y - 1.0), (footer, footer.min.y)] {
             ui.painter().rect_filled(rect, 0.0, solid(theme, "Surface"));
@@ -131,8 +155,13 @@ impl Viewer {
         }
         let caption = font(tokens::FONT_SIZE_CAPTION, Weight::Regular);
         let count = self.items.len();
-        let position = if count > 1 { format!("{} de {count} imagens deste canal", self.index + 1) } else { "Imagem deste canal".into() };
-        widgets::text(ui, header.min + vec2(22.0, 12.0), Align2::LEFT_TOP, "Imagem do chat", font(17.0, Weight::SemiBold), solid(theme, "Text"));
+        let photo = matches!(self.items[self.index].source, Source::Photo(_));
+        let position = match (photo, count) {
+            (true, _) => "Foto do perfil".to_owned(),
+            (_, 1) => "Imagem desta conversa".into(),
+            _ => format!("{} de {count} imagens desta conversa", self.index + 1),
+        };
+        widgets::text(ui, header.min + vec2(22.0, 12.0), Align2::LEFT_TOP, if photo { "Foto" } else { "Imagem do chat" }, font(17.0, Weight::SemiBold), solid(theme, "Text"));
         widgets::text(ui, header.min + vec2(22.0, 35.0), Align2::LEFT_TOP, &position, caption.clone(), solid(theme, "TextSubtle"));
         let close = Rect::from_center_size(pos2(header.max.x - 22.0 - 18.0, header.center().y), vec2(36.0, 36.0));
         if widgets::icon_button(ui, theme, close, glyph::CLOSE, 14.0, "Fechar (Esc)").clicked() {
@@ -188,19 +217,22 @@ impl Viewer {
         act
     }
 
-    fn picture(&mut self, ui: &mut Ui, area: Rect) {
+    /// Verdadeiro: a pessoa clicou fora da imagem (fecha, como no Discord).
+    fn picture(&mut self, ui: &mut Ui, gradients: &mut Gradients, area: Rect) -> bool {
         let response = ui.interact(area, ui.scope_id().with("imagem"), Sense::click_and_drag());
         let load = self.load.clone();
         let load = lock(&load);
-        let texture = match &load.1 {
-            Load::Ready(texture) => texture,
-            Load::Waiting => return,
-            Load::Missing => {
+        let gif = self.items[self.index].gif.clone().and_then(|share| gif_frame(ui, gradients, &share));
+        let (texture, size) = match (gif, &load.1) {
+            (Some(frame), _) => frame,
+            (_, Load::Ready(texture)) => (texture.id(), texture.resolution_vec2()),
+            (_, Load::Waiting) => return false,
+            (_, Load::Missing) => {
                 let white = Color32::WHITE;
                 widgets::text(ui, area.center() - vec2(0.0, 14.0), Align2::CENTER_CENTER, "Imagem indisponível", font(18.0, Weight::SemiBold), white);
                 let text = "Ela pode ter sido removida do histórico guardado.";
                 widgets::text(ui, area.center() + vec2(0.0, 14.0), Align2::CENTER_CENTER, text, font(12.0, Weight::Regular), white.gamma_multiply(0.7));
-                return;
+                return response.clicked();
             }
         };
         if let Some(pointer) = response.hover_pos() {
@@ -217,9 +249,11 @@ impl Viewer {
         } else if self.zoom > 1.01 && response.hovered() {
             ui.ctx().set_cursor_icon(CursorIcon::Grab);
         }
-        let rect = self.place(area, texture.resolution_vec2());
+        // Uma imagem pequena cresce, mas não a ponto de virar um borrão.
+        let rect = self.place(area, size);
         let uv = Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0));
-        ui.painter().with_clip_rect(area).image(texture.id(), rect, uv, Color32::WHITE);
+        ui.painter().with_clip_rect(area).image(texture, rect, uv, Color32::WHITE);
+        response.clicked() && response.interact_pointer_pos().is_some_and(|at| !rect.contains(at))
     }
 }
 
@@ -249,7 +283,9 @@ impl Window for Viewer {
             Some(Do::Close) => return false,
             Some(Do::Go(by)) => self.index = self.index.saturating_add_signed(by as isize).min(self.items.len() - 1),
             Some(act) => {
-                if let Some(data) = app.image_bytes(&self.items[self.index].shown) {
+                let item = &self.items[self.index];
+                let gif = item.gif.as_ref().filter(|_| matches!(act, Do::Save)).and_then(|share| app.gif_bytes(share));
+                if let Some(data) = gif.or_else(|| item.source.bytes(app)) {
                     if matches!(act, Do::Copy) { app.copy_image(&data) } else { app.save_image(data) }
                 }
             }

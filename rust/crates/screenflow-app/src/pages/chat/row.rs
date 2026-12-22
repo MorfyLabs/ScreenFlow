@@ -3,6 +3,7 @@
 use super::file::FileBox;
 use super::{ChatAction, FileAct, delivery_text, g, layout, sticker, strips, voice};
 use crate::model::{EmbedCard, Message, Reaction, TextPart};
+use crate::sticker_art::ArtLook;
 use crate::theme::{Theme, tokens};
 use crate::ui::avatar::{self, Avatar};
 use crate::ui::fonts::{Weight, font, icon};
@@ -203,7 +204,9 @@ pub(super) fn show(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: 
     if let Some((_, h)) = message.image {
         height += 4.0 + h + 6.0;
     }
-    let file = message.file.as_ref().map(|file| FileBox::new(ui, theme, file, width));
+    // Um GIF que já toca não precisa do cartão do arquivo.
+    let playing_gif = message.image.is_some() && message.file.as_ref().is_some_and(|file| file.gif && gradients.gifs.has_opened(&file.file.share));
+    let file = message.file.as_ref().filter(|_| !playing_gif).map(|file| FileBox::new(ui, theme, file, width));
     if let Some(file) = &file {
         height += 2.0 + file.height() + 6.0;
     }
@@ -234,7 +237,7 @@ pub(super) fn show(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: 
     let mut menu = response.secondary_clicked();
     let mut y = slot.min.y;
     if message.show_header {
-        header(ui, theme, gradients, pos2(left, y), message);
+        header(ui, theme, gradients, pos2(left, y), message, actions);
         y += 20.0;
     } else if hovered {
         // Nas seguintes de um grupo, a hora aparece ao lado ao passar o mouse.
@@ -318,10 +321,13 @@ pub(super) fn show(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: 
 }
 
 /// A foto, o nome com o cargo, a hora e o alfinete.
-fn header(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, at: Pos2, message: &Message) {
+fn header(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, at: Pos2, message: &Message, actions: &mut Vec<ChatAction>) {
     let face = Rect::from_min_size(pos2(at.x - 14.0 - 38.0, at.y + 2.0), vec2(38.0, 38.0));
     let photo = gradients.photo(&message.id);
     avatar::paint(ui.painter(), gradients, face, &Avatar { name: &message.author, palette: message.palette, photo, font_size: 15.0 });
+    if widgets::hit(ui, face).on_hover_cursor(CursorIcon::PointingHand).clicked() {
+        actions.push(ChatAction::OpenProfile(message.id.split(':').next().unwrap_or_default().to_owned()));
+    }
     let name_ink = message.name_color.map_or_else(|| solid(theme, if message.mine { "AccentText" } else { "Text" }), |color| color.ink(theme));
     let name = widgets::text(ui, at, Align2::LEFT_TOP, &message.author, font(14.0, Weight::SemiBold), name_ink);
     let mut x = name.max.x;
@@ -424,11 +430,31 @@ fn invite(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, card: Rect, tit
     widgets::primary_button(ui, theme, gradients, button, label, 12.5).clicked()
 }
 
+/// O quadro de agora de um GIF (nada: ainda não chegou). Pede ele, e pede o próximo quadro.
+pub(crate) fn gif_frame(ui: &Ui, gradients: &mut Gradients, share: &str) -> Option<(egui::TextureId, egui::Vec2)> {
+    let ArtLook::Ready(art) = gradients.gifs.get(share) else { return None };
+    let texture = art.frame((ui.input(|i| i.time) * 1000.0) as i64);
+    if art.animated() {
+        ui.ctx().request_repaint_after(std::time::Duration::from_millis(20));
+    }
+    Some((texture.id(), texture.resolution_vec2()))
+}
+
 fn picture(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect, message: &Message, actions: &mut Vec<ChatAction>) {
     let response = widgets::hit(ui, rect).on_hover_text(&message.image_info).on_hover_cursor(CursorIcon::PointingHand);
     ui.painter().rect(rect, 12.0, solid(theme, "SurfaceSunken"), Stroke::new(1.0, solid(theme, "Border")), egui::StrokeKind::Inside);
     let subtle = solid(theme, "TextSubtle");
     let caption = font(tokens::FONT_SIZE_CAPTION, Weight::Regular);
+    if let Some((texture, size)) = message.file.as_ref().filter(|file| file.gif).and_then(|file| gif_frame(ui, gradients, &file.file.share)) {
+        Gradients::cover(ui.painter(), texture, size, rect, 12.0);
+        if response.clicked() {
+            actions.push(ChatAction::OpenImage(message.id.clone()));
+        }
+        if response.secondary_clicked() {
+            actions.push(ChatAction::ImageMenu(message.id.clone()));
+        }
+        return;
+    }
     match gradients.picture(&message.image_id) {
         Look::Ready(texture, size) => {
             Gradients::cover(ui.painter(), texture, size, rect, 12.0);

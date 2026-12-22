@@ -253,6 +253,7 @@ pub(crate) fn card(file: &ChatFile, author: Uuid, author_name: &str, mine: bool)
         glyph: glyph_for(kind, &file.name),
         summary: if duration.is_empty() { format!("{label} · {}", file.size_text()) } else { format!("{label} · {} · {duration}", file.size_text()) },
         video: kind == ChatFileKind::Video,
+        gif: kind == ChatFileKind::Image && extension == ".gif",
         duration,
         dangerous: file.is_dangerous(),
         pack: extension == ".sfpack",
@@ -359,6 +360,30 @@ impl Files {
         self.downloads.insert(share, download);
     }
 
+    /// A pasta dos GIFs das conversas.
+    pub fn gifs(&self) -> PathBuf {
+        self.folder.join("gifs")
+    }
+
+    /// O arquivo de um GIF e, se ele já está neste PC, onde.
+    pub fn gif(&self, share: &str) -> Option<(ChatFile, Option<PathBuf>, PathBuf)> {
+        let item = self.items.get(share)?;
+        let name: String = item.file.hash.chars().filter(char::is_ascii_alphanumeric).collect();
+        let cached = self.gifs().join(format!("{name}.gif"));
+        let found = self.local(share).into_iter().chain([cached.clone()]).find(|path| path.is_file());
+        Some((item.file.clone(), found, cached))
+    }
+
+    /// Começa a trazer um GIF para a pasta deles, sem perguntar nada e sem aparecer como download.
+    pub fn fetch_gif(&self, file: ChatFile, cached: &Path, done: impl Fn(FileDownloadState) + Send + Sync + 'static) -> Option<FileDownload> {
+        let states = self.gifs().join("baixando");
+        std::fs::create_dir_all(&states).ok()?;
+        let download = FileDownload::new(file, &cached.to_string_lossy(), &states, &self.key).ok()?;
+        download.on_changed(move |status| done(status.state));
+        self.go(&download);
+        Some(download)
+    }
+
     pub fn stop(&mut self) {
         for download in self.downloads.values() {
             download.pause();
@@ -441,6 +466,10 @@ impl Files {
             // Já tem 3 baixando: este espera a vez.
             return download.queue();
         }
+        self.go(download);
+    }
+
+    fn go(&self, download: &FileDownload) {
         let file = download.file().clone();
         let author = self.items.get(&file.share).map_or(Uuid::nil(), |item| item.author);
         let routes = self.routes.clone();

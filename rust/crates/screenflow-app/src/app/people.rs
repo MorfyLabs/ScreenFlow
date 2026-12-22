@@ -87,7 +87,7 @@ impl App {
     /// O menu do seu cartão, em cima dele.
     pub(super) fn status_menu(&mut self, ctx: &Context) {
         let bottom = ctx.content_rect().max.y;
-        let at = pos2(ctx.pointer_latest_pos().map_or(14.0, |p| p.x - 40.0), bottom - 62.0);
+        let at = pos2(ctx.pointer_latest_pos().map_or(14.0, |p| p.x - 40.0), bottom - 108.0);
         self.open_window(StatusMenu { card: Popover::new(ctx, at, Side::Above, 320.0, 12.0) });
     }
 
@@ -166,6 +166,9 @@ impl Window for Profile {
                 let photo = gradients.photo(&if me { "eu".to_owned() } else { id.to_string() });
                 avatar::paint(ui.painter(), gradients, face, &Avatar { name: &name, palette: avatar::palette_index(&id.to_bytes_le()), photo, font_size: 24.0 });
                 avatar::status_dot(ui.painter(), theme, face, crate::room::rows::dot(presence), "SurfaceRaised", 16.0, 3.0);
+                if photo.is_some() && widgets::hit(ui, face).on_hover_text("Ampliar a foto").on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                    picked = 4;
+                }
                 let x = face.max.x + 16.0;
                 let y = head.center().y - (46.0 + extra) / 2.0;
                 let title = if me { format!("{name} (você)") } else { name.clone() };
@@ -208,6 +211,7 @@ impl Window for Profile {
         match picked {
             1 => app.open_direct(ctx, id, &name),
             2 => app.watch_person(ctx, id),
+            4 => app.enlarge_photo(id, &name),
             _ => {}
         }
         !closed && picked == 0

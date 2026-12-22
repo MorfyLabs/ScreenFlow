@@ -188,6 +188,8 @@ pub struct OnAir {
     pub watching: bool,
     /// A transmissão é só para os membros deste servidor (nas outras salas ela não aparece).
     pub only_for: Option<Uuid>,
+    /// A imagem pequena do que está indo, para quem está na chamada e ainda não assiste.
+    pub preview: Option<RoomBlobRef>,
 }
 
 /// O que falta fazer numa sala depois de ler todos os avisos dela.
@@ -237,6 +239,8 @@ pub struct RoomService {
     /// As fotos e imagens deste PC (a mesma pasta da versão em C#).
     pub(super) blobs: Option<Arc<RoomBlobStore>>,
     faces: Faces,
+    /// A prévia de cada transmissão que veio da rede: a velha é apagada quando chega a nova.
+    previews: HashMap<Uuid, String>,
     /// Alguma foto mudou ou chegou.
     pub(super) photos_changed: bool,
     muted: bool,
@@ -304,6 +308,7 @@ impl RoomService {
                 microphone: setup.microphone,
             },
             faces,
+            previews: HashMap::new(),
             photos_changed: true,
             muted: store.current.voice_muted,
             deafened: false,
@@ -612,6 +617,7 @@ impl RoomService {
         local.live_address = on_air.address;
         local.live_addresses.clone_from(&on_air.addresses);
         local.watching = on_air.watching;
+        local.live_preview.clone_from(&on_air.preview);
         local.control_port = settings.control_port;
         local.custom_status = Some(status::clean_custom(settings.custom_status.as_deref())).filter(|text| !text.is_empty());
     }
@@ -896,6 +902,17 @@ impl RoomService {
         let peers = room.peers();
         let mut changed = false;
         for peer in &peers {
+            let preview = peer.presence.live_preview.as_ref().filter(|_| peer.presence.live()).map(|p| p.id.as_str());
+            let known = self.previews.get(&peer.id).map(String::as_str);
+            if known != preview {
+                if let Some(old) = self.previews.remove(&peer.id) {
+                    blobs.delete(&old);
+                }
+                // Um arquivo que já estava aqui (uma foto, uma imagem do chat) não é da prévia: não é apagado depois.
+                if let Some(preview) = preview.filter(|id| !blobs.has(id)) {
+                    self.previews.insert(peer.id, preview.to_owned());
+                }
+            }
             let photo = peer.presence.avatar.as_ref();
             changed |= self.faces.remember(peer.id, photo.map(|p| p.id.as_str()));
             if let Some(photo) = photo.filter(|p| !blobs.has(&p.id)) {
@@ -907,6 +924,11 @@ impl RoomService {
             self.faces.save();
             self.photos_changed = true;
         }
+    }
+
+    /// O arquivo da foto de alguém, mesmo fora da sala.
+    pub fn photo_of(&self, person: Uuid) -> Option<String> {
+        self.faces.iter().find(|(id, _)| *id == person).map(|(_, photo)| photo.to_owned())
     }
 
     /// A foto de cada pessoa (e a sua), se algo mudou desde a última vez.
@@ -1265,6 +1287,7 @@ fn hide_live(local: &mut RoomLocalState) {
     local.pin_required = false;
     local.live_address = None;
     local.live_addresses.clear();
+    local.live_preview = None;
     local.members_only = false;
 }
 

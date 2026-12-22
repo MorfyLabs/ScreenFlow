@@ -4,6 +4,8 @@
 mod asks;
 mod chat;
 mod files;
+mod gifs;
+mod live_preview;
 mod viewer;
 mod calls;
 mod desk;
@@ -142,6 +144,7 @@ pub struct App {
     compose: [chat::Compose; 2],
     pictures: chat::ChatPictures,
     files: files::Files,
+    gifs: gifs::Gifs,
     voices: voice_notes::VoiceNotes,
     chat_stickers: stickers::ChatStickers,
     thumbs: web_media::Thumbs,
@@ -296,6 +299,7 @@ impl App {
             compose: Default::default(),
             pictures: Default::default(),
             files,
+            gifs: Default::default(),
             voices,
             chat_stickers: Default::default(),
             thumbs: Default::default(),
@@ -320,6 +324,7 @@ impl App {
         };
         app.sounds_changed();
         app.start_desk();
+        app.trim_gifs();
         app.start_setup(startup.options);
         app
     }

@@ -132,9 +132,9 @@ impl Platform for Windows {
         }
     }
 
-    fn cover_monitor(&self, active: bool) {
+    fn leave_top(&self) {
         if let Some(window) = self.window {
-            window::cover_monitor(window, active);
+            window::leave_top(window);
         }
     }
 

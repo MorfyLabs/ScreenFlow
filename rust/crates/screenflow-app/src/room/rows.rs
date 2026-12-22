@@ -363,6 +363,8 @@ pub struct VoiceState {
     /// O volume desta pessoa só para você (1 = normal, 0 = silenciada).
     pub volume: f64,
     pub speaking: bool,
+    /// O arquivo da prévia da transmissão, se ela manda uma.
+    pub preview: Option<String>,
 }
 
 impl VoiceState {
@@ -379,6 +381,7 @@ impl VoiceState {
             party: p.live() && party,
             volume,
             speaking,
+            preview: p.live_preview.as_ref().filter(|_| p.live() && !party).map(|preview| preview.id.clone()),
         }
     }
 
@@ -396,6 +399,7 @@ impl VoiceState {
             volume_changed: !self.me && self.volume > 0.001 && (self.volume - 1.0).abs() > 0.005,
             live: self.live,
             party: self.party,
+            preview: self.preview.clone(),
             time_text: if self.me { time_text.to_owned() } else { String::new() },
             hint: self.hint(),
             ..Default::default()

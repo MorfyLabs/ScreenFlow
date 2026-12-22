@@ -6,7 +6,7 @@ use crate::model::{Message, Model, StageSelf, StageSpot, VoiceChannel, VoiceDock
 use crate::theme::Theme;
 use crate::ui::avatar::{self, Avatar};
 use crate::ui::fonts::{Weight, font, icon};
-use crate::ui::paint::{Gradients, color};
+use crate::ui::paint::{Gradients, Look as Picture, color};
 use crate::ui::widgets::{self, BoxStyle, Lines, Wrap, glyph, solid};
 use egui::{Align2, Color32, Key, Rect, Sense, Stroke, StrokeKind, Ui, UiBuilder, pos2, vec2};
 use screenflow_media::layout::fit_cells;
@@ -249,14 +249,40 @@ struct Look {
     alone: bool,
 }
 
+/// A prévia da transmissão no fundo do quadro. Enquanto a nova abre, fica a anterior. `false`: não tem.
+fn live_picture(ui: &Ui, gradients: &mut Gradients, rect: Rect, member: &VoiceMember) -> bool {
+    let Some(preview) = member.preview.as_ref().filter(|_| member.live) else { return false };
+    let last = ui.scope_id().with(("prévia", &member.id));
+    let mut look = gradients.picture(preview);
+    if matches!(look, Picture::Ready(..)) {
+        ui.data_mut(|data| data.insert_temp(last, preview.clone()));
+    } else if let Some(before) = ui.data(|data| data.get_temp::<String>(last)) {
+        look = gradients.known_picture(&before);
+    }
+    let Picture::Ready(texture, size) = look else { return false };
+    let inner = rect.shrink(2.0);
+    Gradients::cover(ui.painter(), texture, size, inner, 10.0);
+    // Um véu, para o nome e o botão aparecerem em cima de qualquer imagem.
+    ui.painter().rect_filled(inner, 10.0, Color32::from_black_alpha(0x4C));
+    true
+}
+
 fn voice_tile(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect, member: &VoiceMember, look: Look, actions: &mut Vec<CallAction>) {
     let response = ui.interact(rect, ui.scope_id().with(("quadro", &member.id)), Sense::click());
     let border = if member.speaking { "Success" } else { "Border" };
     ui.painter().rect(rect, 12.0, solid(theme, "Surface"), Stroke::new(2.0, solid(theme, border)), StrokeKind::Inside);
-    let size = (rect.height() * 0.4).clamp(32.0, if look.big { 140.0 } else { 84.0 });
-    let face = Rect::from_center_size(rect.center(), vec2(size, size));
-    let photo = gradients.photo(&member.id);
-    avatar::paint(ui.painter(), gradients, face, &Avatar { name: &member.name, palette: member.palette, photo, font_size: size * 0.35 });
+    if !live_picture(ui, gradients, rect, member) {
+        let size = (rect.height() * 0.4).clamp(32.0, if look.big { 140.0 } else { 84.0 });
+        let face = Rect::from_center_size(rect.center(), vec2(size, size));
+        let photo = gradients.photo(&member.id);
+        avatar::paint(ui.painter(), gradients, face, &Avatar { name: &member.name, palette: member.palette, photo, font_size: size * 0.35 });
+    }
+    if member.live {
+        let f = font(10.5, Weight::Bold);
+        let tag = Rect::from_min_size(rect.min + vec2(10.0, 10.0), vec2(widgets::text_width(ui, "AO VIVO", f.clone()) + 14.0, 20.0));
+        ui.painter().rect_filled(tag, 5.0, solid(theme, "Danger"));
+        ui.painter().text(tag.center(), Align2::CENTER_CENTER, "AO VIVO", f, Color32::WHITE);
+    }
 
     let f = font(12.5, Weight::SemiBold);
     let off = member.muted || member.deafened;

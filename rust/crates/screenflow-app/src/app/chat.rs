@@ -2,6 +2,7 @@
 //! as fixadas, a busca e o que dá para fazer com uma mensagem.
 
 use super::App;
+use super::viewer::Source;
 use super::files::PendingFile;
 use super::menus::MenuRows;
 use super::windows::Window;
@@ -361,7 +362,11 @@ impl App {
 
     pub(super) fn save_image(&mut self, data: Vec<u8>) {
         let png = data.starts_with(&[0x89, b'P', b'N', b'G']);
-        let (extension, name) = if png { ("png", "Imagem PNG") } else { ("jpg", "Imagem JPEG") };
+        let (extension, name) = if data.starts_with(b"GIF8") {
+            ("gif", "GIF animado")
+        } else if png {
+            ("png", "Imagem PNG")
+        } else { ("jpg", "Imagem JPEG") };
         let stamp = chrono::Local::now().format("%Y-%m-%d %H-%M-%S");
         let filters = vec![Filter { name: name.into(), patterns: format!("*.{extension}") }];
         self.pick(FileDialog::Save { title: "Salvar a imagem".into(), name: format!("ScreenFlow {stamp}.{extension}"), filters, start: None }, move |app, _, paths| {
@@ -393,13 +398,20 @@ impl App {
         Some(Shown { blob: RoomBlobRef { id: image.id.clone(), size: image.size }, key: None })
     }
 
+    /// Os bytes do GIF de uma mensagem, se ela tem um e ele já chegou.
+    fn gif_of(&self, message: &str) -> Option<Vec<u8>> {
+        let view = if self.in_direct() { &self.model.direct_chat } else { &self.model.chat };
+        let file = view.messages.iter().find(|row| row.id == message)?.file.as_ref().filter(|file| file.gif)?;
+        self.gif_bytes(&file.file.share)
+    }
+
     fn image_menu(&mut self, ctx: &Context, message: &str) {
         let mut menu = MenuRows::default();
         let id = message.to_owned();
         menu.item("Abrir no visualizador", "", move |app, _| app.open_viewer(&id));
         for (label, save) in [("Salvar como…", true), ("Copiar a imagem", false)] {
             let id = message.to_owned();
-            menu.item(label, "", move |app, _| match app.image_of(&id).and_then(|shown| app.image_bytes(&shown)) {
+            menu.item(label, "", move |app, _| match app.gif_of(&id).filter(|_| save).or_else(|| app.image_of(&id).and_then(|shown| app.image_bytes(&shown))) {
                 Some(data) if save => app.save_image(data),
                 Some(data) => app.copy_image(&data),
                 None => app.toasts.push(ToastKind::Warning, "A imagem ainda não chegou."),
@@ -414,14 +426,16 @@ impl App {
         let clock = Clock::local();
         let mut images = Vec::new();
         let view = if direct { &self.model.direct_chat } else { &self.model.chat };
-        for row in view.messages.iter().filter(|row| row.image.is_some()) {
+        // Os vídeos tocam no player deles.
+        for row in view.messages.iter().filter(|row| row.image.is_some() && !row.file.as_ref().is_some_and(|file| file.video)) {
             let Some(shown) = self.image_of(&row.id) else { continue };
             let time = parse_message_id(&row.id).and_then(|(author, id)| {
                 if direct { self.direct.message(author, id).map(|m| m.time.to_unix_ms()) } else { self.rooms.active().find_message(author, id).map(|m| m.time_ms) }
             });
             let t = clock.at(time.unwrap_or(clock.now_ms));
             let author = format!("{} · {:02}/{:02}/{} {:02}:{:02}", row.author, t.day, t.month, t.year, t.hour, t.minute);
-            images.push(super::viewer::Item { id: row.id.clone(), shown, author, caption: row.body.clone() });
+            let gif = row.file.as_ref().filter(|file| file.gif).map(|file| file.file.share.clone());
+            images.push(super::viewer::Item { id: row.id.clone(), source: Source::Chat(shown), gif, author, caption: row.body.clone() });
         }
         if let Some(index) = images.iter().position(|item| item.id == message) {
             self.open_window(super::viewer::Viewer::new(images, index));

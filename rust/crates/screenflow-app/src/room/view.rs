@@ -121,6 +121,12 @@ fn call_channel(rooms: &RoomService) -> Option<VoiceChannel> {
     let on_stage = server.on_stage();
     let members = row.members.iter().map(|member| {
         let mut shown = member.row("");
+        let on_air = rooms.on_air();
+        if member.me && on_air.live {
+            shown.party = on_air.mode == StreamMode::AudioOnly;
+            shown.live = !shown.party;
+            shown.preview = on_air.preview.as_ref().map(|preview| preview.id.clone());
+        }
         if let Some(room) = server.room().filter(|_| on_stage) {
             let (heard, floor) = (room.can_be_heard(member.id), room.has_stage_floor(member.id));
             shown.stage = Some(if heard && !member.muted && !member.deafened {
