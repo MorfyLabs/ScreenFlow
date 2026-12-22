@@ -44,7 +44,7 @@ pub enum Nav {
     Overview,
 }
 
-const NAV_MAIN: [(Nav, &str); 10] = [
+const NAV_MAIN: [(Nav, &str); 9] = [
     (Nav::Profile, "Perfil"),
     (Nav::Voice, "Voz e áudio"),
     (Nav::Stream, "Vídeo e transmissão"),
