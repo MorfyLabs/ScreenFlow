@@ -508,7 +508,7 @@ impl Files {
             (0, 1) => Some("Baixado 1 vez direto do seu PC.".into()),
             (0, n) => Some(format!("Baixado {n} vezes direto do seu PC.")),
             (1, _) => uploads.active.values().next().map(|first| {
-                let peer = self.routes.rooms().iter().find_map(|room| room.peers().into_iter().find(|p| p.end_point.ip() == first.remote));
+                let peer = self.routes.rooms().iter().find_map(|room| room.peers().into_iter().find(|p| p.direct_end_point().is_some_and(|direct| direct.ip() == first.remote)));
                 let who = peer.map_or_else(|| first.remote.to_string(), |peer| peer.presence.name);
                 format!("{who} está baixando · {:.0}%", first.sent as f64 * 100.0 / first.total.max(1) as f64)
             }),

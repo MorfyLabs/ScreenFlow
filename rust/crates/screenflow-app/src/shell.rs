@@ -296,6 +296,8 @@ impl Shell {
             } else {
                 let ink = if !state_key.is_empty() {
                     state_key
+                } else if server.network_label == "SERVIDOR" {
+                    "Success"
                 } else if server.network_label == "TAILSCALE" {
                     "Violet"
                 } else {

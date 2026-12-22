@@ -755,7 +755,13 @@ impl RoomService {
             let Some(server) = self.by_serial(serial) else { continue };
             if after.server {
                 server.server_changed(&store.current);
+                // Fora do servidor a sala da rede volta a chamar os PCs do Tailscale.
+                if serial == self.network.serial {
+                    let via = self.network.via_server();
+                    self.tailscale_through_server(&store.current, via);
+                }
             }
+            let Some(server) = self.by_serial(serial) else { continue };
             if after.channels {
                 server.space_channels_changed(store);
             } else if after.refresh {

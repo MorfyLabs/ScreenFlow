@@ -47,7 +47,11 @@ pub fn show(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect, s
     let menu_clicked = widgets::icon_button(ui, theme, menu, glyph::CHEVRON_DOWN, 11.0, "Opções do servidor").clicked();
     let mut right = menu.min.x - 6.0;
     if !server.network_label.is_empty() {
-        let key = if server.network_label == "TAILSCALE" { "Violet" } else { "Cyan" };
+        let key = match server.network_label.as_str() {
+            "TAILSCALE" => "Violet",
+            "SERVIDOR" => "Success",
+            _ => "Cyan",
+        };
         let badge = widgets::network_badge(ui, theme, pos2(right, inner.center().y), &server.network_label, key);
         right = badge.min.x - 8.0;
     }

@@ -1,6 +1,7 @@
 //! Os servidores por rede na janela (`ServerDialogs.cs`, `DiscoverServersWindow.cs` e os menus de `ChatPage.xaml.cs`):
 //! adicionar, editar, convidar, descobrir os públicos e tirar da lista.
 
+use screenflow_netroom::RoomServerState;
 use super::roles::{Roles, Section};
 use super::windows::Window;
 use super::{App, Command};
@@ -123,11 +124,19 @@ impl App {
 
     // ───────────────────────── Janelas ─────────────────────────
 
+    /// O nome do servidor ScreenFlow em que este PC está agora (nada: sem servidor, ou fora dele).
+    fn screenflow_server_name(&self) -> Option<String> {
+        let status = self.rooms.server_status().filter(|status| status.state == RoomServerState::Connected)?;
+        Some(status.name.unwrap_or(status.address))
+    }
+
     pub(super) fn add_server(&mut self) {
-        self.open_window(AddServer { form: LinkForm::new(None, &[]), ..Default::default() });
+        let form = LinkForm::new(None, &[]).with_screenflow(self.screenflow_server_name());
+        self.open_window(AddServer { form, ..Default::default() });
     }
 
     pub(super) fn edit_server(&mut self, id: Uuid) {
+        let screenflow = self.screenflow_server_name();
         let Some(space) = self.rooms.server(Some(id)).and_then(|server| server.space()) else { return };
         let info = &space.info;
         self.open_window(EditServer {
@@ -136,7 +145,7 @@ impl App {
             network: info.network_name.clone().unwrap_or_default(),
             password: String::new(),
             invite: String::new(),
-            form: LinkForm { open: true, ..LinkForm::new(info.adapter.clone(), &info.manual_peers) },
+            form: LinkForm { open: true, ..LinkForm::new(info.adapter.clone(), &info.manual_peers).with_screenflow(screenflow) },
             shared: Shared::default(),
         });
     }
@@ -255,6 +264,8 @@ struct LinkForm {
     adapters: Vec<(Option<String>, String)>,
     chosen: usize,
     peers: String,
+    /// O servidor ScreenFlow conectado agora (o nome dele): o servidor criado vai primeiro por ele.
+    screenflow: Option<String>,
 }
 
 impl LinkForm {
@@ -274,7 +285,16 @@ impl LinkForm {
             adapters.push((adapter.clone(), format!("Só {name} (desligado agora)")));
             adapters.len() - 1
         });
-        Self { open: false, adapters, chosen, peers: peers.join(", ") }
+        Self { open: false, adapters, chosen, peers: peers.join(", "), screenflow: None }
+    }
+
+    /// Com o servidor ScreenFlow conectado, a escolha automática diz que ele vai na frente.
+    fn with_screenflow(mut self, server: Option<String>) -> Self {
+        if let Some(name) = &server {
+            self.adapters[0].1 = format!("Automático: servidor ScreenFlow ({name}); Tailscale e Radmin de reserva");
+        }
+        self.screenflow = server;
+        self
     }
 
     fn show(&mut self, ui: &mut Ui, theme: &Theme) {
@@ -297,7 +317,13 @@ impl LinkForm {
             self.chosen = index;
         }
         ui.add_space(6.0);
-        form::caption(ui, theme, "O Radmin VPN é o normal. Escolha outra rede (Tailscale, rede local) se o servidor for por ela.", 14.0);
+        let note = match &self.screenflow {
+            Some(name) => format!(
+                "Conectado ao servidor ScreenFlow {name}: conversa, voz e arquivos vão primeiro por ele (cifrados com a chave do servidor). A rede escolhida aqui é a reserva."
+            ),
+            None => "O Radmin VPN é o normal. Escolha outra rede (Tailscale, rede local) se o servidor for por ela.".into(),
+        };
+        form::caption(ui, theme, &note, 14.0);
         form::label(ui, theme, "IPs para chamar direto (opcional)");
         mono_field(ui, theme, &mut self.peers, "26.1.2.3, 26.4.5.6");
         form::caption(ui, theme, "Para quando alguém do servidor não aparece sozinho. Separe com vírgula; a porta é opcional (26.1.2.3:47802).", 0.0);

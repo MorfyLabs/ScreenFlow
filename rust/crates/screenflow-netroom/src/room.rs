@@ -458,6 +458,7 @@ impl NetworkRoom {
             for target in self.inner.presence_targets() {
                 self.inner.send(&leave, target);
             }
+            self.inner.send_to_relay_members(&leave);
         }
         let threads: Vec<JoinHandle<()>> = lock(&self.inner.threads).drain(..).collect();
         for thread in threads {
@@ -541,8 +542,8 @@ impl NetworkRoom {
         let state = lock(&self.inner.state);
         let mut out: Vec<IpAddr> = Vec::new();
         for peer in state.peers.all() {
-            if !out.contains(&peer.end_point.ip()) {
-                out.push(peer.end_point.ip());
+            if let Some(address) = peer.direct_end_point().map(|direct| direct.ip()).filter(|address| !out.contains(address)) {
+                out.push(address);
             }
         }
         out
@@ -815,7 +816,7 @@ impl NetworkRoom {
         if self.via_server() {
             return None;
         }
-        lock(&self.inner.state).peers.find(peer).map(|p| p.end_point.ip())
+        lock(&self.inner.state).peers.find(peer).and_then(|p| p.direct_end_point()).map(|direct| direct.ip())
     }
 
     /// O nome de quem está na sala com este IP (para "Fulano está baixando"). Nada se ninguém.
@@ -823,7 +824,7 @@ impl NetworkRoom {
         if self.via_server() {
             return None;
         }
-        lock(&self.inner.state).peers.all().into_iter().find(|p| p.end_point.ip() == address).map(|p| p.presence.name.clone())
+        lock(&self.inner.state).peers.all().into_iter().find(|p| p.direct_end_point().is_some_and(|direct| direct.ip() == address)).map(|p| p.presence.name.clone())
     }
 
     /// Manda um pacote do chat privado para a pessoa. `false` se ela não está nesta sala.
@@ -1029,8 +1030,8 @@ impl Inner {
             add(SocketAddr::new(*address, port));
         }
         // Direto também para quem já é conhecido ou foi adicionado pelo IP: funciona mesmo se o broadcast não chegar.
-        for peer in state.peers.all() {
-            add(peer.end_point);
+        for direct in state.peers.all().filter_map(RoomPeer::direct_end_point) {
+            add(direct);
         }
         for manual in &state.manual {
             add(*manual);
@@ -1078,6 +1079,7 @@ impl Inner {
                     self.send(roster, target);
                 }
             }
+            self.send_to_relay_members(&data);
         }
         for (data, id, target) in rekeys {
             self.send_to(&data, id, target);
@@ -1141,7 +1143,12 @@ impl Inner {
                     log::info(&format!("Sala da rede: ninguém mandou o arquivo {id}."));
                     events.push(RoomEvent::BlobFailed(id));
                 }
-                self.server_tick(now, &mut events);
+                self.server_tick(&mut state, now, &mut events);
+                self.share_relay(&state);
+                if self.is_space() {
+                    let server = self.space_relay().map(|relay| relay.server);
+                    state.peers.set_server(server, now);
+                }
                 self.space_tick(&mut state, now, &mut sends);
                 self.chat_control_tick(&mut state, now, &mut events, &mut sends);
                 if now - last_expire >= 1000 {
@@ -1182,7 +1189,7 @@ impl Inner {
             let announcement = to_announcement(presence, peer.watch_address());
             let key = announcement.key();
             let space = self.options.space.as_ref().map(|s| s.tag.clone());
-            let host = DiscoveredHost { announcement, source: peer.end_point.ip(), last_seen: now, person: Some(peer.id), space };
+            let host = DiscoveredHost { announcement, source: peer.direct_end_point().unwrap_or(peer.end_point).ip(), last_seen: now, person: Some(peer.id), space };
             // A presença lacrada do servidor sabe mais (quem é a pessoa, de qual servidor) que o anúncio aberto.
             match found.iter().position(|h| h.announcement.key() == key) {
                 Some(index) if self.is_space() => found[index] = host,
@@ -1245,7 +1252,7 @@ impl Inner {
             return;
         }
         let now = now_ms();
-        if server.is_some() && self.is_server_packet(kind, sender) {
+        if self.configured_server() == Some(from) && self.is_server_packet(kind, sender) {
             // Do próprio servidor (nunca lacrado: o servidor não tem a chave da sala privada).
             self.on_server_packet(kind, sender, data, now);
             return;
@@ -1583,7 +1590,7 @@ impl Inner {
     /// Alguém pediu um arquivo: só responde a quem está na sala, pelo endereço em que ele está, e com limite.
     fn on_blob_request(&self, state: &mut State, sender: Uuid, id: &str, missing: &[i32], from: SocketAddr, now: i64) -> Option<Upload> {
         let peer = state.peers.find(sender)?;
-        if peer.end_point.ip() != from.ip() || !state.blob_limit.try_take(sender, now) {
+        if (peer.end_point.ip() != from.ip() && peer.direct_end_point().is_none_or(|direct| direct.ip() != from.ip())) || !state.blob_limit.try_take(sender, now) {
             return None;
         }
         let hash = blob::parse_id(Some(id))?;

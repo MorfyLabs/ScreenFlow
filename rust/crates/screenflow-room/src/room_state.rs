@@ -63,6 +63,8 @@ pub struct RoomPeer {
     pub first_seen: i64,
     pub last_seen: i64,
     end_point_seen: i64,
+    /// O caminho direto até ela (fora do servidor ScreenFlow), se já se viu um.
+    direct: Option<(SocketAddr, i64)>,
     /// Último quadro de voz recebido (`i64::MIN` se nunca) e o volume dele.
     pub last_voice: i64,
     pub voice_level: u8,
@@ -70,7 +72,7 @@ pub struct RoomPeer {
 
 impl RoomPeer {
     fn new(id: Uuid, end_point: SocketAddr, presence: RoomPresence, now: i64) -> Self {
-        Self { id, end_point, presence, first_seen: now, last_seen: now, end_point_seen: now, last_voice: i64::MIN, voice_level: 0 }
+        Self { id, end_point, presence, first_seen: now, last_seen: now, end_point_seen: now, direct: None, last_voice: i64::MIN, voice_level: 0 }
     }
 
     /// Chegou um quadro de voz desta pessoa (com o volume da fala).
@@ -81,7 +83,12 @@ impl RoomPeer {
 
     /// Endereço para assistir a transmissão: o IP que o host anuncia ou, sem ele, o de onde a presença veio.
     pub fn watch_address(&self) -> IpAddr {
-        self.presence.live_address.unwrap_or(self.end_point.ip())
+        self.presence.live_address.unwrap_or_else(|| self.direct_end_point().unwrap_or(self.end_point).ip())
+    }
+
+    /// O endereço da própria pessoa, sem o servidor ScreenFlow no meio (nada: só se fala com ela por ele).
+    pub fn direct_end_point(&self) -> Option<SocketAddr> {
+        self.direct.map(|(end_point, _)| end_point)
     }
 
     pub fn is_speaking(&self, now: i64) -> bool {
@@ -106,6 +113,8 @@ const END_POINT_STALE_MS: i64 = 5000;
 pub struct RoomPeerTable {
     peers: DotnetDict<Uuid, RoomPeer>,
     pub timeout_ms: i64,
+    /// O servidor ScreenFlow por onde esta sala também fala: quem chega por ele fica nele enquanto ele responder.
+    server: Option<SocketAddr>,
 }
 
 impl Default for RoomPeerTable {
@@ -116,7 +125,23 @@ impl Default for RoomPeerTable {
 
 impl RoomPeerTable {
     pub fn new(timeout_ms: i64) -> Self {
-        Self { peers: DotnetDict::new(), timeout_ms }
+        Self { peers: DotnetDict::new(), timeout_ms, server: None }
+    }
+
+    /// O servidor ScreenFlow entrou, saiu ou mudou. Quem estava nele volta na hora para o caminho direto, se há um.
+    pub fn set_server(&mut self, server: Option<SocketAddr>, now: i64) {
+        let old = std::mem::replace(&mut self.server, server);
+        if old == server {
+            return;
+        }
+        let stranded: Vec<RoomPeer> = self.peers.values().filter(|p| Some(p.end_point) == old && p.direct.is_some()).cloned().collect();
+        for mut peer in stranded {
+            if let Some((direct, _)) = peer.direct {
+                peer.end_point = direct;
+                peer.end_point_seen = now;
+                self.peers.insert(peer.id, peer);
+            }
+        }
     }
 
     pub fn len(&self) -> usize {
@@ -133,12 +158,14 @@ impl RoomPeerTable {
             if self.peers.len() >= MAX_PEERS {
                 return None;
             }
-            self.peers.insert(id, RoomPeer::new(id, from, presence, now));
+            let mut peer = RoomPeer::new(id, from, presence, now);
+            touch(&mut peer, from, now, self.server);
+            self.peers.insert(id, peer);
             return Some(PeerUpdate { is_new: true, previous: None });
         };
         let previous = std::mem::replace(&mut peer.presence, presence);
         peer.last_seen = now;
-        touch(&mut peer, from, now);
+        touch(&mut peer, from, now, self.server);
         self.peers.insert(id, peer);
         Some(PeerUpdate { is_new: false, previous: Some(previous) })
     }
@@ -146,7 +173,7 @@ impl RoomPeerTable {
     /// Qualquer pacote de um PC conhecido conta como sinal de vida e atualiza o caminho até ele.
     pub fn touch(&mut self, id: Uuid, from: SocketAddr, now: i64) -> Option<&RoomPeer> {
         let mut peer = self.peers.get(&id)?.clone();
-        touch(&mut peer, from, now);
+        touch(&mut peer, from, now, self.server);
         self.peers.insert(id, peer);
         self.peers.get(&id)
     }
@@ -189,7 +216,19 @@ impl RoomPeerTable {
     }
 }
 
-fn touch(peer: &mut RoomPeer, from: SocketAddr, now: i64) {
+fn touch(peer: &mut RoomPeer, from: SocketAddr, now: i64, server: Option<SocketAddr>) {
+    if Some(from) == server {
+        peer.end_point = from;
+        peer.end_point_seen = now;
+        return;
+    }
+    if peer.direct.is_none_or(|(direct, seen)| direct == from || now - seen > END_POINT_STALE_MS || prefers(from.ip(), direct.ip())) {
+        peer.direct = Some((from, now));
+    }
+    // Pelo servidor ScreenFlow primeiro: o caminho direto só vale quando ele para de responder.
+    if server == Some(peer.end_point) && now - peer.end_point_seen <= END_POINT_STALE_MS {
+        return;
+    }
     if peer.end_point == from {
         peer.end_point_seen = now;
     } else if now - peer.end_point_seen > END_POINT_STALE_MS || prefers(from.ip(), peer.end_point.ip()) {

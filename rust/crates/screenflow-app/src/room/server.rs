@@ -215,6 +215,13 @@ impl Server {
         self.room.as_ref().is_some_and(|room| room.via_server())
     }
 
+    /// A sala está mesmo passando pelo servidor ScreenFlow agora (conectada a ele, e não só configurada).
+    pub fn on_screenflow_server(&self) -> bool {
+        self.room.as_ref().is_some_and(|room| {
+            if self.is_space() { room.relayed_peers() > 0 } else { room.server_status().is_some_and(|status| status.state == RoomServerState::Connected) }
+        })
+    }
+
     /// A sala abriu e está funcionando.
     pub fn is_available(&self) -> bool {
         self.room.as_ref().is_some_and(|room| room.is_running())
@@ -245,7 +252,7 @@ impl Server {
             Connection::NeedsKey
         } else if !self.is_available() {
             Connection::Failed
-        } else if space.is_some_and(|s| s.info.manual_peers.is_empty() && !s.has_adapters()) {
+        } else if space.is_some_and(|s| s.info.manual_peers.is_empty() && !s.has_adapters()) && !self.room.as_ref().is_some_and(|room| room.relayed()) {
             Connection::NoNetwork
         } else if self.people.is_empty() {
             Connection::Searching

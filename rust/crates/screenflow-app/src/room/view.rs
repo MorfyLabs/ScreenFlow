@@ -57,6 +57,9 @@ pub fn rail_id(server: &Server) -> String {
 }
 
 fn label_of(server: &Server) -> String {
+    if server.on_screenflow_server() {
+        return "SERVIDOR".into();
+    }
     server.space().map(|space| network_label(space.info.adapter.as_deref()).to_owned()).unwrap_or_default()
 }
 

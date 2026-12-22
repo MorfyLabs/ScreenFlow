@@ -10,6 +10,10 @@ use screenflow_room::server::{self as server_packet, RoomChannelOperation, RoomS
 const PROBE_INTERVAL_MS: i64 = 2000;
 const KEEP_ALIVE_PROBE_MS: i64 = 10_000;
 const SERVER_SILENCE_MS: i64 = 8000;
+/// Sem entrar no servidor por este tempo, a sala vai direto de um PC para o outro até ele responder.
+const DIRECT_AFTER_MS: i64 = 6000;
+/// A primeira versão em que os servidores criados também falam pelo servidor ScreenFlow.
+const RELAYED_SPACES_VERSION: u32 = 2;
 /// Quantas vezes a prova da senha vai para o mesmo desafio (o UDP pode perder uma; senha errada para aqui).
 const MAX_PROOFS_PER_CHALLENGE: u32 = 3;
 
@@ -48,6 +52,10 @@ pub(super) struct ServerLink {
     channels: Vec<RoomChannel>,
     last_heard: i64,
     last_probe: i64,
+    /// Desde quando está fora do servidor.
+    out_since: i64,
+    /// O servidor não deixou entrar ou não responde: por enquanto a sala vai direto.
+    direct: bool,
 }
 
 impl ServerLink {
@@ -65,6 +73,8 @@ impl ServerLink {
             channels: Vec::new(),
             last_heard: now_ms(),
             last_probe: i64::MIN,
+            out_since: now_ms(),
+            direct: false,
         }
     }
 
@@ -72,7 +82,7 @@ impl ServerLink {
         let name = self.name.clone().or_else(|| self.info.as_ref().map(|i| i.name.clone()));
         let address = self.end_point.ip().to_string();
         let label = name.clone().unwrap_or_else(|| address.clone());
-        let text = match self.state {
+        let mut text = match self.state {
             RoomServerState::Connected => match &self.info {
                 None => format!("No servidor {label}."),
                 Some(info) if info.members <= 1 => format!("No servidor {label} (só você por enquanto)."),
@@ -83,6 +93,9 @@ impl ServerLink {
             RoomServerState::NoAnswer => format!("O servidor {label} parou de responder. Tentando de novo…"),
             RoomServerState::Connecting => format!("Conectando ao servidor {label}…"),
         };
+        if self.direct {
+            text.push_str(" Enquanto isso, a sala vai direto de um PC para o outro.");
+        }
         RoomServerStatus {
             address,
             state: self.state,
@@ -96,7 +109,7 @@ impl ServerLink {
 }
 
 impl NetworkRoom {
-    /// A sala está indo pelo servidor (mesmo que ainda não tenha entrado).
+    /// A sala está indo pelo servidor (ou ainda entrando nele; se ele não responde, ela vai direto até ele voltar).
     pub fn via_server(&self) -> bool {
         self.inner.server_end_point().is_some()
     }
@@ -108,7 +121,7 @@ impl NetworkRoom {
 
     /// Os canais do servidor (vazio fora do servidor ou antes de entrar).
     pub fn server_channels(&self) -> Vec<RoomChannel> {
-        lock(&self.inner.server).as_ref().map(|s| s.channels.clone()).unwrap_or_default()
+        lock(&self.inner.server).as_ref().filter(|s| !s.direct).map(|s| s.channels.clone()).unwrap_or_default()
     }
 
     /// Passa a sala para o servidor em `server` (nada volta para a sala direta da rede). Quem estava na sala de antes
@@ -132,26 +145,25 @@ impl NetworkRoom {
         let mut events = Events::default();
         {
             let mut state = lock(&self.inner.state);
-            let ids: Vec<Uuid> = state.peers.all().map(|p| p.id).collect();
-            let reason = if server.is_none() { "ficou no servidor" } else { "ficou na sala direta" };
-            for id in ids {
-                if let Some(gone) = state.peers.remove(id) {
-                    self.inner.on_peer_gone(&mut state, gone, reason, &mut events);
-                }
-            }
-            state.hosts.clear();
-            state.history_asked.clear();
-            state.wants_reply_ticks = 2;
+            self.inner.change_route(&mut state, server.is_some(), &mut events);
         }
-        self.inner.announce_soon.store(true, Ordering::SeqCst);
         match server {
             None => log::info("Sala da rede: de volta à sala direta da rede."),
             Some(server) => log::info(&format!("Sala da rede: pelo servidor {server}.")),
         }
         self.inner.probe_now(now_ms());
-        events.push(RoomEvent::HostsChanged);
-        events.push(RoomEvent::ServerChanged);
         self.inner.finish(events);
+    }
+
+    /// Este servidor criado também está indo pelo servidor ScreenFlow agora.
+    pub fn relayed(&self) -> bool {
+        self.inner.space_relay().is_some()
+    }
+
+    /// Quantas pessoas deste servidor criado falam com este PC pelo servidor ScreenFlow agora.
+    pub fn relayed_peers(&self) -> usize {
+        let Some(relay) = self.inner.space_relay() else { return 0 };
+        lock(&self.inner.state).peers.all().filter(|p| p.end_point == relay.server).count()
     }
 
     /// Cria, renomeia ou apaga um canal do servidor (qualquer pessoa no servidor pode). `false` fora do servidor.
@@ -163,14 +175,69 @@ impl NetworkRoom {
 }
 
 impl Inner {
+    /// A sala trocou de caminho (servidor ou direta): quem estava no de antes some, quem está no novo aparece em instantes.
+    fn change_route(&self, state: &mut State, to_server: bool, events: &mut Events) {
+        let ids: Vec<Uuid> = state.peers.all().map(|p| p.id).collect();
+        let reason = if to_server { "ficou na sala direta" } else { "ficou no servidor" };
+        for id in ids {
+            if let Some(gone) = state.peers.remove(id) {
+                self.on_peer_gone(state, gone, reason, events);
+            }
+        }
+        state.hosts.clear();
+        state.history_asked.clear();
+        state.wants_reply_ticks = 2;
+        self.announce_soon.store(true, Ordering::SeqCst);
+        events.push(RoomEvent::HostsChanged);
+        events.push(RoomEvent::ServerChanged);
+    }
+
     /// O endereço do servidor em uso (nada: sala direta).
     pub(super) fn server_end_point(&self) -> Option<SocketAddr> {
+        self.server_link().map(|(end_point, _)| end_point)
+    }
+
+    /// O endereço do servidor configurado, mesmo que agora a sala esteja indo direto.
+    pub(super) fn configured_server(&self) -> Option<SocketAddr> {
         lock(&self.server).as_ref().map(|s| s.end_point)
+    }
+
+    /// Num servidor criado: o servidor ScreenFlow por onde ele também pode ir (nada: só direto).
+    pub(super) fn space_relay(&self) -> Option<Arc<crate::hub::HubRelay>> {
+        if !self.is_space() {
+            return None;
+        }
+        self.options.hub.as_ref()?.relay()
+    }
+
+    /// Por onde vai o que é para quem está em `end_point`: o servidor desta sala ou, num servidor criado, o ScreenFlow.
+    fn relay_to(&self, end_point: SocketAddr) -> Option<SocketAddr> {
+        self.server_end_point().or_else(|| self.space_relay().map(|relay| relay.server).filter(|server| *server == end_point))
+    }
+
+    /// A sala da rede conta aos servidores criados se está num servidor ScreenFlow e quem está nele.
+    pub(super) fn share_relay(&self, state: &State) {
+        let Some(hub) = self.options.hub.as_ref().filter(|_| !self.is_space()) else { return };
+        let relay = self.server_link().filter(|(_, authorized)| *authorized).map(|(server, _)| {
+            let understands = |version: &str| version.split('.').next().and_then(|major| major.trim().parse::<u32>().ok()).is_some_and(|major| major >= RELAYED_SPACES_VERSION);
+            let mut members: Vec<Uuid> = state.peers.all().filter(|p| understands(&p.presence.version)).map(|p| p.id).collect();
+            members.sort();
+            crate::hub::HubRelay { server, members }
+        });
+        hub.set_relay(relay);
+    }
+
+    /// A presença (ou a saída) de um servidor criado para quem está no servidor ScreenFlow.
+    pub(super) fn send_to_relay_members(&self, data: &[u8]) {
+        let Some(relay) = self.space_relay() else { return };
+        for group in relay.members.chunks(packet::MAX_RELAY_TARGETS) {
+            self.send_relay(data, Some(group), relay.server);
+        }
     }
 
     /// O endereço do servidor em uso e se já entrou.
     pub(super) fn server_link(&self) -> Option<(SocketAddr, bool)> {
-        lock(&self.server).as_ref().map(|s| (s.end_point, s.authorized))
+        lock(&self.server).as_ref().filter(|s| !s.direct).map(|s| (s.end_point, s.authorized))
     }
 
     /// O pacote é do próprio servidor (a resposta da sondagem, ou qualquer coisa com o id dele).
@@ -180,7 +247,7 @@ impl Inner {
 
     /// Para uma pessoa: pelo servidor (com o id dela) ou direto para o endereço dela.
     pub(super) fn send_to(&self, data: &[u8], peer: Uuid, end_point: SocketAddr) {
-        match self.server_end_point() {
+        match self.relay_to(end_point) {
             Some(server) => self.send_relay(data, Some(&[peer]), server),
             None => self.send(data, end_point),
         }
@@ -191,18 +258,17 @@ impl Inner {
         if peers.is_empty() {
             return;
         }
-        match self.server_end_point() {
-            Some(server) => {
-                for group in peers.chunks(packet::MAX_RELAY_TARGETS) {
-                    let ids: Vec<Uuid> = group.iter().map(|(id, _)| *id).collect();
-                    self.send_relay(data, Some(&ids), server);
-                }
+        let shared = self.server_end_point();
+        let relay = shared.or_else(|| self.space_relay().map(|relay| relay.server));
+        let (relayed, direct): (Vec<_>, Vec<_>) = peers.iter().partition(|(_, end_point)| shared.is_some() || relay == Some(*end_point));
+        if let Some(server) = relay {
+            for group in relayed.chunks(packet::MAX_RELAY_TARGETS) {
+                let ids: Vec<Uuid> = group.iter().map(|(id, _)| *id).collect();
+                self.send_relay(data, Some(&ids), server);
             }
-            None => {
-                for (_, end_point) in peers {
-                    self.send(data, *end_point);
-                }
-            }
+        }
+        for (_, end_point) in direct {
+            self.send(data, end_point);
         }
     }
 
@@ -217,19 +283,31 @@ impl Inner {
     }
 
     /// A cada 100 ms: sonda o servidor até entrar (e de vez em quando depois) e percebe quando ele some.
-    pub(super) fn server_tick(&self, now: i64, events: &mut Events) {
+    pub(super) fn server_tick(&self, state: &mut State, now: i64, events: &mut Events) {
+        let mut gave_up = false;
         let probe = {
             let mut link = lock(&self.server);
             let Some(server) = link.as_mut() else { return };
             if server.authorized && now - server.last_heard > SERVER_SILENCE_MS {
                 server.authorized = false;
                 server.state = RoomServerState::NoAnswer;
+                server.out_since = now;
+                server.direct = true;
+                gave_up = true;
                 log::info(&format!("Sala da rede: o servidor {} parou de responder.", server.end_point));
                 events.push(RoomEvent::ServerChanged);
+            }
+            if !server.authorized && !server.direct && now - server.out_since > DIRECT_AFTER_MS {
+                server.direct = true;
+                gave_up = true;
+                log::info(&format!("Sala da rede: ainda fora do servidor {}; enquanto isso, a sala vai direto.", server.end_point));
             }
             let interval = if server.authorized { KEEP_ALIVE_PROBE_MS } else { PROBE_INTERVAL_MS };
             if now.saturating_sub(server.last_probe) >= interval { self.probe_packet(server, now) } else { None }
         };
+        if gave_up {
+            self.change_route(state, false, events);
+        }
         if let Some((data, target)) = probe {
             self.transmit(&data, target);
         }
@@ -308,7 +386,7 @@ impl Inner {
 
     fn on_server_info(&self, sender: Uuid, info: RoomServerInfo, now: i64, events: &mut Events) {
         let mut sends: Vec<(Vec<u8>, SocketAddr)> = Vec::new();
-        let mut asked_history = false;
+        let (mut asked_history, mut came_back) = (false, false);
         {
             let mut link = lock(&self.server);
             let Some(server) = link.as_mut() else { return };
@@ -324,6 +402,7 @@ impl Inner {
             if info.authorized {
                 if !server.authorized {
                     server.authorized = true;
+                    came_back = std::mem::take(&mut server.direct);
                     server.state = RoomServerState::Connected;
                     log::info(&format!("Sala da rede: entrou no servidor {} ({}).", info.name, server.end_point));
                     // Avisa todo mundo que chegou e pede o chat guardado.
@@ -336,6 +415,7 @@ impl Inner {
                 server.authorized = false;
                 // Estava dentro e o servidor esqueceu este PC (ficou um tempo sem sinal ou trocou de endereço): prova a senha de novo.
                 if was_in {
+                    server.out_since = now;
                     server.proofs_sent = 0;
                 }
                 server.state = if !info.password_required {
@@ -364,8 +444,14 @@ impl Inner {
                 events.push(RoomEvent::ServerChanged);
             }
         }
-        if asked_history {
-            lock(&self.state).history_asked.insert(sender, now);
+        if came_back || asked_history {
+            let mut state = lock(&self.state);
+            if came_back {
+                self.change_route(&mut state, true, events);
+            }
+            if asked_history {
+                state.history_asked.insert(sender, now);
+            }
         }
         for (data, target) in sends {
             self.transmit(&data, target);

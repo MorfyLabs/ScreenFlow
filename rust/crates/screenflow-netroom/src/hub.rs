@@ -36,6 +36,15 @@ pub struct RoomHub {
     disposed: Arc<AtomicBool>,
     error: Mutex<Option<String>>,
     public_packet: Mutex<Option<PublicPacketSink>>,
+    relay: Mutex<Option<Arc<HubRelay>>>,
+}
+
+/// O servidor ScreenFlow em que a sala da rede está agora e quem está nele com uma versão que entende o caminho: os
+/// servidores criados também falam por ele, sempre lacrados com a chave de cada um (ele repassa sem conseguir ler).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct HubRelay {
+    pub server: SocketAddr,
+    pub members: Vec<uuid::Uuid>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -52,6 +61,7 @@ impl RoomHub {
             disposed: Arc::new(AtomicBool::new(false)),
             error: Mutex::new(None),
             public_packet: Mutex::new(None),
+            relay: Mutex::new(None),
         })
     }
 
@@ -120,6 +130,17 @@ impl RoomHub {
         self.send(packet, target);
     }
 
+    pub(crate) fn relay(&self) -> Option<Arc<HubRelay>> {
+        lock(&self.relay).clone()
+    }
+
+    pub(crate) fn set_relay(&self, relay: Option<HubRelay>) {
+        let mut current = lock(&self.relay);
+        if current.as_deref() != relay.as_ref() {
+            *current = relay.map(Arc::new);
+        }
+    }
+
     /// A sala passa a receber os pacotes dela. A sala que não é servidor recebe o resto.
     pub(crate) fn attach(&self, room: &Arc<Inner>, space: bool) {
         let mut rooms = lock(&self.rooms);
@@ -137,6 +158,8 @@ impl RoomHub {
         rooms.list.retain(|a| !std::ptr::eq(a.room.as_ptr(), room));
         if rooms.default.as_ref().is_some_and(|d| std::ptr::eq(d.as_ptr(), room)) {
             rooms.default = None;
+            drop(rooms);
+            self.set_relay(None);
         }
     }
 

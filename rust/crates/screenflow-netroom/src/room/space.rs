@@ -334,7 +334,7 @@ impl Inner {
         if now - state.space.last_gossip >= GOSSIP_INTERVAL_MS {
             state.space.last_gossip = now;
             if peers.len() > 1 {
-                let hints: Vec<RoomPeerHint> = peers.iter().map(|(id, end_point)| RoomPeerHint { id: *id, end_point: *end_point }).collect();
+                let hints: Vec<RoomPeerHint> = state.peers.all().filter_map(|p| p.direct_end_point().map(|end_point| RoomPeerHint { id: p.id, end_point })).collect();
                 let data = server_packet::peer_list(self.self_id(), &hints);
                 sends.extend(peers.iter().map(|(id, end_point)| (data.clone(), *id, *end_point)));
             }
@@ -362,7 +362,7 @@ impl Inner {
         let mut packets = server_packet::channel_table(self.self_id(), &snapshot);
         packets.extend(self.governance_packets());
         let others: Vec<RoomPeerHint> =
-            state.peers.all().filter(|p| p.id != peer.id).map(|p| RoomPeerHint { id: p.id, end_point: p.end_point }).collect();
+            state.peers.all().filter(|p| p.id != peer.id).filter_map(|p| p.direct_end_point().map(|end_point| RoomPeerHint { id: p.id, end_point })).collect();
         if !others.is_empty() {
             packets.push(server_packet::peer_list(self.self_id(), &others));
         }

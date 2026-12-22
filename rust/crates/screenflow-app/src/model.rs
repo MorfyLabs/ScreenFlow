@@ -62,6 +62,7 @@ impl RailServer {
             "RADMIN" => "RD",
             "TAILSCALE" => "TS",
             "REDE LOCAL" => "LAN",
+            "SERVIDOR" => "VPS",
             _ => "",
         }
     }
