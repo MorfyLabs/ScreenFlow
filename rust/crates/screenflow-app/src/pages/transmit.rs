@@ -316,7 +316,7 @@ fn heading(ui: &mut Ui, theme: &Theme, text: &str, bottom: f32) -> Rect {
 }
 
 /// A inicial num círculo com o degradê da marca (ou um ícone).
-fn initial(ui: &Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect, name: &str, server: bool) {
+pub(crate) fn initial(ui: &Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect, name: &str, server: bool) {
     gradients.fill(ui.painter(), theme, "BrandGradient", rect, rect.width() / 2.0);
     let ink = solid(theme, "OnAccent");
     if server {

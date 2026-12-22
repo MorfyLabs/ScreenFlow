@@ -26,7 +26,7 @@ use screenflow_room::net_time::NetTime;
 use screenflow_security::host_auth::{HostIdentityCheck, HostKeyStore, HostTrustDecision, pins};
 use screenflow_security::signer;
 use screenflow_security::stream_access::create_member_proof;
-use screenflow_session::viewer::{ConnectionState, ViewerHooks, ViewerOptions, ViewerSession};
+use screenflow_session::viewer::{ConnectionState, ViewerHooks, ViewerOptions, ViewerSession, ViewerStatistics};
 use screenflow_settings::settings::{ServerRole, StoredHostKey};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -250,7 +250,7 @@ impl App {
     }
 
     /// Conecta no que foi digitado: um IP ou o nome de um PC, com ":porta" se não for a de sempre.
-    fn connect_text(&mut self, ctx: &Context, text: &str) {
+    pub(super) fn connect_text(&mut self, ctx: &Context, text: &str) {
         let Some((host, port)) = try_split_host_port(Some(text), self.store.current.control_port) else {
             return self.watch_state("Digite o IP de quem transmite (por exemplo 26.12.34.56 ou 100.64.1.2) ou o nome do PC no Tailscale.", "Danger", false);
         };
@@ -495,6 +495,11 @@ impl App {
             _ if first.player.connected() => format!("{}: festa de música", first.request.label()),
             _ => format!("Conectando em {}", first.request.label()),
         })
+    }
+
+    /// O que está sendo assistido: o número, se conectou, as estatísticas e de quem é.
+    pub(super) fn watched_numbers(&self) -> Option<(u64, bool, Option<ViewerStatistics>, String)> {
+        self.active_player().map(|w| (w.id, w.player.connected(), w.player.stats.clone(), w.request.label().to_owned()))
     }
 
     fn active_player(&self) -> Option<&Watched> {

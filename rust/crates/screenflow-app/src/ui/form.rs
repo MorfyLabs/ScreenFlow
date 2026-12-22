@@ -156,6 +156,15 @@ pub fn combo(ui: &mut Ui, theme: &Theme, id: &str, selected: usize, options: &[S
 
 /// A lista de escolher numa caixa já calculada.
 pub fn combo_at(ui: &mut Ui, theme: &Theme, rect: Rect, id: &str, selected: usize, options: &[String]) -> Option<usize> {
+    combo_look(ui, theme, rect, id, selected, options, false)
+}
+
+/// A mesma lista em cima da aurora: vidro escuro e letra branca nos dois temas.
+pub fn combo_glass(ui: &mut Ui, theme: &Theme, rect: Rect, id: &str, selected: usize, options: &[String]) -> Option<usize> {
+    combo_look(ui, theme, rect, id, selected, options, true)
+}
+
+fn combo_look(ui: &mut Ui, theme: &Theme, rect: Rect, id: &str, selected: usize, options: &[String], glass: bool) -> Option<usize> {
     let popup_id = Id::unique(("lista", id));
     let open = ui.memory(|m| m.data.get_temp::<bool>(popup_id).unwrap_or(false));
     let response = widgets::hit(ui, rect);
@@ -163,13 +172,20 @@ pub fn combo_at(ui: &mut Ui, theme: &Theme, rect: Rect, id: &str, selected: usiz
         solid(theme, "Accent")
     } else if response.hovered() {
         solid(theme, "TextSubtle")
+    } else if glass {
+        Color32::from_white_alpha(0x40)
     } else {
         solid(theme, "BorderStrong")
     };
-    ui.painter().rect(rect, 10.0, solid(theme, "SurfaceSunken"), Stroke::new(1.0, border), egui::StrokeKind::Inside);
+    let (fill, ink, arrow) = if glass {
+        (super::paint::color(0xB30B1430), Color32::WHITE, Color32::from_white_alpha(0xB3))
+    } else {
+        (solid(theme, "SurfaceSunken"), solid(theme, "Text"), solid(theme, "TextMuted"))
+    };
+    ui.painter().rect(rect, 10.0, fill, Stroke::new(1.0, border), egui::StrokeKind::Inside);
     let text = options.get(selected).map_or("", String::as_str);
-    widgets::text_trimmed(ui, pos2(rect.min.x + 14.0, rect.center().y - 9.0), text, font(14.0, Weight::Medium), solid(theme, "Text"), rect.width() - 14.0 - 38.0);
-    chevron(ui, pos2(rect.max.x - 20.0, rect.center().y), solid(theme, "TextMuted"));
+    widgets::text_trimmed(ui, pos2(rect.min.x + 14.0, rect.center().y - 9.0), text, font(14.0, Weight::Medium), ink, rect.width() - 14.0 - 38.0);
+    chevron(ui, pos2(rect.max.x - 20.0, rect.center().y), arrow);
     if response.clicked() {
         ui.memory_mut(|m| m.data.insert_temp(popup_id, !open));
     }

@@ -106,7 +106,7 @@ impl App {
         }
     }
 
-    fn network_on(&self, kind: NetworkKind) -> Option<&LocalNetworkAddress> {
+    pub(super) fn network_on(&self, kind: NetworkKind) -> Option<&LocalNetworkAddress> {
         self.vpn.networks.iter().find(|n| n.is_up && n.kind == kind)
     }
 

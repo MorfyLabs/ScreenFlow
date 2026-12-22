@@ -9,7 +9,7 @@ mod popups;
 mod stats;
 
 pub use feed::Feed;
-pub use stats::{scope as scope_text, thousands};
+pub use stats::{decimal, scope as scope_text, thousands};
 
 use crate::platform::Spot;
 use crate::theme::Theme;

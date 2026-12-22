@@ -9,6 +9,7 @@ mod calls;
 mod desk;
 mod diagnostics;
 mod mic_test;
+mod monitor;
 mod preferences;
 mod relay;
 mod vpn;
@@ -190,6 +191,7 @@ pub struct App {
     vpn: vpn::Vpn,
     mic: mic_test::MicTest,
     setup: diagnostics::Diagnostics,
+    telemetry: monitor::Telemetry,
     /// Quem assina por este PC (a chave é criada na primeira vez).
     /// Gravar as configurações daqui a pouco (o que muda a cada pixel arrastado).
     save_at: Option<Instant>,
@@ -283,6 +285,7 @@ impl App {
             vpn: Default::default(),
             mic: Default::default(),
             setup: Default::default(),
+            telemetry: Default::default(),
             images: settings::Images::default(),
             machine: screenflow_settings::dotnet::machine_name(),
             rooms,
@@ -340,6 +343,7 @@ impl App {
         self.sync_voice(ctx);
         self.sync_watch(ctx);
         self.sync_transmit(ctx);
+        self.sync_telemetry();
         if self.save_at.is_some_and(|at| now >= at) {
             self.save("as escolhas do player");
         }
@@ -715,6 +719,8 @@ impl App {
                 self.model.settings.open = false;
                 self.open_transmit(ctx);
             }
+            SettingsAction::OpenWatch => self.open_watch(),
+            SettingsAction::Overview(action) => self.overview_action(ctx, action),
             SettingsAction::OpenPresence => self.open_presence_settings(),
             SettingsAction::AutoConfigure => self.auto_configure(),
             SettingsAction::MicTest => self.toggle_mic_test(),

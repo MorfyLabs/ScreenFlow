@@ -182,6 +182,25 @@ impl Transmit {
         }
     }
 
+    pub(super) fn studio(&self) -> Option<Arc<dyn Studio>> {
+        self.studio.clone()
+    }
+
+    /// Os números da transmissão no ar e a sessão dela.
+    pub(super) fn numbers(&self) -> Option<(Option<HostStatistics>, &HostSession)> {
+        self.live.as_ref().map(|live| (live.statistics.clone(), &*live.session))
+    }
+
+    /// Os nomes das câmeras e qual é a salva.
+    pub(super) fn camera_names(&self, saved: Option<&str>) -> (Vec<String>, usize) {
+        let chosen = self.cameras.iter().position(|c| Some(c.id.as_str()) == saved).unwrap_or(0);
+        (self.cameras.iter().map(|c| c.name.clone()).collect(), chosen)
+    }
+
+    pub(super) fn camera_id(&self, index: usize) -> Option<String> {
+        self.cameras.get(index).map(|c| c.id.clone())
+    }
+
     pub(super) fn is_live(&self) -> bool {
         self.live.is_some()
     }
@@ -311,7 +330,7 @@ impl App {
         self.transmit.vpn_installed = radmin::installed().is_some();
     }
 
-    fn load_cameras(&mut self) {
+    pub(super) fn load_cameras(&mut self) {
         let Some(studio) = self.transmit.studio.clone().filter(|_| !self.transmit.cameras_loading) else { return };
         self.transmit.cameras_loading = true;
         self.jobs.run("procurar as câmeras", move || studio.cameras(), |app, _, cameras| app.cameras_found(cameras));

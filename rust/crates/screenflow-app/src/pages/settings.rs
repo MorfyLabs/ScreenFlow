@@ -2,6 +2,8 @@
 //! da esquerda escolhe o assunto e a direita mostra os cartões dele. As escolhas ficam num rascunho até "Salvar
 //! alterações"; o tema e a cor valem na hora, como na 1.8.5.
 
+use super::monitor::{self, MonitorView};
+use super::overview::{self, OverviewAction, OverviewView};
 use super::updates::{self, UpdatesAction, UpdatesView};
 use crate::theme::{Theme, tokens};
 use crate::ui::avatar::{self, Avatar};
@@ -106,6 +108,9 @@ pub enum SettingsAction {
     /// Telas que abrem fora da página de Configurações (presença, transmitir).
     OpenPresence,
     OpenTransmit,
+    OpenWatch,
+    /// O que foi pedido na tela "Visão geral".
+    Overview(OverviewAction),
     RefreshMicrophones,
     RefreshSpeakers,
     MicTest,
@@ -267,6 +272,8 @@ pub struct SettingsView {
     pub diagnostics: String,
     /// A tela "Atualizações" (o app preenche a cada quadro com ela aberta).
     pub updates: UpdatesView,
+    pub monitor: MonitorView,
+    pub overview: OverviewView,
 }
 
 impl SettingsView {
@@ -588,6 +595,8 @@ pub fn show(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, images: &mut 
             match view.nav.tab() {
                 Some(tab) => settings_page(&mut page, theme, gradients, images, view, tab, &mut actions),
                 None if view.nav == Nav::Updates => actions.extend(updates::page(&mut page, theme, gradients, images, &view.updates).into_iter().map(SettingsAction::Updates)),
+                None if view.nav == Nav::Monitor => actions.extend(monitor::page(&mut page, theme, gradients, &mut view.monitor)),
+                None if view.nav == Nav::Overview => actions.extend(overview::page(&mut page, theme, gradients, images, &mut view.overview)),
                 None => not_ported(&mut page, theme, view.nav, &mut actions),
             }
             page.add_space(40.0);
@@ -644,12 +653,10 @@ fn nav_list(ui: &mut Ui, theme: &Theme, rect: Rect, view: &mut SettingsView, act
     }
 }
 
-/// As telas da lista que ainda não foram passadas para a versão em Rust (Rede privada, Monitoramento e Visão geral): dizem isso em vez de fingir que funcionam.
+/// As telas da lista que ainda não foram passadas para a versão em Rust (a Rede privada): dizem isso em vez de fingir que funcionam.
 fn not_ported(ui: &mut Ui, theme: &Theme, nav: Nav, _actions: &mut [SettingsAction]) {
     let title = match nav {
         Nav::PrivateNetwork => "Rede privada",
-        Nav::Monitor => "Monitoramento",
-        Nav::Overview => "Visão geral",
         _ => "Configurações",
     };
     ui.add_space(22.0);

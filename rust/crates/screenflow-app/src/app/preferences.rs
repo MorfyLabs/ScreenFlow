@@ -16,6 +16,7 @@ const ARCHIVE_OFF: &str = "Desligado. As conversas ficam só enquanto o ScreenFl
 impl App {
     /// Preenche a aba aberta com o que se sabe agora.
     pub(super) fn fill_settings(&mut self, ctx: &Context) {
+        self.fill_monitor_or_overview(ctx, self.model.settings.nav);
         match self.model.settings.nav.tab() {
             Some(Tab::Voice) => {
                 let mic = self.mic_view(ctx);
@@ -50,6 +51,9 @@ impl App {
 
     /// Um item da lista acabou de aparecer.
     pub(super) fn settings_shown(&mut self, nav: Nav) {
+        if nav == Nav::Overview {
+            self.overview_shown();
+        }
         match nav.tab() {
             Some(Tab::Network) => {
                 self.read_networks(true);
