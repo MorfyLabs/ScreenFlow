@@ -720,3 +720,17 @@ impl Drop for VideoDecoder {
         }
     }
 }
+
+/// Os formatos de vídeo que este PC decodifica, do melhor para o mais simples (o `HardwareDetector.SupportedDecoders` do
+/// C#). O AV1 só entra com um decoder de verdade na placa de vídeo. Abre cada decoder uma vez: chame fora da thread da tela.
+pub fn supported_decoders() -> Vec<VideoCodec> {
+    static FOUND: std::sync::OnceLock<Vec<VideoCodec>> = std::sync::OnceLock::new();
+    FOUND
+        .get_or_init(|| {
+            [VideoCodec::Av1, VideoCodec::Hevc, VideoCodec::H264]
+                .into_iter()
+                .filter(|&codec| VideoDecoder::new(codec, null_mut()).is_ok_and(|decoder| codec != VideoCodec::Av1 || decoder.hardware()))
+                .collect()
+        })
+        .clone()
+}

@@ -597,6 +597,11 @@ impl ViewerSession {
         }
     }
 
+    /// O medidor do som que está chegando (o desenho da festa de música).
+    pub fn meter(&self) -> Option<Arc<screenflow_media::meter::AudioMeter>> {
+        lock(&self.inner.audio).as_ref().and_then(|audio| audio.meter())
+    }
+
     /// (1.5.0) false: os pacotes de som que chegam são descartados antes de decodificar.
     pub fn receive_audio(&self) -> bool {
         self.inner.receive_audio.load(Ordering::SeqCst)

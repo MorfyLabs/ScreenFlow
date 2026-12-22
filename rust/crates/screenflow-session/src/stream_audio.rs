@@ -200,6 +200,10 @@ impl AudioPlayer for StreamAudio {
         }
     }
 
+    fn meter(&self) -> Option<Arc<AudioMeter>> {
+        Some(self.meter.clone())
+    }
+
     fn buffered_ms(&self) -> f64 {
         lock(&self.buffer).buffered().as_secs_f64() * 1000.0
     }

@@ -7,7 +7,9 @@ use screenflow_ffmpeg::video::{EncodedPacket, VideoEncoder};
 use screenflow_media::audio::AudioProfile;
 use screenflow_media::display::{CaptureTarget, DisplayMonitor};
 use screenflow_media::layout::CaptureArea;
+use screenflow_media::meter::AudioMeter;
 use std::any::Any;
+use std::sync::Arc;
 use std::time::Duration;
 
 /// A câmera junto com a tela: vai numa segunda faixa de vídeo, num quadrinho por cima da tela.
@@ -104,6 +106,10 @@ pub trait AudioPlayer: Send {
     fn buffered_ms(&self) -> f64;
     /// Pacotes perdidos que voltaram pelo par da festa de música.
     fn packets_recovered(&self) -> i64;
+    /// O medidor do som que chega (o desenho da festa de música).
+    fn meter(&self) -> Option<Arc<AudioMeter>> {
+        None
+    }
 }
 
 /// O sistema por trás de quem assiste: a saída de som (o vídeo é decodificado pelo FFmpeg na própria sessão).
