@@ -131,6 +131,13 @@ pub enum ChatAction {
     ConnectServer,
     EditServer,
     RemoveServer,
+    /// Os botões de um link que toca aqui dentro, e onde o player fica neste quadro.
+    WatchEmbed(String),
+    CloseEmbed,
+    PopOutEmbed,
+    PlaceEmbed(Rect),
+    /// O voto numa enquete (a de expulsão, ou a de administração) e se é "sim".
+    Vote(uuid::Uuid, bool, bool),
     AcceptKey,
     KeepKey,
     Dial,

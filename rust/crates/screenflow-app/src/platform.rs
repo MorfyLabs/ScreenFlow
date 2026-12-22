@@ -4,6 +4,7 @@
 
 use crate::desk::{DeskEvent, FileDialog, Hotkeys, NativeNotice, Pasted, Picked, Tray, Watch};
 use crate::pages::settings::Device;
+use crate::web_player::{WebContent, WebParent, WebView};
 use egui::Color32;
 use screenflow_control::area::ScreenRect;
 use screenflow_net::local_networks::LocalNetworkAddress;
@@ -165,6 +166,11 @@ pub trait Platform {
 
     /// Quem tira um quadro e a duração de um vídeo (roda em qualquer thread).
     fn video_preview(&self) -> Option<VideoPreview> {
+        None
+    }
+
+    /// Abre uma página num pedaço de uma janela. Nada: a janela ainda não existe (ou este sistema não sabe).
+    fn web_view(&self, _parent: &WebParent, _content: &WebContent, _wake: Box<dyn Fn()>) -> Option<Box<dyn WebView>> {
         None
     }
 

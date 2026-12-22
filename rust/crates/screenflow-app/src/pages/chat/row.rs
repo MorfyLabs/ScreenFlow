@@ -2,7 +2,7 @@
 
 use super::file::FileBox;
 use super::{ChatAction, FileAct, delivery_text, g, layout, sticker, strips, voice};
-use crate::model::{Message, Reaction, TextPart};
+use crate::model::{EmbedCard, Message, Reaction, TextPart};
 use crate::theme::{Theme, tokens};
 use crate::ui::avatar::{self, Avatar};
 use crate::ui::fonts::{Weight, font, icon};
@@ -21,6 +21,8 @@ const RIGHT: f32 = 22.0;
 /// O cartão de um convite.
 const CARD: f32 = 42.0 + 24.0;
 const CHIP: f32 = 26.0;
+/// A barra em cima do player de um link.
+const EMBED_BAR: f32 = 28.0 + 6.0;
 /// O lado de um emoji do servidor no meio do texto.
 const EMOJI: f32 = 24.0;
 
@@ -192,6 +194,9 @@ pub(super) fn show(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: 
     if let Some(body) = &body {
         height += body.galley.size().y + 2.0;
     }
+    if let Some(card) = &message.embed {
+        height += 2.0 + embed_size(card, width).y + 6.0;
+    }
     if message.invite.is_some() {
         height += 2.0 + CARD + 6.0;
     }
@@ -243,6 +248,19 @@ pub(super) fn show(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: 
         let h = body.galley.size().y;
         menu |= body.show(ui, theme, pos2(left + 2.0, y), actions).secondary_clicked();
         y += h + 2.0;
+    }
+    if let Some(card) = &message.embed {
+        let size = embed_size(card, width);
+        let rect = Rect::from_min_size(pos2(left, y + 2.0), size);
+        match &card.playing {
+            Some(status) => playing(ui, theme, rect, card, status, actions),
+            None => {
+                if embed(ui, theme, gradients, rect, card) {
+                    actions.push(ChatAction::WatchEmbed(message.id.clone()));
+                }
+            }
+        }
+        y += 2.0 + size.y + 6.0;
     }
     if let Some(title) = &message.invite {
         let card = Rect::from_min_size(pos2(left, y + 2.0), vec2(width.min(440.0), CARD));
@@ -334,6 +352,61 @@ fn quote(ui: &mut Ui, theme: &Theme, room: Rect, author: &str, snippet: &str) {
     widgets::text_trimmed(ui, quote.min + vec2(10.0, 5.0), author, author_font, solid(theme, "AccentText"), w - 22.0);
     widgets::text_trimmed(ui, quote.min + vec2(10.0, 22.0), snippet, snippet_font, solid(theme, "TextSubtle"), w - 22.0);
     widgets::hit(ui, quote).on_hover_text("Em resposta a esta mensagem");
+}
+
+/// O tamanho do cartão de um link, ou do player com a barra dele.
+fn embed_size(card: &EmbedCard, width: f32) -> egui::Vec2 {
+    if card.playing.is_none() {
+        return vec2(width.min(440.0), CARD);
+    }
+    let (w, h) = match card.info.provider {
+        "TikTok" => (325.0, 580.0),
+        "Instagram" => (380.0, 520.0),
+        "Google Drive" | "Google Docs" => (460.0, 320.0),
+        _ => (460.0, 259.0),
+    };
+    vec2((w + 16.0f32).min(width), h + EMBED_BAR + 16.0)
+}
+
+fn embed(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, card: Rect, embed: &EmbedCard) -> bool {
+    strips::card(ui, theme, card, "Border");
+    let tile = Rect::from_min_size(card.min + vec2(12.0, 12.0), vec2(42.0, 42.0));
+    form::tile(ui, theme, tile, Tile::Accent, "\u{E768}", 18.0, 11.0);
+    let label = "Assistir aqui";
+    let w = widgets::button_width(ui, label, 12.5, 14.0);
+    let button = Rect::from_min_size(pos2(card.max.x - 12.0 - w, card.center().y - 17.0), vec2(w, 34.0));
+    let x = tile.max.x + 12.0;
+    let room = button.min.x - 12.0 - x;
+    widgets::text_trimmed(ui, pos2(x, card.center().y - 19.0), embed.info.title, font(14.0, Weight::SemiBold), solid(theme, "Text"), room);
+    let hint = format!("{} · toque para assistir aqui, sem sair do ScreenFlow", embed.info.provider);
+    let line = widgets::text_trimmed(ui, pos2(x, card.center().y + 2.0), &hint, font(tokens::FONT_SIZE_CAPTION, Weight::Regular), solid(theme, "TextSubtle"), room);
+    widgets::hit(ui, line).on_hover_text(&hint);
+    widgets::primary_button(ui, theme, gradients, button, label, 12.5).clicked()
+}
+
+/// O player do link: a barra com "Abrir em janela" e "Fechar", e o lugar onde a página aparece.
+fn playing(ui: &mut Ui, theme: &Theme, card: Rect, embed: &EmbedCard, status: &str, actions: &mut Vec<ChatAction>) {
+    strips::card(ui, theme, card, "Border");
+    let inner = card.shrink(8.0);
+    let mut right = inner.max.x;
+    for (label, action) in [("Fechar", ChatAction::CloseEmbed), ("Abrir em janela", ChatAction::PopOutEmbed)] {
+        let w = widgets::button_width(ui, label, 12.0, 10.0);
+        if widgets::ghost_button(ui, theme, Rect::from_min_size(pos2(right - w, inner.min.y), vec2(w, 28.0)), label, 12.0).clicked() {
+            actions.push(action);
+        }
+        right -= w + 6.0;
+    }
+    widgets::text_trimmed(ui, pos2(inner.min.x + 2.0, inner.min.y + 5.0), embed.info.title, font(14.0, Weight::SemiBold), solid(theme, "Text"), right - inner.min.x - 8.0);
+    let screen = Rect::from_min_max(inner.min + vec2(0.0, EMBED_BAR), inner.max);
+    ui.painter().rect_filled(screen, 0.0, Color32::BLACK);
+    if !status.is_empty() {
+        let wrap = widgets::Wrap { width: screen.width() - 32.0, font: font(13.0, Weight::Regular), fill: Color32::WHITE, center: true, line_height: Some(18.0) };
+        widgets::Lines::new(ui, status, wrap).paint_centered(ui.painter(), screen.center());
+    }
+    // A página do WebView2 não é cortada pela rolagem: só aparece inteira à vista.
+    if ui.clip_rect().expand(0.5).contains_rect(screen) {
+        actions.push(ChatAction::PlaceEmbed(screen));
+    }
 }
 
 fn invite(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, card: Rect, title: &str) -> bool {

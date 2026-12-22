@@ -30,6 +30,11 @@ impl NetworkRoom {
         lock(&self.inner.state).polls.kick.open(now_ms()).into_iter().cloned().collect()
     }
 
+    /// As enquetes de expulsão que este PC conhece (abertas e as que acabaram há pouco).
+    pub fn all_kick_polls(&self) -> Vec<kick::KickPoll> {
+        lock(&self.inner.state).polls.kick.all().into_iter().cloned().collect()
+    }
+
     /// Uma enquete de expulsão (aberta ou não) pelo id.
     pub fn kick_poll(&self, id: Uuid) -> Option<kick::KickPoll> {
         lock(&self.inner.state).polls.kick.find(id).cloned()

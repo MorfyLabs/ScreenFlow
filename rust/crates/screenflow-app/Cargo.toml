@@ -43,6 +43,7 @@ screenflow-segment = { path = "../screenflow-segment" }
 screenflow-wincontrol = { path = "../screenflow-wincontrol" }
 screenflow-wincapture = { path = "../screenflow-wincapture" }
 screenflow-windows = { path = "../screenflow-windows" }
+webview2-com = "0.39"
 windows = { version = "0.62", features = [
     "Data_Xml_Dom",
     "Foundation",

@@ -29,6 +29,7 @@ pub mod sticker_art;
 pub mod sticker_source;
 pub mod theme;
 pub mod ui;
+pub mod web_player;
 pub mod updates;
 #[cfg(windows)]
 pub mod win;

@@ -682,7 +682,7 @@ impl App {
                 let video = item.file.kind() == Some(ChatFileKind::Video);
                 let path = item.saved_here().filter(|path| !files::is_dangerous(path) && !item.file.is_dangerous()).map(str::to_owned);
                 match path {
-                    Some(path) if video => self.play_video(PathBuf::from(path), &name),
+                    Some(path) if video => self.play_video(ctx, PathBuf::from(path), &name),
                     Some(path) => {
                         if let Err(problem) = self.platform.open(&path) {
                             self.toasts.push(ToastKind::Warning, format!("O Windows não abriu o arquivo: {problem}"));
@@ -692,7 +692,7 @@ impl App {
                 }
             }
             FileAct::Play => match self.files.local(share) {
-                Some(path) => self.play_video(path, &name),
+                Some(path) => self.play_video(ctx, path, &name),
                 None if item.mine => {}
                 None if matches!(item.state(), None | Some(FileDownloadState::Failed | FileDownloadState::Canceled | FileDownloadState::Completed)) => {
                     self.toasts.push(ToastKind::Info, "Baixe o vídeo para assistir: escolha onde salvar.");

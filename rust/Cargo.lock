@@ -2894,6 +2894,7 @@ dependencies = [
  "serde_json",
  "tiny-skia",
  "uuid",
+ "webview2-com",
  "windows",
  "windows-sys 0.59.0",
  "winresource",

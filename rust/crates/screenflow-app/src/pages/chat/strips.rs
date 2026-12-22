@@ -1,7 +1,7 @@
 //! O que aparece entre as mensagens e a caixa de escrever: avisos, enquetes e o que está pronto para mandar.
 
 use super::ChatAction;
-use crate::model::{ChatView, KeyBanner, PendingRow};
+use crate::model::{ChatView, KeyBanner, PendingRow, PollCard};
 use crate::theme::Theme;
 use crate::ui::fonts::{Weight, font, icon};
 use crate::app::PENDING_PICTURE;
@@ -16,13 +16,14 @@ const GAP: f32 = 10.0;
 /// A altura de tudo, com o espaço embaixo de cada faixa.
 pub(super) fn height(ui: &Ui, theme: &Theme, width: f32, chat: &ChatView) -> f32 {
     let restriction = chat.restriction.as_ref().map_or(0.0, |r| notice(ui, theme, width, &r.text).height().max(18.0) + 20.0 + 8.0);
+    let polls = polls_height(ui, theme, width, &chat.polls);
     let reply = if chat.reply.is_some() { REPLY + GAP } else { 0.0 };
     let banner = chat.banner.as_ref().map_or(0.0, |banner| KeyStrip::new(ui, theme, width, banner).height() + GAP);
     let picture = if chat.attachment.is_some() { PICTURE + GAP } else { 0.0 };
     let files = chat.files.len().div_ceil(per_line(width)) as f32 * (PENDING.y + 8.0);
     let sticker = if chat.sticker.is_some() { PICTURE + GAP } else { 0.0 };
     let typing = if chat.typing.is_some() { TYPING } else { 0.0 };
-    restriction + reply + banner + picture + files + sticker + typing
+    restriction + polls + reply + banner + picture + files + sticker + typing
 }
 
 pub(super) fn show(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, at: Pos2, width: f32, chat: &mut ChatView, actions: &mut Vec<ChatAction>) {
@@ -38,6 +39,12 @@ pub(super) fn show(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, at: Po
         card(ui, theme, rect, "AmberSoft");
         ui.painter().text(rect.min + vec2(12.0, 11.0), Align2::LEFT_TOP, "\u{E72E}", icon(16.0), solid(theme, "Amber"));
         text.paint(ui.painter(), rect.min + vec2(40.0, 10.0));
+    }
+    for (index, poll) in chat.polls.iter().enumerate() {
+        let strip = PollStrip::new(ui, theme, width, poll);
+        let last = chat.polls.get(index + 1).is_none_or(|next| next.kick != poll.kick);
+        let rect = slot(strip.height(), if last { 10.0 } else { 8.0 });
+        strip.show(ui, theme, gradients, rect, poll, actions);
     }
     if let Some((title, text)) = &chat.reply {
         let rect = slot(REPLY, GAP);
@@ -171,6 +178,63 @@ fn typing(ui: &Ui, theme: &Theme, rect: Rect, text: &str, recording: bool) {
 /// O cartão de uma faixa (`InsetCard`).
 pub(super) fn card(ui: &Ui, theme: &Theme, rect: Rect, border: &str) {
     ui.painter().rect(rect, 12.0, solid(theme, "SurfaceSunken"), Stroke::new(1.0, solid(theme, border)), egui::StrokeKind::Inside);
+}
+
+fn polls_height(ui: &Ui, theme: &Theme, width: f32, polls: &[PollCard]) -> f32 {
+    let lists = usize::from(polls.iter().any(|poll| poll.kick)) + usize::from(polls.iter().any(|poll| !poll.kick));
+    polls.iter().map(|poll| PollStrip::new(ui, theme, width, poll).height() + 8.0).sum::<f32>() + lists as f32 * 2.0
+}
+
+/// Uma enquete: a pergunta, quem abriu, o placar e, para quem ainda pode votar, os botões.
+struct PollStrip {
+    lines: Vec<Lines>,
+    /// "Sim" e "Não": o texto e a largura.
+    buttons: Option<[(&'static str, f32); 2]>,
+}
+
+impl PollStrip {
+    fn new(ui: &Ui, theme: &Theme, width: f32, poll: &PollCard) -> Self {
+        let buttons = poll.can_vote.then(|| {
+            let (yes, pads) = if poll.kick { ("Sim, expulsar", (12.0, 12.0)) } else { ("Sim", (16.0, 14.0)) };
+            [(yes, widgets::button_width(ui, yes, 12.5, pads.0)), ("Não", widgets::button_width(ui, "Não", 12.5, pads.1))]
+        });
+        let room = width - 24.0 - 28.0 - buttons.map_or(0.0, |[yes, no]| 12.0 + yes.1 + 8.0 + no.1);
+        let mut lines = vec![Lines::new(ui, &poll.title, Wrap::left(room, font(14.0, Weight::SemiBold), solid(theme, "Text"), 19.0))];
+        for (text, ink) in [(&poll.subtitle, "TextSubtle"), (&poll.summary, "TextSubtle"), (&poll.status, "Amber")] {
+            if !text.is_empty() {
+                lines.push(Lines::new(ui, text, Wrap::left(room, font(12.0, Weight::Regular), solid(theme, ink), 17.0)));
+            }
+        }
+        Self { lines, buttons }
+    }
+
+    fn height(&self) -> f32 {
+        let text = self.lines.iter().map(|line| line.height() + 2.0).sum::<f32>() - 2.0;
+        text.max(if self.buttons.is_some() { 32.0 } else { 0.0 }) + 20.0
+    }
+
+    fn show(self, ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect, poll: &PollCard, actions: &mut Vec<ChatAction>) {
+        card(ui, theme, rect, "AmberSoft");
+        ui.painter().text(rect.min + vec2(12.0, 11.0), Align2::LEFT_TOP, "\u{E7BA}", icon(16.0), solid(theme, "Amber"));
+        if let Some([yes, no]) = self.buttons {
+            let y = rect.center().y - 16.0;
+            let refuse = Rect::from_min_size(pos2(rect.max.x - 12.0 - no.1, y), vec2(no.1, 32.0));
+            let accept = Rect::from_min_size(pos2(refuse.min.x - 8.0 - yes.1, y), vec2(yes.1, 32.0));
+            if widgets::primary_button(ui, theme, gradients, accept, yes.0, 12.5).clicked() {
+                actions.push(ChatAction::Vote(poll.id, poll.kick, true));
+            }
+            if widgets::button(ui, theme, refuse, no.0, 12.5).clicked() {
+                actions.push(ChatAction::Vote(poll.id, poll.kick, false));
+            }
+        }
+        let text = self.lines.iter().map(|line| line.height() + 2.0).sum::<f32>() - 2.0;
+        let mut y = rect.center().y - text / 2.0;
+        for line in self.lines {
+            let height = line.height();
+            line.paint(ui.painter(), pos2(rect.min.x + 40.0, y));
+            y += height + 2.0;
+        }
+    }
 }
 
 struct KeyStrip {

@@ -33,11 +33,15 @@ impl App {
     pub(super) fn person_menu(&mut self, ctx: &Context, id: Uuid) {
         let Some(person) = self.rooms.person(id) else { return };
         let (name, live, watch) = (person.name.clone(), person.live, if person.party { "Ouvir junto" } else { "Assistir" });
+        let about = name.clone();
         let mut menu = MenuRows::default();
         let text = if person.can_message { "Mandar mensagem" } else { "Mandar mensagem (precisa do ScreenFlow 1.5.0)" };
         menu.item_if(person.can_message, text, "\u{E8BD}", move |app, ctx| app.open_direct(ctx, id, &name));
         if live {
             menu.item(watch, "\u{E768}", move |app, ctx| app.watch_person(ctx, id));
+        }
+        if !self.in_direct() && id != self.rooms.self_id() && self.can_start_poll() {
+            menu.danger("Abrir enquete sobre essa pessoa…", "\u{E7BA}", move |app, _| app.start_person_poll(id, about));
         }
         self.open_menu(ctx, menu);
     }

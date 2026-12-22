@@ -89,6 +89,8 @@ pub enum News {
     Pending(String),
     /// A resposta a um pedido para entrar num servidor público (`true`: entrou).
     Public(String, bool),
+    /// Uma enquete nova de outra pessoa, em que você pode votar: o servidor e a pergunta.
+    Poll(Uuid, String, String),
 }
 
 /// O que chega das outras threads.
@@ -140,6 +142,7 @@ impl std::fmt::Debug for News {
             Self::Rules(id, _, news) => write!(f, "Rules({id}, {news:?})"),
             Self::Pending(name) => write!(f, "Pending({name})"),
             Self::Public(text, _) => write!(f, "Public({text})"),
+            Self::Poll(id, _, question) => write!(f, "Poll({id}, {question})"),
         }
     }
 }
@@ -215,6 +218,7 @@ pub struct RoomService {
     pub(super) public: PublicServers,
     /// Quem já apareceu pedindo para entrar na sala privada.
     pending_seen: HashSet<Uuid>,
+    polls_seen: HashSet<Uuid>,
     routes: Routes,
     pub(super) hub: Option<Arc<RoomHub>>,
     sender: Sender<Event>,
@@ -271,6 +275,7 @@ impl RoomService {
             reconnect_at: None,
             public: PublicServers::default(),
             pending_seen: HashSet::new(),
+            polls_seen: HashSet::new(),
             routes: setup.routes.clone(),
             hub: None,
             sender,
@@ -789,8 +794,22 @@ impl RoomService {
                     }
                 }
             }
-            // As telas leem direto da sala o que falta: enquetes, reações, quem está digitando e as transmissões por perto.
-            RoomEvent::PollsChanged | RoomEvent::ReactionsChanged(..) | RoomEvent::TypingChanged | RoomEvent::HostsChanged => {}
+            RoomEvent::PollsChanged => {
+                let (me, now) = (server.self_id, screenflow_room::net_time::NetTime::now().to_unix_ms());
+                let polls = server.room().map(|room| room.admin_polls()).unwrap_or_default();
+                let ask = |poll: &screenflow_room::polls::AdminPoll| {
+                    let card = super::polls::admin_card(server, poll, me, now);
+                    (card.can_vote && poll.initiator != me).then(|| News::Poll(poll.id, server.title().to_owned(), card.title))
+                };
+                let asked: Vec<_> = polls.iter().map(|poll| (poll.id, ask(poll))).collect();
+                for (id, ask) in asked {
+                    if self.polls_seen.insert(id) {
+                        news.extend(ask);
+                    }
+                }
+            }
+            // As telas leem direto da sala o que falta: reações, quem está digitando e as transmissões por perto.
+            RoomEvent::ReactionsChanged(..) | RoomEvent::TypingChanged | RoomEvent::HostsChanged => {}
             RoomEvent::BlobFailed(id) => self.failed.push(id),
         }
         self.changed = true;

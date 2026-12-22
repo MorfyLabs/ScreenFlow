@@ -156,6 +156,7 @@ fn conversation(rooms: &RoomService, settings: &AppSettings, clock: &Clock, chat
         (TypingTracker::describe(&typing), recording)
     });
     chat.restriction = social::restriction(server, me, clock.now_ms);
+    chat.polls = super::polls::cards(server, me, clock.now_ms);
     chat.emojis = social::emojis(server);
     chat.names = server.people().iter().map(|person| person.name.clone()).chain([mentions::EVERYONE.to_owned()]).filter(|name| !name.is_empty()).collect();
     chat.silent = row.notify == ChannelNotifyMode::Muted;

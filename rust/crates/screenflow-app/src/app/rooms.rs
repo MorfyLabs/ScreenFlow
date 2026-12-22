@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 
 /// De quanto em quanto tempo o aviso de um castigo é refeito.
 const RESTRICTION_STEP: Duration = Duration::from_secs(2);
+const POLL_STEP: Duration = Duration::from_secs(1);
 
 impl App {
     /// Trata o que chegou das salas e, se algo mudou, passa para as telas.
@@ -39,6 +40,14 @@ impl App {
         let punished = self.model.chat.restriction.is_some() && self.restriction_at.is_none_or(|at| at.elapsed() >= RESTRICTION_STEP);
         if self.model.chat.restriction.is_some() {
             ctx.request_repaint_after(RESTRICTION_STEP);
+        }
+        // O tempo das enquetes anda de segundo em segundo (e as que acabaram saem da tela).
+        if !self.model.chat.polls.is_empty() {
+            ctx.request_repaint_after(POLL_STEP);
+            if self.polls_at.is_none_or(|at| at.elapsed() >= POLL_STEP) {
+                self.polls_at = Some(Instant::now());
+                self.model.chat.polls = crate::room::polls::cards(self.rooms.active(), self.rooms.self_id(), Clock::local().now_ms);
+            }
         }
         let changed = self.rooms.take_changed() || punished;
         if punished {

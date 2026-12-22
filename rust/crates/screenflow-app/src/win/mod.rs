@@ -6,6 +6,7 @@ pub mod instance;
 pub mod layered;
 pub mod media_info;
 pub mod media_reader;
+pub mod web_view;
 pub mod overlays;
 pub mod presence;
 pub mod remote;

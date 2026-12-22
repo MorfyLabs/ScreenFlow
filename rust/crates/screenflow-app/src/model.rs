@@ -272,6 +272,8 @@ pub struct ChatView {
     /// Gravando uma mensagem de voz, ou ouvindo antes de mandar.
     pub voice: Option<VoiceBar>,
     pub sticker: Option<StickerDraft>,
+    /// As enquetes do servidor (não nas mensagens diretas).
+    pub polls: Vec<PollCard>,
     /// Um castigo por enquete: o que aparece em cima da caixa de escrever.
     pub restriction: Option<Restriction>,
     /// Quem dá para chamar com @.
@@ -287,6 +289,20 @@ pub struct ChatView {
     /// Este canal não avisa, e a dica do botão dos avisos.
     pub silent: bool,
     pub notify_tip: String,
+}
+
+/// Uma enquete do servidor, em cima da caixa de escrever.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PollCard {
+    pub id: uuid::Uuid,
+    /// É a de expulsar alguém (a outra é a de administração).
+    pub kick: bool,
+    pub title: String,
+    pub subtitle: String,
+    pub summary: String,
+    /// Como acabou (vazio: ainda aberta).
+    pub status: String,
+    pub can_vote: bool,
 }
 
 /// O que uma enquete do servidor tirou de você no chat.
@@ -479,6 +495,8 @@ pub struct Message {
     pub file: Option<Box<FileCard>>,
     pub voice: Option<Box<VoiceCard>>,
     pub sticker: Option<Box<StickerCard>>,
+    /// Um link que toca aqui dentro (YouTube, TikTok…).
+    pub embed: Option<Box<EmbedCard>>,
     pub reactions: Vec<Reaction>,
     /// Dá para reagir e responder (só nos canais).
     pub can_react: bool,
@@ -486,6 +504,14 @@ pub struct Message {
     pub mentions_me: bool,
     /// Só nas minhas mensagens diretas: a linha "Enviada"/"Entregue" embaixo da última.
     pub delivery: Option<Delivery>,
+}
+
+/// O primeiro link da mensagem que o app sabe tocar.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EmbedCard {
+    pub info: screenflow_room::links::EmbedInfo,
+    /// Tocando agora: o que dizer enquanto o player não aparece (vazio: já apareceu).
+    pub playing: Option<String>,
 }
 
 /// Onde está o arquivo de uma mensagem de voz.

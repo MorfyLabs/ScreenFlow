@@ -926,6 +926,13 @@ pub mod kick {
     }
 
     impl KickPollBook {
+        /// As abertas e as que acabaram há pouco, da mais antiga para a mais nova.
+        pub fn all(&self) -> Vec<&KickPoll> {
+            let mut all: Vec<&KickPoll> = self.polls.iter().collect();
+            all.sort_by_key(|p| p.opened);
+            all
+        }
+
         pub fn open(&self, now: i64) -> Vec<&KickPoll> {
             let mut open: Vec<&KickPoll> = self.polls.iter().filter(|p| p.is_open(now)).collect();
             open.sort_by_key(|p| p.opened);

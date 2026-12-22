@@ -376,6 +376,14 @@ impl Lines {
     }
 }
 
+impl Lines {
+    /// Desenha com o meio do bloco em `center` (para textos centralizados).
+    pub fn paint_centered(self, painter: &egui::Painter, center: Pos2) {
+        let at = pos2(center.x - self.anchor, center.y - self.height() / 2.0);
+        self.paint(painter, at);
+    }
+}
+
 /// Texto com quebra de linha numa largura, alinhado à esquerda ou centralizado. Devolve a altura.
 pub fn wrapped(ui: &Ui, pos: Pos2, value: &str, wrap: Wrap) -> f32 {
     let lines = Lines::new(ui, value, wrap);

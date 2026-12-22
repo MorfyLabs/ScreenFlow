@@ -214,6 +214,10 @@ impl App {
             News::Pending(name) => {
                 self.toasts.push_with(ToastKind::Info, format!("{name} tem o convite da sala privada e está pedindo para entrar."), "Ver pedido", Command::Settings(Nav::Voice));
             }
+            News::Poll(id, server, question) => {
+                let record = NotificationRecord { id: format!("enquete-{}", id.simple()), kind: NotificationKind::SYSTEM, title: format!("Enquete em {server}"), body: question, ..Default::default() };
+                self.notice(ctx, record, None);
+            }
             News::Rules(_, _, RulesNews::Excluded(text)) => self.toasts.push(ToastKind::Warning, text),
             News::Rules(id, name, RulesNews::OtherOwner(key)) => {
                 let record = NotificationRecord {

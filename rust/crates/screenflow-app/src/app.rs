@@ -7,6 +7,7 @@ mod files;
 mod viewer;
 mod calls;
 mod desk;
+mod embeds;
 mod direct;
 mod jobs;
 mod menus;
@@ -24,6 +25,7 @@ mod voice_notes;
 mod watch;
 mod channel_menus;
 mod people;
+mod polls;
 mod web_media;
 mod windows;
 
@@ -134,10 +136,12 @@ pub struct App {
     voices: voice_notes::VoiceNotes,
     chat_stickers: stickers::ChatStickers,
     thumbs: web_media::Thumbs,
+    embeds: embeds::Embeds,
     /// Os arquivos soltos na janela com outra por cima.
     dropped: Vec<PathBuf>,
     /// Quando o aviso de um castigo foi refeito pela última vez.
     restriction_at: Option<Instant>,
+    polls_at: Option<Instant>,
     menu: Option<menus::OpenMenu>,
     /// As janelas com conteúdo próprio, a de cima por último.
     windows: Vec<Box<dyn windows::Window>>,
@@ -273,8 +277,10 @@ impl App {
             voices,
             chat_stickers: Default::default(),
             thumbs: Default::default(),
+            embeds: Default::default(),
             dropped: Vec::new(),
             restriction_at: None,
+            polls_at: None,
             menu: None,
             windows: Vec::new(),
             chat_in_front: false,
@@ -328,10 +334,14 @@ impl App {
         // Escondida perto do relógio, a janela não gasta a placa de vídeo: o resto do trabalho é do `logic`.
         self.show_player_windows(&ctx);
         self.show_call_window(&ctx);
+        self.show_web_windows(&ctx);
         if self.desk.hidden {
+            self.close_embed();
             return self.sync_control();
         }
+        self.mark_embed();
         if self.show_fullscreen(ui, &ctx) {
+            self.place_embed(&ctx);
             self.sync_control();
             self.show_asks(ui, &ctx);
             return self.show_toasts(ui, &ctx);
@@ -406,6 +416,7 @@ impl App {
         self.show_menu(ui, &ctx);
         self.show_asks(ui, &ctx);
         self.show_toasts(ui, &ctx);
+        self.place_embed(&ctx);
         for action in std::mem::take(&mut self.shell.actions) {
             self.shell_action(&ctx, action);
         }
@@ -426,6 +437,7 @@ impl App {
         self.platform.set_tray(None);
         self.stop_watching();
         self.close_broadcast();
+        self.close_embeds();
         if self.save_at.is_some() {
             self.save("as escolhas do player");
         }

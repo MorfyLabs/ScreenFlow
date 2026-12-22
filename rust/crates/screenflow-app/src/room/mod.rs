@@ -2,6 +2,7 @@
 //! as linhas que a tela mostra, os servidores, as mensagens e quem está neles.
 
 pub mod direct;
+pub mod polls;
 pub mod rows;
 pub mod server;
 pub mod service;

@@ -26,7 +26,6 @@ use screenflow_room::direct::{self, DirectImage, DirectPayload};
 use screenflow_room::packet::{ChatImage, RoomChatMessage};
 use screenflow_room::{log, spaces, text};
 use std::collections::HashSet;
-use std::path::PathBuf;
 use uuid::Uuid;
 
 /// O lado maior com que uma imagem é aberta para aparecer na conversa.
@@ -219,6 +218,7 @@ impl App {
         menu.item("Enviar uma imagem…", "\u{E91B}", |app, _| app.pick_files("Escolha as imagens para mandar", Some(("Imagens", IMAGES)), None));
         menu.item("Enviar um arquivo…", "\u{E8A5}", |app, _| app.pick_files("Escolha os arquivos para mandar", None, Some(("Vídeos", VIDEOS))));
         menu.item("Enviar um áudio…", "\u{E8D6}", |app, _| app.pick_files("Escolha os áudios para mandar", Some(("Áudio", SOUNDS)), None));
+        menu.separator().item("Criar enquete…", "\u{E9D2}", |app, _| app.start_new_poll());
         self.open_menu(ctx, menu);
     }
 
@@ -474,6 +474,10 @@ impl App {
                 let pinned = app.rooms.toggle_pin(author, number);
                 app.toasts.push(ToastKind::Info, if pinned { "Mensagem fixada. Ela aparece no botão do alfinete, só neste PC." } else { "Mensagem solta." });
             });
+            let pinned = server.rules().is_none_or(|rules| rules.is_message_pinned(author, number, Clock::local().now_ms));
+            if !pinned && self.can_start_poll() {
+                menu.item("Fixar para todos (enquete)…", "\u{E718}", move |app, _| app.start_pin_poll(author, number));
+            }
             if social::has_replies(server, author, number) {
                 menu.item("Ver as respostas", "\u{E8F2}", move |app, _| app.model.chat.info = social::replies(app.rooms.active(), &Clock::local(), author, number));
             }
@@ -615,6 +619,11 @@ impl App {
                 self.show_compose(direct);
             }
             ChatAction::JoinInvite(id) => self.join_invite(&id),
+            ChatAction::WatchEmbed(id) => self.watch_embed(&id),
+            ChatAction::CloseEmbed => self.close_embed(),
+            ChatAction::PopOutEmbed => self.pop_out_embed(ctx),
+            ChatAction::PlaceEmbed(rect) => self.embed_spot(rect),
+            ChatAction::Vote(id, kick, yes) => self.vote(id, kick, yes),
             ChatAction::MessageMenu(id) => self.message_menu(ctx, &id),
             ChatAction::Pins => self.model.chat.info = Some(social::pinned(self.rooms.active(), self.rooms.pins(), &Clock::local())),
             ChatAction::Threads => self.model.chat.info = Some(social::threads(self.rooms.active(), &Clock::local())),
@@ -626,13 +635,6 @@ impl App {
             }
             ChatAction::GoTo(id) => self.go_to(&id),
             _ => log::info("Isso ainda não foi passado para esta versão."),
-        }
-    }
-
-    /// Assiste um vídeo que já está neste PC.
-    pub(super) fn play_video(&mut self, path: PathBuf, _name: &str) {
-        if let Err(problem) = self.platform.open(&path.to_string_lossy()) {
-            self.toasts.push(ToastKind::Warning, format!("O Windows não abriu o vídeo: {problem}"));
         }
     }
 }

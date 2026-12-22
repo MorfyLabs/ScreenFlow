@@ -190,6 +190,10 @@ impl Platform for Windows {
         Some(crate::win::media_info::video_preview)
     }
 
+    fn web_view(&self, parent: &crate::web_player::WebParent, content: &crate::web_player::WebContent, wake: Box<dyn Fn()>) -> Option<Box<dyn crate::web_player::WebView>> {
+        crate::win::web_view::open(self.window, parent, content, wake)
+    }
+
     fn country(&self) -> Option<String> {
         crate::win::country()
     }

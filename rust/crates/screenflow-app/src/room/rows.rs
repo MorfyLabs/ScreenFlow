@@ -1,7 +1,7 @@
 //! O que cada linha da sala mostra (`RoomRows.cs`): textos, ordem e agrupamento. São funções puras: a hora e o fuso
 //! entram de fora ([`Clock`]) e nada aqui sabe da rede nem da tela.
 
-use crate::model::{Activity, Connection, MemberGroup, MemberRow, Message, NameColor, StickerCard, TextPart, VoiceCard, VoiceMember};
+use crate::model::{Activity, Connection, EmbedCard, MemberGroup, MemberRow, Message, NameColor, StickerCard, TextPart, VoiceCard, VoiceMember};
 use crate::ui::avatar::{Status, palette_index};
 use screenflow_protocol::control::StreamMode;
 use screenflow_room::archive::LocalTime;
@@ -617,6 +617,7 @@ pub fn message_rows(messages: &[RoomChatMessage], me: Uuid, name: &str, clock: &
                 time_text: time_text(clock, message.time_ms),
                 day_text: if show_day { day_text(clock, message.time_ms) } else { String::new() },
                 show_header,
+                embed: embed(&body),
                 parts: link_parts(&body),
                 body,
                 full_time: full_time(clock, message.time_ms),
@@ -681,6 +682,16 @@ fn link_parts(body: &str) -> Vec<TextPart> {
         None => TextPart::Text(part.text),
     };
     parts.into_iter().map(part).collect()
+}
+
+/// O primeiro link que toca aqui dentro.
+fn embed(body: &str) -> Option<Box<EmbedCard>> {
+    if !body.contains("://") && !body.contains("www.") {
+        return None;
+    }
+    let parts = screenflow_room::links::split(Some(body));
+    let info = parts.iter().filter_map(|part| part.url.as_ref()).find_map(screenflow_room::links::resolve)?;
+    Some(Box::new(EmbedCard { info, playing: None }))
 }
 
 /// O começo do texto de uma mensagem, para as listas.
