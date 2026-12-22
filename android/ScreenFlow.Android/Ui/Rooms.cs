@@ -1,4 +1,5 @@
 using Android.Text;
+using Android.Views;
 using Android.Widget;
 using ScreenFlow.Core.Room;
 using ScreenFlow.Core.Presence;
@@ -10,11 +11,28 @@ namespace ScreenFlow.Phone.Ui;
 public sealed class RoomsPage : ScrollPage
 {
     public override int Tab => 3;
-    protected override Topic Watches => Topic.Rooms | Topic.Messages | Topic.Voice | Topic.Settings;
+    protected override Topic Watches => Topic.Rooms | Topic.Messages | Topic.Voice | Topic.Settings | Topic.Direct;
+    private static bool _servers;
+    private ConversationList? _talks;
+    private string _drawn = "";
+
+    // Na lista de conversas, só redesenha quando algo dela mudou: quem está digitando na busca não perde o campo.
+    protected override void Refresh()
+    {
+        if (!_servers && _drawn == ConversationList.State()) return;
+        base.Refresh();
+    }
+
 
     protected override void Build(LinearLayout column)
     {
-        K.Heading(column, "Sala", "Pessoas e servidores", "Os mesmos servidores, canais e chamadas do ScreenFlow no PC.");
+        int rooms = Core.Rooms.Sum(r => r.Unread), direct = Core.Direct.Unread;
+        void Show(bool servers) { _servers = servers; base.Refresh(); }
+        column.AddView(K.Segments((direct > 0 ? $"Conversas  {direct}" : "Conversas", !_servers, () => Show(false), Resource.Drawable.ic_chat),
+            (rooms > 0 ? $"Servidores  {rooms}" : "Servidores", _servers, () => Show(true), Resource.Drawable.ic_server)), K.Gap(6));
+        _drawn = ConversationList.State();
+        if (!_servers) { (_talks ??= new ConversationList(this, base.Refresh)).Build(column); return; }
+        K.Section(column, "Suas salas");
         foreach (var room in Core.Rooms)
         {
             var icon = room.IconId is { } id ? Core.Blobs.Get(id) : null;
@@ -26,14 +44,14 @@ public sealed class RoomsPage : ScrollPage
                     ("Sair deste servidor", async () => { if (await K.Confirm("Sair do servidor?", "As mensagens dele saem deste celular.", "Sair")) await Core.RemoveSpaceAsync(room); })) : null);
         }
         column.AddView(K.Even(
-            K.Button("Criar servidor", async () =>
+            K.Button("Criar", async () =>
             {
                 if (await K.Prompt("Nome do servidor", "Nome") is not { Length: > 0 } name) return;
                 var (room, error) = Core.CreateSpace(name);
                 if (error is not null) K.Say("Servidor", error);
                 if (room is not null) Host.Push(new RoomPage(room));
             }, ButtonKind.Secondary, Resource.Drawable.ic_add),
-            K.Button("Entrar com convite", async () => { if (await K.Prompt("Convite", "Cole o convite") is { Length: > 0 } code) Host.OpenLink(code.Contains("://") ? code : InviteLinks.ForCode(code)); }, ButtonKind.Primary)), K.Gap(16));
+            K.Button("Usar convite", async () => { if (await K.Prompt("Convite", "Cole o convite") is { Length: > 0 } code) Host.OpenLink(code.Contains("://") ? code : InviteLinks.ForCode(code)); }, ButtonKind.Primary, Resource.Drawable.ic_link)), K.Gap(18));
     }
 }
 
@@ -41,23 +59,25 @@ public sealed class RoomsPage : ScrollPage
 public sealed class RoomPage(ChatRoom room) : ScrollPage
 {
     public override string Title => room.Title;
+    public override string? Subtitle => room.Running ? $"{room.Online} online" : null;
+    public override View Lead() => K.Avatar(room.Title, room.IconId is { } id ? Core.Blobs.Get(id) : null, 38, room.IsSpace ? null : K.P.AccentGradient);
     protected override Topic Watches => Topic.Rooms | Topic.Messages | Topic.Voice;
 
     protected override void Build(LinearLayout column)
     {
         if (!room.Running)
         {
-            K.Empty(column, "Sala desligada", room.Problem ?? "Você desconectou desta sala.");
+            K.Empty(column, "Sala desligada", room.Problem ?? "Você desconectou desta sala.", Resource.Drawable.ic_network);
             column.AddView(K.Button("Conectar", () => _ = room.IsSpace ? Core.SetConnectedAsync(room, true) : Core.SetLocalRoomAsync(true)), K.Gap(12));
             return;
         }
         if (room.InviteCode is { } code)
-            column.AddView(K.Even(K.Button("Copiar convite", () => Host.Copy("Convite", InviteLinks.ForCode(code)), ButtonKind.Secondary),
-                K.Button("Compartilhar", () => Host.Share(InviteLinks.ForCode(code)), ButtonKind.Secondary)), K.Gap(4));
+            column.AddView(K.Even(K.Button("Copiar convite", () => Host.Copy("Convite", InviteLinks.ForCode(code)), ButtonKind.Secondary, Resource.Drawable.ic_link),
+                K.Button("Compartilhar", () => Host.Share(InviteLinks.ForCode(code)), ButtonKind.Secondary, Resource.Drawable.ic_send)), K.Gap(4));
 
         K.Section(column, "Canais de texto");
         foreach (var channel in room.TextChannels)
-            K.Item(column, K.Icon(Resource.Drawable.ic_chat, K.P.TextMuted), channel.Title, channel.Notify switch { ChannelNotifyMode.All => null, var mode => "Avisos: " + NotifyText(mode) },
+            K.Item(column, K.IconTile(Resource.Drawable.ic_hash, K.P.AccentGradient, 38), channel.Title, channel.Notify switch { ChannelNotifyMode.All => null, var mode => "Avisos: " + NotifyText(mode) },
                 channel.Unread > 0 ? K.Badge($"{channel.Unread}", K.P.Accent) : null,
                 () => { room.OpenChannel(channel.Key); Host.Push(ChatPage.Channel(room)); },
                 () => ChannelMenu(RoomChannelKind.Text, channel));
@@ -68,7 +88,7 @@ public sealed class RoomPage(ChatRoom room) : ScrollPage
         {
             var members = room.VoiceMembers(channel.Name);
             var here = room.InVoice && RoomChannels.SameName(room.VoiceChannel!, channel.Name);
-            K.Item(column, K.Icon(Resource.Drawable.ic_headset, here ? K.P.Success : K.P.TextMuted), channel.Title,
+            K.Item(column, K.IconTile(Resource.Drawable.ic_headset, here ? K.P.AccentGradient : K.P.CameraGradient, 38, here), channel.Title,
                 members.Count == 0 ? "Ninguém" : string.Join(", ", members.Select(m => m.Name + (m.Speaking ? " 🔊" : m.Muted ? " (mudo)" : ""))),
                 here ? K.Badge("VOCÊ", K.P.Success) : null,
                 async () =>
@@ -93,7 +113,7 @@ public sealed class RoomPage(ChatRoom room) : ScrollPage
         foreach (var person in people)
         {
             var avatar = person.AvatarId is { } id ? Core.Blobs.Get(id) : null;
-            K.Item(column, K.Avatar(person.Name, avatar), person.Me ? person.Name + " (você)" : person.Name, person.Detail,
+            K.Item(column, K.Avatar(person.Name, avatar, online: true), person.Me ? person.Name + " (você)" : person.Name, person.Detail,
                 person.Live ? K.Badge("AO VIVO", K.P.Live) : null, person.Me ? () => Host.Push(new ProfilePage()) : () => PersonMenu(person));
         }
     }
@@ -138,9 +158,7 @@ public sealed class RoomPage(ChatRoom room) : ScrollPage
             items.Insert(0, ("Assistir", () => Host.Watch(new WatchTarget(peer.WatchAddress.ToString(), peer.Presence.ControlPort, person.Name, person.Id, room, Mode: peer.Presence.LiveMode))));
         items.Add(("Volume da voz", () =>
         {
-            var column = K.Column(12);
-            K.Slider(column, person.Name, 0, 2, Core.Settings.PeerVolumes.GetValueOrDefault(person.Id.ToString("N"), 1), v => $"{v:P0}", v => Core.SetPeerVolume(person.Id, v));
-            new Android.App.AlertDialog.Builder(Host).SetView(column)!.SetPositiveButton("OK", (_, _) => { })!.Show();
+            K.Sheet("Volume da voz", null, (column, _) => K.Slider(column, person.Name, 0, 2, Core.Settings.PeerVolumes.GetValueOrDefault(person.Id.ToString("N"), 1), v => $"{v:P0}", v => Core.SetPeerVolume(person.Id, v))).Show();
         }));
         var blocked = Core.Settings.Blocked.ContainsKey(person.Id.ToString("N")) || Core.Settings.Blocked.ContainsKey(person.Id.ToString());
         items.Add((blocked ? "Desbloquear" : "Bloquear", async () =>

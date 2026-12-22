@@ -35,7 +35,7 @@ public sealed class PlayerPage : Page, IPlayerPrompts
     public override View Create()
     {
         // O player é sempre escuro: o vídeo manda.
-        _k = new Kit(Host, MobileThemes.Resolve(MobileThemes.Dark, true, Core.Settings.Accent));
+        _k = new Kit(Host, MobileThemes.Resolve(MobileThemes.TakesColor(Core.Settings.Theme) ? MobileThemes.Dark : Core.Settings.Theme, true, Core.Settings.Accent));
         _player = Core.Player!;
         _root = new FrameLayout(Host);
         _root.SetBackgroundColor(Android.Graphics.Color.Black);
@@ -69,12 +69,12 @@ public sealed class PlayerPage : Page, IPlayerPrompts
         _root.AddView(_metrics, new FrameLayout.LayoutParams(-2, -2, GravityFlags.Top | GravityFlags.Start) { TopMargin = K2.Dp(68), LeftMargin = K2.Dp(12) });
 
         _bar = K2.Row();
-        _bar.SetBackgroundColor(Kit.C(0xC0000000));
-        _bar.SetPadding(K2.Dp(8), K2.Dp(10), K2.Dp(8), K2.Dp(6));
+        _bar.Background = K2.Gradient([0xE6000000, 0x99000000, 0], 0, Android.Graphics.Drawables.GradientDrawable.Orientation.TopBottom);
+        _bar.SetPadding(K2.Dp(8), K2.Dp(12), K2.Dp(8), K2.Dp(26));
         _root.AddView(_bar, new FrameLayout.LayoutParams(-1, -2, GravityFlags.Top));
 
         _footer = K2.Column(8);
-        _footer.SetBackgroundColor(Kit.C(0xC0000000));
+        _footer.Background = K2.Gradient([0, 0xB3000000, 0xF0000000], 0, Android.Graphics.Drawables.GradientDrawable.Orientation.TopBottom);
         _root.AddView(_footer, new FrameLayout.LayoutParams(-1, -2, GravityFlags.Bottom));
 
         // Campo invisível que abre o teclado do Android para digitar no PC.
@@ -288,7 +288,8 @@ public sealed class PlayerPage : Page, IPlayerPrompts
     {
         var session = _player.Session;
         if (session is null) return;
-        var column = K2.Column(8);
+        K2.Sheet("Som", null, (column, sheet) =>
+        {
         K2.Slider(column, "Volume da transmissão", 0, 1, session.Volume, v => $"{v:P0}", v => { _player.SetVolume(v); Refresh(); });
         // Mixer: só os apps que o PC informou que estão com som, e só se ele deixar escolher.
         if (session.RemoteState.CanChooseApps && session.AudioApps.Apps.Length > 0)
@@ -302,10 +303,9 @@ public sealed class PlayerPage : Page, IPlayerPrompts
                     _ = session.RequestAudioAppsAsync(excluded);
                 });
         }
-        var scroll = new ScrollView(Host);
-        scroll.AddView(column);
-        new Android.App.AlertDialog.Builder(Host, Android.Resource.Style.ThemeMaterialDialogAlert).SetView(scroll)!
-            .SetPositiveButton("OK", (_, _) => { })!.SetNeutralButton(session.Volume > 0 ? "Silenciar" : "Ligar som", (_, _) => { _player.SetVolume(session.Volume > 0 ? 0 : 1); Refresh(); })!.Show();
+        column.AddView(K2.Even(K2.Button(session.Volume > 0 ? "Silenciar" : "Ligar som", () => { _player.SetVolume(session.Volume > 0 ? 0 : 1); Refresh(); sheet.Dismiss(); }, ButtonKind.Secondary),
+            K2.Button("Pronto", sheet.Dismiss)), K2.Gap(18));
+        }).Show();
     }
 
     private void Options()

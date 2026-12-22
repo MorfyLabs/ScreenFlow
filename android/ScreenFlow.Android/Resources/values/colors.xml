@@ -4,4 +4,13 @@
   <color name="icon_bg_light">#FFF5F8FC</color>
   <color name="icon_bg_ocean">#FF061A2D</color>
   <color name="icon_bg_violet">#FF111022</color>
+  <color name="icon_bg_ciano">#FF08161B</color>
+  <color name="icon_bg_azul">#FF0B1120</color>
+  <color name="icon_bg_violeta">#FF0F0C1E</color>
+  <color name="icon_bg_roxo">#FF160B1E</color>
+  <color name="icon_bg_rosa">#FF1D0B13</color>
+  <color name="icon_bg_vermelho">#FF1D0C0C</color>
+  <color name="icon_bg_laranja">#FF1D110A</color>
+  <color name="icon_bg_amarelo">#FF171408</color>
+  <color name="icon_bg_verde">#FF0E160A</color>
 </resources>

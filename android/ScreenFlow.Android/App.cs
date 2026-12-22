@@ -156,7 +156,7 @@ public static class LauncherIcon
     {
         var app = ScreenFlowApp.Instance;
         var night = (context.Resources!.Configuration!.UiMode & Android.Content.Res.UiMode.NightMask) == Android.Content.Res.UiMode.NightYes;
-        var wanted = MobileThemes.IconAlias(MobileThemes.Effective(app.Core.Settings.Theme, night));
+        var wanted = MobileThemes.IconAlias(MobileThemes.Effective(app.Core.Settings.Theme, night), app.Core.Settings.Accent);
         var manager = context.PackageManager!;
         foreach (var alias in MobileThemes.IconAliases.OrderByDescending(a => a == wanted))
         {

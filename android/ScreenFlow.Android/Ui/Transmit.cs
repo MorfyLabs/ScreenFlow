@@ -22,12 +22,28 @@ public sealed class TransmitPage : ScrollPage
     {
         if (Core.Live.IsLive) { BuildLive(column); return; }
         K.Heading(column, "Transmitir", "Este celular", "Quem assistir vê um aviso fixo aqui enquanto durar. Você pode pausar e parar quando quiser.");
-        TextView Mode(StreamMode mode, string text) => K.Chip(text, _mode == mode, () => { _mode = mode; Refresh(); });
-        column.AddView(K.Chips(Mode(StreamMode.Screen, "Tela"), Mode(StreamMode.Camera, "Câmera"), Mode(StreamMode.AudioOnly, "Festa de música")), K.Gap(14));
+        View Mode(StreamMode mode, string text, int icon, uint[] gradient)
+        {
+            var on = _mode == mode;
+            var card = K.Column();
+            card.SetGravity(GravityFlags.CenterHorizontal);
+            card.SetPadding(K.Dp(8), K.Dp(16), K.Dp(8), K.Dp(14));
+            card.Background = on ? new GlassDrawable([K.P.AccentSoft], K.P.AccentGradient, [K.Dp(20)], K.Dp(2)) : K.Glass(20);
+            card.AddView(K.IconTile(icon, gradient, 48, on));
+            var name = K.Bold(text, 13, on ? K.P.AccentText : K.P.Text);
+            name.Gravity = GravityFlags.Center;
+            card.AddView(name, K.Gap(10));
+            card.Selected = on;
+            K.Press(card);
+            K.Clickable(card, () => { _mode = mode; Refresh(); }, 20);
+            return card;
+        }
+        column.AddView(K.Even(Mode(StreamMode.Screen, "Tela", Resource.Drawable.ic_screen, K.P.AccentGradient), Mode(StreamMode.Camera, "Câmera", Resource.Drawable.ic_camera, K.P.CameraGradient),
+            Mode(StreamMode.AudioOnly, "Música", Resource.Drawable.ic_music, K.P.PartyGradient)), K.Gap(18));
 
         if (_mode == StreamMode.Camera)
         {
-            column.AddView(K.Chips(K.Chip("Frontal", _front, () => { _front = true; Refresh(); }), K.Chip("Traseira", !_front, () => { _front = false; Refresh(); })), K.Gap(10));
+            column.AddView(K.Segments(("Frontal", _front, () => { _front = true; Refresh(); }, null), ("Traseira", !_front, () => { _front = false; Refresh(); }, null)), K.Gap(10));
         }
         if (_mode == StreamMode.Screen)
             K.Toggle(column, "Som dos apps", "Android 10 ou mais novo. Apps que proíbem a captura ficam mudos.", Core.Settings.SendDeviceAudio, v => { Core.Settings.SendDeviceAudio = v; Core.Save(); });
@@ -37,8 +53,8 @@ public sealed class TransmitPage : ScrollPage
         if (_mode != StreamMode.AudioOnly)
         {
             K.Section(column, "Qualidade");
-            column.AddView(K.Chips(new[] { "480p", "720p", "1080p" }.Select(r => K.Chip(r, Core.Settings.SendResolution == r, () => { Core.Settings.SendResolution = r; Core.Save(); Refresh(); })).ToArray()), K.Gap(8));
-            column.AddView(K.Chips(new[] { 15, 30, 60 }.Select(f => K.Chip($"{f} FPS", Core.Settings.SendFps == f, () => { Core.Settings.SendFps = f; Core.Save(); Refresh(); })).ToArray()), K.Gap(8));
+            column.AddView(K.Segments(new[] { "480p", "720p", "1080p" }.Select(r => (r, Core.Settings.SendResolution == r, (Action)(() => { Core.Settings.SendResolution = r; Core.Save(); Refresh(); }), (int?)null)).ToArray()), K.Gap(8));
+            column.AddView(K.Segments(new[] { 15, 30, 60 }.Select(f => ($"{f} FPS", Core.Settings.SendFps == f, (Action)(() => { Core.Settings.SendFps = f; Core.Save(); Refresh(); }), (int?)null)).ToArray()), K.Gap(8));
             K.Toggle(column, "Adaptar à rede", "Baixa a qualidade quando a rede não dá conta.", Core.Settings.Adaptive, v => { Core.Settings.Adaptive = v; Core.Save(); });
         }
 
@@ -125,7 +141,7 @@ public sealed class TransmitPage : ScrollPage
             $"{s.Encoder}\n{s.Capture}\nEnvio: {s.EncodeFps:0} FPS · {s.BitrateMbps:0.0} Mb/s (rede {s.UploadMbps:0.0} Mb/s)\nÁudio: {s.AudioKbps} kb/s{(s.Reason.Length > 0 ? "\n" + s.Reason : "")}", 13));
 
         K.Section(column, $"Assistindo ({session.WatchingCount})");
-        if (live.Viewers.Count == 0) K.Empty(column, "Ninguém ainda", "Os aparelhos que entrarem aparecem aqui.");
+        if (live.Viewers.Count == 0) K.Empty(column, "Ninguém ainda", "Os aparelhos que entrarem aparecem aqui.", Resource.Drawable.ic_people);
         foreach (var viewer in live.Viewers)
             K.Item(column, K.Avatar(viewer.Name), viewer.Name, $"{viewer.Address} · {viewer.State}",
                 K.IconButton(Resource.Drawable.ic_close, $"Remover {viewer.Name}", async () => { if (await K.Confirm("Remover?", $"{viewer.Name} para de ver a transmissão.", "Remover")) live.Kick(viewer.Id); }, K.P.Danger));

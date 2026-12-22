@@ -20,7 +20,7 @@ public sealed class CallScreen
         var k = host.Kit;
         _column = k.Column(28);
         _column.SetGravity(GravityFlags.Center);
-        _column.Background = k.Gradient(k.P.WindowGradient, 0);
+        _column.Background = new AuroraDrawable(k.P);
         _column.Clickable = true;
     }
 
@@ -39,23 +39,34 @@ public sealed class CallScreen
             row.AddView(view);
             return row;
         }
-        _column.AddView(Centered(k.Avatar(call.PeerName, null, 112, k.P.PartyGradient)), Kit.Fill());
+        _column.AddView(Centered(k.Avatar(call.PeerName, null, 136, k.P.AccentGradient)), Kit.Fill());
         _column.AddView(Centered(k.Title(call.Title ?? call.PeerName)), k.Gap(18));
         _column.AddView(Centered(k.Muted(core.Calls.StateText(call), 15)), k.Gap(6));
+        View Round(int icon, string text, Action action, uint color, Android.Graphics.Drawables.Drawable back)
+        {
+            var item = k.Column();
+            item.SetGravity(GravityFlags.CenterHorizontal);
+            var button = k.IconButton(icon, text, action, color, size: 68);
+            button.SetPadding(k.Dp(21), k.Dp(21), k.Dp(21), k.Dp(21));
+            button.Background = back;
+            k.Press(button);
+            item.AddView(button);
+            var label = k.Muted(text, 12.5);
+            label.Gravity = GravityFlags.Center;
+            item.AddView(label, k.Gap(9));
+            return item;
+        }
+        var red = k.Gradient([0xFFE23B5B, 0xFFC2264A], 34);
         if (core.Calls.IsRinging)
-        {
-            _column.AddView(k.Even(
-                k.Button("Recusar", () => core.Calls.Decline(), ButtonKind.Danger, Resource.Drawable.ic_call_end),
-                k.Button("Atender", () => _ = _host.AnswerCallAsync(), ButtonKind.Primary, Resource.Drawable.ic_call)), k.Gap(48));
-        }
+            _column.AddView(k.Even(Round(Resource.Drawable.ic_call_end, "Recusar", () => core.Calls.Decline(), 0xFFFFFFFF, red),
+                Round(Resource.Drawable.ic_call, "Atender", () => _ = _host.AnswerCallAsync(), 0xFFFFFFFF, k.Gradient([0xFF17A673, 0xFF0E8A63], 34))), k.Gap(64));
         else
-        {
             _column.AddView(k.Even(
-                k.Button(core.Muted ? "Ativar microfone" : "Silenciar", () => { core.SetMuted(!core.Muted); Update(); }, ButtonKind.Secondary, core.Muted ? Resource.Drawable.ic_mic_off : Resource.Drawable.ic_mic),
-                k.Button("Alto-falante", ToggleSpeaker, ButtonKind.Secondary, Resource.Drawable.ic_volume)), k.Gap(48));
-            _column.AddView(k.Button("Desligar", () => core.Calls.Hangup(), ButtonKind.Danger, Resource.Drawable.ic_call_end), k.Gap(12));
-        }
-        _column.AddView(k.Button("Voltar ao app", _minimize, ButtonKind.Ghost), k.Gap(10));
+                Round(core.Muted ? Resource.Drawable.ic_mic_off : Resource.Drawable.ic_mic, core.Muted ? "Ativar microfone" : "Silenciar", () => { core.SetMuted(!core.Muted); Update(); },
+                    core.Muted ? k.P.OnAccent : k.P.Text, core.Muted ? k.Gradient(k.P.AccentGradient, 34) : k.Glass(34)),
+                Round(Resource.Drawable.ic_call_end, "Desligar", () => core.Calls.Hangup(), 0xFFFFFFFF, red),
+                Round(Resource.Drawable.ic_volume, "Alto-falante", ToggleSpeaker, k.P.Text, k.Glass(34))), k.Gap(64));
+        _column.AddView(k.Button("Voltar ao app", _minimize, ButtonKind.Ghost), k.Gap(28));
         if (_ticking) return;
         _ticking = true;
         _clock.PostDelayed(() => { _ticking = false; if (_column.IsAttachedToWindow) Update(); }, 1000);

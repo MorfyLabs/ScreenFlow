@@ -178,6 +178,25 @@ public class AppTests
     }
 
     [Fact]
+    public async Task Deleting_a_direct_message_and_the_conversation_list()
+    {
+        var (a, b) = await Phone.PairAsync();
+        await using var _ = a;
+        await using var __ = b;
+        Assert.Contains(a.Do(() => a.Core.Direct.Conversations()), c => c.Peer == b.Core.Self && c is { Online: true, Last: null });
+        a.Do(() => a.Core.Direct.Open(b.Core.Self));
+        a.Do(() => a.Core.Direct.Send(b.Core.Self, "fica"));
+        a.Do(() => a.Core.Direct.Send(b.Core.Self, DirectQuote.Compose("Beto", "oi", "some")));
+        await b.Until(c => c.Direct.Unread == 2, "as duas chegarem");
+        await a.Until(c => c.Direct.Last(b.Core.Self)?.State == DirectState.Delivered, "a confirmação");
+        Assert.True(a.Do(() => a.Core.Direct.Conversations())[0] is { Mine: true });
+        a.Do(() => a.Core.Direct.DeleteMessage(b.Core.Self, a.Core.Direct.Last(b.Core.Self)!));
+        Assert.Equal("fica", a.Do(() => a.Core.Direct.Last(b.Core.Self))!.Text);
+        Assert.Equal("fica", Assert.Single(a.Do(() => a.Core.Direct.Chat.Store.Load(b.Core.Self))).Text);
+        Assert.Equal(2, b.Do(() => b.Core.Direct.Messages(a.Core.Self)).Count);
+    }
+
+    [Fact]
     public async Task Direct_image_is_encrypted_at_rest_and_opens()
     {
         var (a, b) = await Phone.PairAsync();

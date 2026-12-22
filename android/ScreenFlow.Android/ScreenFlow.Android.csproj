@@ -9,8 +9,8 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <ApplicationId>com.morfy3d.screenflow</ApplicationId>
     <ApplicationTitle>ScreenFlow</ApplicationTitle>
-    <ApplicationVersion>7</ApplicationVersion>
-    <ApplicationDisplayVersion>2.0.1</ApplicationDisplayVersion>
+    <ApplicationVersion>8</ApplicationVersion>
+    <ApplicationDisplayVersion>2.1.0</ApplicationDisplayVersion>
     <AndroidPackageFormat>apk</AndroidPackageFormat>
     <RootNamespace>ScreenFlow.Phone</RootNamespace>
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
@@ -26,5 +26,7 @@
     <!-- As mesmas fontes do app do PC (licença OFL junto). -->
     <AndroidAsset Include="..\..\rust\crates\screenflow-app\assets\fonts\*.otf" Link="Assets\fonts\%(Filename)%(Extension)" />
     <AndroidAsset Include="..\..\rust\crates\screenflow-app\assets\fonts\OFL.txt" Link="Assets\fonts\OFL.txt" />
+    <!-- A mesma lista de emojis do chat do PC. -->
+    <AndroidAsset Include="..\..\rust\crates\screenflow-app\assets\emoji.txt" Link="Assets\emoji.txt" />
   </ItemGroup>
 </Project>

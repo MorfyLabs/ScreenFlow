@@ -130,6 +130,9 @@ public sealed class DirectStore
     /// <summary>Guarda uma mensagem (ou o estado novo dela).</summary>
     public void Append(Guid peer, DirectRecord record) => History(peer).Append(record);
 
+    /// <summary>Tira uma mensagem (e todos os estados dela) só deste aparelho.</summary>
+    public void RemoveMessage(Guid peer, Guid author, ulong id) => History(peer).Remove(r => r.Id == id && r.Author == author);
+
     /// <summary>Apaga a conversa deste PC (a pessoa continua com a dela).</summary>
     public void Remove(Guid peer)
     {

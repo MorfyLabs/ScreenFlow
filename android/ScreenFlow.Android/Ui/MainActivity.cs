@@ -183,8 +183,22 @@ public sealed class MainActivity : Activity
         page.Host = this;
         if (_stack.Count > 0) { Current.Hidden(); Core.Reading(); }
         _stack.Add(page);
-        if (rebuild) Rebuild();
+        if (rebuild) { Rebuild(); Enter(_stack.Count > 1 ? 36 : 0); }
     }
+
+    /// <summary>A tela nova entra deslizando de leve (respeita quem desligou as animações no Android).</summary>
+    private void Enter(double shift)
+    {
+        if (Current.Immersive) return;
+        var view = _content.GetChildAt(0)!;
+        view.Alpha = 0;
+        view.TranslationX = Kit.Dp(shift);
+        view.TranslationY = shift == 0 ? Kit.Dp(10) : 0;
+        view.Animate()!.Alpha(1)!.TranslationX(0)!.TranslationY(0)!.SetDuration(220)!.SetInterpolator(new Android.Views.Animations.DecelerateInterpolator(1.6f))!.Start();
+    }
+
+    /// <summary>A tela da frente é uma conversa.</summary>
+    public bool InChat => Current is ChatPage;
 
     public void Go(int tab)
     {
@@ -202,6 +216,7 @@ public sealed class MainActivity : Activity
         Core.Reading();
         _stack.RemoveAt(_stack.Count - 1);
         Rebuild();
+        Enter(-24);
     }
 
 #pragma warning disable CA1422, CS0672
@@ -225,7 +240,7 @@ public sealed class MainActivity : Activity
         SetTheme(palette.Dark ? Resource.Style.ScreenFlow : Resource.Style.ScreenFlow_Light);
         _root.RemoveAllViews();
         _call = null;
-        _root.Background = Kit.Gradient(palette.WindowGradient, 0, Android.Graphics.Drawables.GradientDrawable.Orientation.TlBr);
+        _root.Background = new AuroraDrawable(palette);
         SystemBars(palette.Dark, Current.Immersive);
 
         _shell = Kit.Column();
@@ -234,12 +249,14 @@ public sealed class MainActivity : Activity
         _content = new FrameLayout(this);
         _banner = Kit.Column();
         _nav = new LinearLayout(this) { Orientation = Orientation.Horizontal };
-        _nav.SetPadding(Kit.Dp(4), Kit.Dp(4), Kit.Dp(4), Kit.Dp(4));
-        _nav.SetBackgroundColor(Kit.C(palette.Sidebar));
+        _nav.SetPadding(Kit.Dp(6), Kit.Dp(6), Kit.Dp(6), Kit.Dp(6));
+        _nav.Background = new GlassDrawable([ScreenFlow.Core.Settings.ColorThemes.WithAlpha(palette.Sidebar, 0xE8)], palette.Edge, [Kit.Dp(26)], Math.Max(1, Kit.Dp(1)));
         _shell.AddView(_top, Kit.Fill());
         _shell.AddView(_content, Kit.Weight(1, ViewGroup.LayoutParams.MatchParent) is var w ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, 0, 1) : w);
         _shell.AddView(_banner, Kit.Fill());
-        _shell.AddView(_nav, Kit.Fill());
+        // A barra flutua; em tela larga fica do tamanho dela, no meio.
+        var wide = Resources!.Configuration!.ScreenWidthDp > 640;
+        _shell.AddView(_nav, new LinearLayout.LayoutParams(wide ? Kit.Dp(560) : -1, -2) { LeftMargin = Kit.Dp(12), RightMargin = Kit.Dp(12), TopMargin = Kit.Dp(4), BottomMargin = Kit.Dp(8), Gravity = GravityFlags.CenterHorizontal });
         _root.AddView(_shell, new FrameLayout.LayoutParams(-1, -1));
         _content.AddView(Current.Create(), new FrameLayout.LayoutParams(-1, -1));
         UpdateChrome();
@@ -250,9 +267,14 @@ public sealed class MainActivity : Activity
     private void SystemBars(bool dark, bool immersive)
     {
 #pragma warning disable CA1422
-        Window!.SetStatusBarColor(Android.Graphics.Color.Transparent);
-        Window.SetNavigationBarColor(Kit.C(immersive ? 0xFF000000 : Kit.P.Sidebar));
-        var flags = dark ? (SystemUiFlags)0 : SystemUiFlags.LightStatusBar | SystemUiFlags.LightNavigationBar;
+        // O fundo passa por baixo das barras do Android; o conteúdo respeita o espaço delas (Insets).
+        Window!.AddFlags(WindowManagerFlags.DrawsSystemBarBackgrounds);
+        Window.ClearFlags(WindowManagerFlags.TranslucentStatus | WindowManagerFlags.TranslucentNavigation);
+        Window.SetStatusBarColor(Android.Graphics.Color.Transparent);
+        Window.SetNavigationBarColor(Android.Graphics.Color.Transparent);
+        if (OperatingSystem.IsAndroidVersionAtLeast(29)) Window.NavigationBarContrastEnforced = false;
+        var flags = SystemUiFlags.LayoutStable | SystemUiFlags.LayoutFullscreen | SystemUiFlags.LayoutHideNavigation;
+        if (!dark) flags |= SystemUiFlags.LightStatusBar | SystemUiFlags.LightNavigationBar;
         if (immersive) flags = SystemUiFlags.Fullscreen | SystemUiFlags.HideNavigation | SystemUiFlags.ImmersiveSticky | SystemUiFlags.LayoutFullscreen | SystemUiFlags.LayoutHideNavigation | SystemUiFlags.LayoutStable;
         Window.DecorView.SystemUiVisibility = (StatusBarVisibility)flags;
 #pragma warning restore CA1422
@@ -262,53 +284,99 @@ public sealed class MainActivity : Activity
     {
         var page = Current;
         var immersive = page.Immersive;
-        _top.Visibility = _nav.Visibility = _banner.Visibility = immersive ? ViewStates.Gone : ViewStates.Visible;
+        _top.Visibility = _banner.Visibility = immersive ? ViewStates.Gone : ViewStates.Visible;
+        // A barra de baixo só aparece nas cinco abas: numa conversa ou configuração o espaço é da tela.
+        _nav.Visibility = immersive || _stack.Count > 1 ? ViewStates.Gone : ViewStates.Visible;
+        if (immersive) { UpdateBanner(); return; }
 
         _top.RemoveAllViews();
         if (_stack.Count > 1)
         {
-            _top.AddView(Kit.IconButton(Resource.Drawable.ic_back, "Voltar", Pop));
-            _top.AddView(Kit.Bold(page.Title ?? "", 17), Kit.Weight());
+            _top.AddView(Kit.IconButton(Resource.Drawable.ic_back, "Voltar", OnBackPressed));
+            if (page.Lead() is { } lead)
+            {
+                ((LinearLayout.LayoutParams)lead.LayoutParameters!).LeftMargin = Kit.Dp(2);
+                _top.AddView(lead);
+            }
+            var texts = Kit.Column();
+            var title = Kit.Text(page.Title ?? "", 19, Kit.P.Text, "InterDisplay-Bold");
+            title.SetMaxLines(1);
+            title.Ellipsize = Android.Text.TextUtils.TruncateAt.End;
+            texts.AddView(title);
+            if (page.Subtitle is { Length: > 0 } subtitle)
+            {
+                var small = Kit.Muted(subtitle, 11.5);
+                small.SetMaxLines(1);
+                small.Ellipsize = Android.Text.TextUtils.TruncateAt.End;
+                texts.AddView(small);
+            }
+            var p = Kit.Weight();
+            p.LeftMargin = Kit.Dp(8);
+            texts.Click += (_, _) => page.OnHeader();
+            _top.AddView(texts, p);
+            foreach (var action in page.Actions()) _top.AddView(action);
         }
         else
         {
-            var tile = new FrameLayout(this) { Background = Kit.Box(0xFF0B0B12, 9) };
-            tile.AddView(Kit.Icon(Resource.Drawable.logo_body, Kit.P.Accent, 24), new FrameLayout.LayoutParams(Kit.Dp(23), Kit.Dp(19), GravityFlags.Center));
-            tile.AddView(Kit.Icon(Resource.Drawable.logo_play, 0xFFFFFFFF, 24), new FrameLayout.LayoutParams(Kit.Dp(23), Kit.Dp(19), GravityFlags.Center));
-            _top.AddView(tile, new LinearLayout.LayoutParams(Kit.Dp(36), Kit.Dp(36)));
-            var name = Kit.Text("", 19, Kit.P.Text, "InterDisplay-Bold");
+            var tile = new FrameLayout(this) { Background = new GlassDrawable([0xFF0B0B12], Kit.P.Edge, [Kit.Dp(12)], Kit.Dp(1)) };
+            tile.AddView(Kit.Icon(Resource.Drawable.logo_body, Kit.P.Accent, 24), new FrameLayout.LayoutParams(Kit.Dp(27), Kit.Dp(22), GravityFlags.Center));
+            tile.AddView(Kit.Icon(Resource.Drawable.logo_play, 0xFFFFFFFF, 24), new FrameLayout.LayoutParams(Kit.Dp(27), Kit.Dp(22), GravityFlags.Center));
+            _top.AddView(tile, new LinearLayout.LayoutParams(Kit.Dp(42), Kit.Dp(42)) { LeftMargin = Kit.Dp(4) });
+            var name = Kit.Text("", 20, Kit.P.Text, "InterDisplay-Bold");
             var word = new Android.Text.SpannableString("ScreenFlow");
             word.SetSpan(new Android.Text.Style.ForegroundColorSpan(Kit.C(Kit.P.AccentText)), 6, 10, Android.Text.SpanTypes.ExclusiveExclusive);
             name.TextFormatted = word;
             var p = Kit.Weight();
-            p.LeftMargin = Kit.Dp(10);
+            p.LeftMargin = Kit.Dp(11);
             _top.AddView(name, p);
+            var unread = Core.Notices.Center.Snapshot().Count(n => !n.Read);
+            var bell = new FrameLayout(this);
+            bell.AddView(Kit.IconButton(Resource.Drawable.ic_bell, unread > 0 ? $"Notificações, {unread} novas" : "Notificações", () => Push(new NoticesPage())));
+            if (unread > 0) bell.AddView(new View(this) { Background = Kit.Box(Kit.P.Live, 5, Kit.P.Background) }, new FrameLayout.LayoutParams(Kit.Dp(10), Kit.Dp(10), GravityFlags.Top | GravityFlags.End) { TopMargin = Kit.Dp(9), RightMargin = Kit.Dp(9) });
+            _top.AddView(bell);
+            _top.AddView(Kit.IconButton(Resource.Drawable.ic_palette, "Tema", PickTheme));
+            var me = Kit.Avatar(Core.Settings.DeviceName, Core.Settings.AvatarId is { } id ? Core.Blobs.Get(id) : null, 36, Kit.P.AccentGradient);
+            me.ContentDescription = "Seu perfil";
+            Kit.Clickable(me, () => Push(new ProfilePage()), 18);
+            ((LinearLayout.LayoutParams)me.LayoutParameters!).LeftMargin = Kit.Dp(4);
+            ((LinearLayout.LayoutParams)me.LayoutParameters!).RightMargin = Kit.Dp(6);
+            _top.AddView(me);
         }
-        var unread = Core.Notices.Center.Snapshot().Count(n => !n.Read);
-        _top.AddView(Kit.IconButton(Resource.Drawable.ic_bell, unread > 0 ? $"Notificações, {unread} novas" : "Notificações", () => Push(new NoticesPage()), unread > 0 ? Kit.P.AccentText : null));
-        _top.AddView(Kit.IconButton(Resource.Drawable.ic_palette, "Tema", PickTheme));
-        _top.AddView(Kit.IconButton(Resource.Drawable.ic_user, "Seu perfil", () => Push(new ProfilePage())));
 
         _nav.RemoveAllViews();
         var tab = _stack[0].Tab;
-        var rooms = Core.Rooms.Sum(r => r.Unread);
-        foreach (var (index, icon, label, badge) in new[]
+        var rooms = Core.Rooms.Sum(r => r.Unread) + Core.Direct.Unread;
+        foreach (var (index, icon, label, text, badge) in new[]
         {
-            (0, Resource.Drawable.ic_home, "Início", 0), (1, Resource.Drawable.ic_computer, "Computadores", 0), (2, Resource.Drawable.ic_network, "Rede", 0),
-            (3, Resource.Drawable.ic_chat, "Sala", rooms), (4, Resource.Drawable.ic_more, "Mais", Core.Direct.Unread),
+            (0, Resource.Drawable.ic_home, "Início", "Início", 0), (1, Resource.Drawable.ic_computer, "Computadores", "PCs", 0), (2, Resource.Drawable.ic_network, "Rede", "Rede", 0),
+            (3, Resource.Drawable.ic_chat, "Sala", "Sala", rooms), (4, Resource.Drawable.ic_more, "Mais", "Mais", 0),
         })
         {
+            var on = index == tab;
+            var color = on ? Kit.P.AccentText : Kit.P.TextSubtle;
             var item = Kit.Column();
             item.SetGravity(GravityFlags.CenterHorizontal);
-            item.SetPadding(0, Kit.Dp(6), 0, Kit.Dp(4));
+            item.SetPadding(0, Kit.Dp(4), 0, Kit.Dp(4));
             item.ContentDescription = badge > 0 ? $"{label}, {badge} não lidas" : label;
-            var color = index == tab ? Kit.P.AccentText : Kit.P.TextSubtle;
-            item.AddView(Kit.Icon(icon, color, 22));
-            var text = Kit.Bold(badge > 0 ? $"{label} • {badge}" : label, 10, color);
-            text.SetMaxLines(1);
-            item.AddView(text);
-            item.Selected = index == tab;
-            Kit.Clickable(item, () => Go(index), 12);
+            // O ícone da aba atual fica numa pílula acesa.
+            var pill = new FrameLayout(this);
+            if (on) pill.Background = Kit.Gradient(Kit.P.AccentGradient, 15, Android.Graphics.Drawables.GradientDrawable.Orientation.LeftRight);
+            pill.AddView(Kit.Icon(icon, on ? Kit.P.OnAccent : Kit.P.TextSubtle, 22), new FrameLayout.LayoutParams(Kit.Dp(22), Kit.Dp(22), GravityFlags.Center));
+            if (badge > 0)
+            {
+                var count = Kit.Text(badge > 99 ? "99+" : $"{badge}", 9.5, 0xFFFFFFFF, "Inter-Bold");
+                count.Gravity = GravityFlags.Center;
+                count.SetPadding(Kit.Dp(5), 0, Kit.Dp(5), 0);
+                count.SetMinWidth(Kit.Dp(17));
+                count.Background = Kit.Box(0xFFD92D4F, 9);
+                pill.AddView(count, new FrameLayout.LayoutParams(-2, Kit.Dp(17), GravityFlags.Top | GravityFlags.End));
+            }
+            item.AddView(pill, new LinearLayout.LayoutParams(Kit.Dp(54), Kit.Dp(30)));
+            var name = Kit.Text(text, 11, color, on ? "Inter-Bold" : "Inter-Medium");
+            name.SetMaxLines(1);
+            item.AddView(name, new LinearLayout.LayoutParams(-2, -2) { TopMargin = Kit.Dp(3) });
+            item.Selected = on;
+            Kit.Clickable(item, () => Go(index), 20);
             _nav.AddView(item, Kit.Weight());
         }
         UpdateBanner();
@@ -320,13 +388,15 @@ public sealed class MainActivity : Activity
         void Add(string text, uint color, Action open, string action, Action act)
         {
             var row = Kit.Row();
-            row.SetPadding(Kit.Dp(14), Kit.Dp(4), Kit.Dp(8), Kit.Dp(4));
-            row.Background = Kit.Box(Kit.P.SurfaceRaised, 14, color);
-            row.AddView(Kit.Bold(text, 12), Kit.Weight());
+            row.SetPadding(Kit.Dp(16), Kit.Dp(2), Kit.Dp(6), Kit.Dp(2));
+            row.Background = Kit.Box(Kit.P.SurfaceRaised, 18, color);
+            var dot = new View(this) { Background = Kit.Box(color, 5) };
+            row.AddView(dot, new LinearLayout.LayoutParams(Kit.Dp(9), Kit.Dp(9)) { RightMargin = Kit.Dp(10) });
+            row.AddView(Kit.Bold(text, 13), Kit.Weight());
             row.AddView(Kit.Button(action, act, ButtonKind.Ghost));
-            Kit.Clickable(row, open, 14);
+            Kit.Clickable(row, open, 18);
             var p = Kit.Gap(4);
-            p.LeftMargin = p.RightMargin = Kit.Dp(10);
+            p.LeftMargin = p.RightMargin = Kit.Dp(12);
             p.BottomMargin = Kit.Dp(4);
             _banner.AddView(row, p);
         }
@@ -396,7 +466,7 @@ public sealed class MainActivity : Activity
         Push(new PlayerPage());
     }
 
-    public void PickTheme() => Kit.Menu("Tema", MobileThemes.Choices.Select(c => ((c.Id == Core.Settings.Theme ? "● " : "") + c.Name, (Action)(() => SetThemeChoice(c.Id, Core.Settings.Accent)))).ToArray());
+    public void PickTheme() { if (Current is not ThemesPage) Push(new ThemesPage()); }
 
     public void SetThemeChoice(string theme, string? accent)
     {

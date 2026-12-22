@@ -98,6 +98,38 @@ public sealed class DirectCenter : IDirectTransport
         return list;
     }
 
+    /// <summary>A última mensagem de verdade (pedido de amizade não conta).</summary>
+    public DirectRecord? Last(Guid peer) => Messages(peer).LastOrDefault(m => m.Friend == FriendAction.None);
+
+    /// <summary>Tira a mensagem só deste celular.</summary>
+    public void DeleteMessage(Guid peer, DirectRecord record)
+    {
+        Messages(peer);
+        _open[peer].RemoveAll(m => m.Id == record.Id && m.Author == record.Author);
+        Chat.RemoveMessage(peer, record);
+    }
+
+    /// <summary>
+    /// A lista de conversas: quem já conversou com você, os amigos e quem está na rede ou nas suas salas agora.
+    /// As mais recentes primeiro; quem ainda não tem conversa vai no fim, por nome.
+    /// </summary>
+    public IReadOnlyList<Conversation> Conversations()
+    {
+        var list = new List<Conversation>();
+        foreach (var contact in Contacts)
+        {
+            if (_app.Settings.Blocked.ContainsKey(contact.Id.ToString("N"))) continue;
+            var last = contact.LastPreview is null ? null : Last(contact.Id);
+            var online = IsOnline(contact.Id);
+            if (last is null && contact.Friend is not (FriendState.Friends or FriendState.Outgoing) && !online) continue;
+            list.Add(new Conversation(contact.Id, NameOf(contact.Id), contact.Avatar, online, contact.Friend, contact.Unread, last, last?.Author == _app.Self, contact.ChangedKey is not null));
+        }
+        foreach (var person in _app.Rooms.Where(r => r.Running).SelectMany(r => r.People()))
+            if (!person.Me && list.All(c => c.Peer != person.Id) && _app.Rooms.Any(r => r.Room?.IdentityKeyOf(person.Id) is not null))
+                list.Add(new Conversation(person.Id, person.Name, person.AvatarId, true, FriendState.None, 0, null, false, false));
+        return list.OrderByDescending(c => c.Last?.Time ?? DateTimeOffset.MinValue).ThenBy(c => c.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+    }
+
     private void OnMessage(Guid peer, DirectRecord record)
     {
         var isNew = true;

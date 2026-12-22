@@ -8,8 +8,8 @@
 - Controle remoto com permissão do PC (só em conexão direta).
 - Transmitir o celular com aprovação de quem entra.
 - Sala da rede, salas privadas e servidores por convite: canais, mensagens, reações, respostas, menções, imagens, voz.
-- Mensagens diretas e amizade; chamadas de voz; arquivos com conferência SHA-256.
-- Temas, configurações, links `screenflow://` com confirmação.
+- Mensagens diretas (responder, encaminhar, apagar, voz, foto) e amizade; chamadas de voz; arquivos com conferência SHA-256.
+- Os 10 temas do PC (claro e escuro), Ocean e Violet; configurações, links `screenflow://` com confirmação.
 
 ## Pronto, mas só dá para conferir no aparelho
 

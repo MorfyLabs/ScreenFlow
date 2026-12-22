@@ -16,61 +16,30 @@ public sealed class MorePage : ScrollPage
 
     protected override void Build(LinearLayout column)
     {
-        K.Heading(column, "Mais", "Tudo o mais");
+        K.Heading(column, "Mais", "Seu ScreenFlow");
+        var card = K.Card(click: () => Host.Push(new ProfilePage()), top: 0);
+        var photo = K.Avatar(Core.Settings.DeviceName, Core.Settings.AvatarId is { } id ? Core.Blobs.Get(id) : null, 56, K.P.AccentGradient);
+        ((LinearLayout.LayoutParams)photo.LayoutParameters!).RightMargin = K.Dp(14);
+        var who = K.Row(photo);
+        var names = K.Column();
+        names.AddView(K.Text(Core.Settings.DeviceName, 18, K.P.Text, "InterDisplay-Bold"));
+        names.AddView(K.Muted(Core.Settings.CustomStatus.Length > 0 ? Core.Settings.CustomStatus : "Ver e editar o perfil", 13), K.Gap(2));
+        who.AddView(names, Kit.Weight());
+        who.AddView(K.Icon(Resource.Drawable.ic_chevron, K.P.TextSubtle, 20));
+        card.AddView(who);
+        column.AddView(card, K.Gap(18));
+        K.Section(column, "Conversas e arquivos");
         void Add(int icon, uint[] gradient, string title, string detail, Func<Page> page, int badge = 0)
             => K.Item(column, K.IconTile(icon, gradient), title, detail, badge > 0 ? K.Badge($"{badge}", K.P.Accent) : null, () => Host.Push(page()));
-        Add(Resource.Drawable.ic_chat, K.P.PartyGradient, "Mensagens e amigos", "Conversas diretas", () => new FriendsPage(), Core.Direct.Unread);
+        Add(Resource.Drawable.ic_people, K.P.PartyGradient, "Conversas", "Amigos e quem está na rede", () => new FriendsPage(), Core.Direct.Unread);
         Add(Resource.Drawable.ic_call, K.P.AccentGradient, "Chamadas", "Histórico de voz", () => new CallsPage());
         Add(Resource.Drawable.ic_file, K.P.CameraGradient, "Arquivos", "Recebidos e enviados", () => new FilesPage());
         Add(Resource.Drawable.ic_screen, K.P.LiveGradient, "Transmitir este celular", "Tela, câmera ou música", () => new TransmitPage());
         Add(Resource.Drawable.ic_bell, K.P.PartyGradient, "Notificações", "Central de avisos", () => new NoticesPage(), Core.Notices.Center.Snapshot().Count(n => !n.Read));
-        Add(Resource.Drawable.ic_settings, K.P.CameraGradient, "Configurações", "Aparência, vídeo, áudio, privacidade", () => new SettingsPage());
+        K.Section(column, "Aplicativo");
+        Add(Resource.Drawable.ic_palette, K.P.AccentGradient, "Temas", "Todas as cores do ScreenFlow do PC", () => new ThemesPage());
+        Add(Resource.Drawable.ic_settings, K.P.CameraGradient, "Configurações", "Vídeo, áudio, conexão, privacidade", () => new SettingsPage());
         Add(Resource.Drawable.ic_chart, K.P.AccentGradient, "Diagnóstico", "Estado real do app e registros", () => new DiagnosticsPage());
-    }
-}
-
-public sealed class FriendsPage : ScrollPage
-{
-    public override string Title => "Mensagens e amigos";
-    protected override Topic Watches => Topic.Direct | Topic.Rooms;
-
-    protected override void Build(LinearLayout column)
-    {
-        var contacts = Core.Direct.Contacts.OrderByDescending(c => c.LastActivity).ToList();
-        var requests = contacts.Where(c => c.Friend == FriendState.Incoming).ToList();
-        if (requests.Count > 0)
-        {
-            K.Section(column, "Pedidos de amizade");
-            foreach (var contact in requests)
-            {
-                var card = K.Card(column);
-                card.AddView(K.Bold(contact.Name));
-                card.AddView(K.Even(
-                    K.Button("Aceitar", () => { Core.Direct.Chat.AcceptFriend(contact.Id, DateTimeOffset.UtcNow); Refresh(); }),
-                    K.Button("Recusar", () => { Core.Direct.Chat.EndFriend(contact.Id, DateTimeOffset.UtcNow); Refresh(); }, ButtonKind.Secondary)), K.Gap(8));
-            }
-        }
-        K.Section(column, "Conversas");
-        if (contacts.Count == 0) K.Empty(column, "Nenhuma conversa", "Na sala, toque numa pessoa para mandar mensagem ou adicionar aos amigos.");
-        foreach (var contact in contacts)
-        {
-            var online = Core.Direct.IsOnline(contact.Id);
-            var avatar = contact.Avatar is { } id ? Core.Blobs.Get(id) : null;
-            var detail = (online ? "Online" : "Offline") + (contact.Friend == FriendState.Friends ? " · amigo" : contact.Friend == FriendState.Outgoing ? " · pedido enviado" : "")
-                + (contact.ChangedKey is not null ? " · identidade mudou!" : "") + (contact.LastPreview is { } preview ? "\n" + preview : "");
-            K.Item(column, K.Avatar(contact.Name, avatar), contact.Name, detail, contact.Unread > 0 ? K.Badge($"{contact.Unread}", K.P.Accent) : null,
-                () => { Core.Direct.Open(contact.Id, contact.Name); Host.Push(ChatPage.Direct(contact.Id)); },
-                () => K.Menu(contact.Name,
-                    ("Ligar", () => _ = Host.CallAsync(contact.Id)),
-                    (contact.Friend == FriendState.Friends ? "Desfazer amizade" : "Adicionar amigo", () =>
-                    {
-                        if (contact.Friend == FriendState.Friends) Core.Direct.Chat.EndFriend(contact.Id, DateTimeOffset.UtcNow);
-                        else if (Core.Direct.RequestFriend(contact.Id) is { } problem) K.Say("Amizade", problem);
-                        Refresh();
-                    }),
-                    ("Bloquear", async () => { if (await K.Confirm("Bloquear?", contact.Name, "Bloquear")) { Core.Block(contact.Id, contact.Name, true); Refresh(); } }),
-                    ("Apagar conversa", async () => { if (await K.Confirm("Apagar conversa?", "Só neste celular.", "Apagar")) Core.Direct.Delete(contact.Id); })));
-        }
     }
 }
 
@@ -82,7 +51,7 @@ public sealed class CallsPage : ScrollPage
     protected override void Build(LinearLayout column)
     {
         var history = Core.Calls.History.OrderByDescending(c => c.Started).ToList();
-        if (history.Count == 0) K.Empty(column, "Nenhuma chamada", "Ligue para alguém pela conversa ou pela sala. Só há chamada de voz (vídeo ainda não existe no ScreenFlow).");
+        if (history.Count == 0) K.Empty(column, "Nenhuma chamada", "Ligue para alguém pela conversa ou pela sala. Só há chamada de voz (vídeo ainda não existe no ScreenFlow).", Resource.Drawable.ic_call);
         foreach (var call in history)
             K.Item(column, K.IconTile(Resource.Drawable.ic_call, K.P.AccentGradient), call.Title ?? call.Name,
                 $"{(call.Outgoing ? "Você ligou" : "Recebida")} · {call.Started.LocalDateTime:dd/MM HH:mm}\n{call.Description}", click: call.IsRoom ? null : () => _ = Host.CallAsync(call.Peer));
@@ -98,7 +67,7 @@ public sealed class NoticesPage : ScrollPage
     protected override void Build(LinearLayout column)
     {
         var list = Core.Notices.Center.Snapshot().OrderByDescending(n => n.Time).ToList();
-        if (list.Count == 0) { K.Empty(column, "Nada por aqui", "Menções, mensagens, pedidos e chamadas perdidas aparecem aqui."); return; }
+        if (list.Count == 0) { K.Empty(column, "Nada por aqui", "Menções, mensagens, pedidos e chamadas perdidas aparecem aqui.", Resource.Drawable.ic_bell); return; }
         column.AddView(K.Button("Marcar tudo como lido", () => { foreach (var n in list.Where(n => !n.Read)) { Core.Notices.Center.MarkRead(n.Id); Notifier.Hide(Host, n.Id); } Refresh(); Host.UpdateChrome(); }, ButtonKind.Secondary), K.Gap(6));
         foreach (var notice in list.Take(100))
             K.Item(column, null, notice.Title, $"{notice.Body}\n{notice.Time.ToLocalTime():dd/MM HH:mm}", notice.Read ? null : K.Badge("NOVA", K.P.Accent),
@@ -116,7 +85,7 @@ public sealed class FilesPage : ScrollPage
         var folder = Core.Folder("arquivos");
         var files = Directory.Exists(folder) ? new DirectoryInfo(folder).EnumerateFiles("*", SearchOption.AllDirectories)
             .Where(f => !f.Name.EndsWith(".part") && !f.Name.EndsWith(".json") && !f.Name.EndsWith(".key")).OrderByDescending(f => f.LastWriteTimeUtc).Take(200).ToList() : [];
-        if (files.Count == 0) K.Empty(column, "Nenhum arquivo", "O que você baixar ou compartilhar nas conversas aparece aqui.");
+        if (files.Count == 0) K.Empty(column, "Nenhum arquivo", "O que você baixar ou compartilhar nas conversas aparece aqui.", Resource.Drawable.ic_file);
         if (Core.Files.Problem is { } problem) K.Empty(column, "Envio de arquivos", problem);
         foreach (var file in files)
         {
@@ -141,14 +110,17 @@ public sealed class ProfilePage : ScrollPage
         var avatar = Core.Settings.AvatarId is { } id ? Core.Blobs.Get(id) : null;
         var head = K.Column();
         head.SetGravity(GravityFlags.CenterHorizontal);
-        head.AddView(K.Avatar(Core.Settings.DeviceName, avatar, 96, K.P.PartyGradient));
+        head.AddView(K.Avatar(Core.Settings.DeviceName, avatar, 112, K.P.AccentGradient));
+        var shown = K.Text(Core.Settings.DeviceName, 24, K.P.Text, "InterDisplay-Bold");
+        shown.Gravity = GravityFlags.Center;
+        head.AddView(shown, K.Gap(14));
         column.AddView(head, K.Gap(10));
         column.AddView(K.Even(K.Button("Trocar foto", async () =>
         {
             if (await Host.PickFile("image/*") is not { } uri) return;
             try { if (await Task.Run(() => Content.PrepareImage(Host, uri, 256)) is { } image) Core.SetAvatar(image); Refresh(); }
             catch (Exception exception) { Host.Toast(exception.Message); }
-        }, ButtonKind.Secondary), K.Button("Tirar foto do perfil", () => { Core.SetAvatar(null); Refresh(); }, ButtonKind.Ghost)), K.Gap(12));
+        }, ButtonKind.Secondary, Resource.Drawable.ic_image), K.Button("Remover foto", () => { Core.SetAvatar(null); Refresh(); }, ButtonKind.Ghost)), K.Gap(12));
         K.Item(column, null, "Nome", Core.Settings.DeviceName, click: async () =>
         {
             if (await K.Prompt("Seu nome", "Nome", Core.Settings.DeviceName) is { Length: > 0 } name) { Core.SetProfile(name, Core.Settings.CustomStatus, Core.Settings.Status); Refresh(); }
@@ -169,11 +141,22 @@ public sealed class ProfilePage : ScrollPage
 
 public sealed class SettingsPage : ScrollPage
 {
-    private string _section = "aparencia";
+    private readonly string? _section;
     private AndroidUpdateInfo? _update;
     private string _updateText = "";
 
-    public override string Title => "Configurações";
+    /// <summary>Sem parte, mostra a lista; cada parte abre na sua tela.</summary>
+    public SettingsPage(string? section = null) => _section = section;
+
+    private static readonly (string Id, string Name, string Detail, int Icon)[] Sections =
+    [
+        ("video", "Vídeo", "Qualidade ao assistir e transmitir", Resource.Drawable.ic_screen), ("audio", "Áudio", "Voz, microfone e música", Resource.Drawable.ic_volume),
+        ("conexao", "Conexão", "Ficar conectado e portas", Resource.Drawable.ic_network), ("controle", "Controle remoto", "Toque, ponteiro e rolagem", Resource.Drawable.ic_mouse),
+        ("avisos", "Notificações", "O que avisa e como", Resource.Drawable.ic_bell), ("privacidade", "Privacidade", "Quem assiste, bloqueados e chaves", Resource.Drawable.ic_lock),
+        ("app", "Aplicativo", "Versão, atualização e registros", Resource.Drawable.ic_info),
+    ];
+
+    public override string Title => _section is null ? "Configurações" : Sections.First(s => s.Id == _section).Name;
     protected override Topic Watches => Topic.Settings;
     private MobileSettings S => Core.Settings;
 
@@ -182,29 +165,19 @@ public sealed class SettingsPage : ScrollPage
 
     protected override void Build(LinearLayout column)
     {
-        TextView Tab(string id, string text) => K.Chip(text, _section == id, () => { _section = id; Refresh(); });
-        column.AddView(K.Chips(Tab("aparencia", "Aparência"), Tab("video", "Vídeo"), Tab("audio", "Áudio"), Tab("conexao", "Conexão"), Tab("controle", "Controle remoto"),
-            Tab("avisos", "Notificações"), Tab("privacidade", "Privacidade"), Tab("app", "Aplicativo")), K.Gap(4));
         switch (_section)
         {
-            case "aparencia":
-                K.Section(column, "Tema");
-                foreach (var choice in MobileThemes.Choices)
-                {
-                    var night = (Host.Resources!.Configuration!.UiMode & Android.Content.Res.UiMode.NightMask) == Android.Content.Res.UiMode.NightYes;
-                    var palette = MobileThemes.Resolve(choice.Id, night, S.Accent);
-                    var swatch = new View(Host) { Background = K.Gradient([palette.Background, palette.SurfaceRaised, palette.Accent], 12) };
-                    swatch.LayoutParameters = new LinearLayout.LayoutParams(K.Dp(44), K.Dp(44));
-                    K.Item(column, swatch, choice.Name, choice.Description, S.Theme == choice.Id ? K.Badge("ATIVO", K.P.Accent) : null, () => Host.SetThemeChoice(choice.Id, S.Accent));
-                }
-                K.Section(column, "Cor de destaque");
-                column.AddView(K.Chips(ScreenFlow.Core.Settings.ColorThemes.All.Select(c => K.Chip(c.Name, S.Accent == c.Id, () => Host.SetThemeChoice(S.Theme, c.Id)))
-                    .Prepend(K.Chip("Do tema", S.Accent is null, () => Host.SetThemeChoice(S.Theme, null))).ToArray()), K.Gap(8));
-                column.AddView(K.Muted("O ícone do app acompanha o tema quando você sai dele. Alguns lançadores demoram um pouco ou removem o atalho da tela inicial."), K.Gap(10));
+            case null:
+                K.Section(column, "Aparência");
+                K.Item(column, K.IconTile(Resource.Drawable.ic_palette, K.P.AccentGradient), "Temas", "Cor do app, claro e escuro", click: () => Host.Push(new ThemesPage()));
+                K.Section(column, "Ajustes");
+                uint[][] colors = [K.P.CameraGradient, K.P.PartyGradient, K.P.AccentGradient, K.P.CameraGradient, K.P.LiveGradient, K.P.PartyGradient, K.P.AccentGradient];
+                foreach (var (section, index) in Sections.Select((s, i) => (s, i)))
+                    K.Item(column, K.IconTile(section.Icon, colors[index]), section.Name, section.Detail, click: () => Host.Push(new SettingsPage(section.Id)));
                 break;
             case "video":
                 K.Section(column, "Assistindo");
-                column.AddView(K.Chips(new[] { 720, 1080, 1440 }.Select(h => K.Chip($"até {h}p", S.MaxVideoHeight == h, () => { S.MaxVideoHeight = h; Core.Save(); Refresh(); })).ToArray()), K.Gap(8));
+                column.AddView(K.Segments(new[] { 720, 1080, 1440 }.Select(h => ($"até {h}p", S.MaxVideoHeight == h, (Action)(() => { S.MaxVideoHeight = h; Core.Save(); Refresh(); }), (int?)null)).ToArray()), K.Gap(8));
                 Toggle(column, "Preencher a tela", "Corta as bordas em vez de mostrar faixas.", S.FillScreen, v => S.FillScreen = v);
                 Toggle(column, "Mostrar métricas", null, S.ShowMetrics, v => S.ShowMetrics = v);
                 Toggle(column, "Manter a tela ligada", "Enquanto assiste.", S.KeepScreenOn, v => S.KeepScreenOn = v);
@@ -236,8 +209,8 @@ public sealed class SettingsPage : ScrollPage
                 break;
             case "controle":
                 K.Section(column, "Como tocar");
-                column.AddView(K.Chips(K.Chip("Touchpad", S.ControlMode == TouchControl.Touchpad, () => { S.ControlMode = TouchControl.Touchpad; Core.Save(); Refresh(); }),
-                    K.Chip("Toque direto", S.ControlMode == TouchControl.Direct, () => { S.ControlMode = TouchControl.Direct; Core.Save(); Refresh(); })), K.Gap(8));
+                column.AddView(K.Segments(("Touchpad", S.ControlMode == TouchControl.Touchpad, () => { S.ControlMode = TouchControl.Touchpad; Core.Save(); Refresh(); }, Resource.Drawable.ic_mouse),
+                    ("Toque direto", S.ControlMode == TouchControl.Direct, () => { S.ControlMode = TouchControl.Direct; Core.Save(); Refresh(); }, null)), K.Gap(8));
                 K.Slider(column, "Velocidade do ponteiro", 0.5, 3, S.PointerSpeed, v => $"{v:0.0}×", v => { S.PointerSpeed = v; Core.Save(); Core.Player?.ApplyControlSettings(); });
                 K.Slider(column, "Velocidade da rolagem", 0.3, 3, S.ScrollSpeed, v => $"{v:0.0}×", v => { S.ScrollSpeed = v; Core.Save(); Core.Player?.ApplyControlSettings(); });
                 Toggle(column, "Rolagem natural", "O conteúdo acompanha os dedos.", S.NaturalScroll, v => { S.NaturalScroll = v; Core.Player?.ApplyControlSettings(); });

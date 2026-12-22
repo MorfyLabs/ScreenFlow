@@ -182,6 +182,7 @@ public class ThemeTests
             foreach (var accent in Core.Settings.ColorThemes.All.Select(t => (string?)t.Id).Append(null))
             {
                 var p = MobileThemes.Resolve(choice.Id, true, accent);
+                foreach (var mine in p.Mine) Assert.True(Contrast(p.Text, mine) >= 4.5, $"{choice.Id}/{accent}: minha mensagem");
                 foreach (var back in new[] { p.Background, p.Surface, p.SurfaceRaised })
                 {
                     Assert.True(Contrast(p.Text, back) >= 7, $"{choice.Id}/{accent}: texto");
@@ -198,7 +199,21 @@ public class ThemeTests
     {
         Assert.Equal(MobileThemes.Dark, MobileThemes.Resolve(MobileThemes.System, true).Id);
         Assert.Equal(MobileThemes.Light, MobileThemes.Resolve(MobileThemes.System, false).Id);
-        Assert.Equal(4, MobileThemes.Choices.Select(c => MobileThemes.IconAlias(MobileThemes.Effective(c.Id, true))).Distinct().Count());
+    }
+
+    [Fact]
+    public void Every_pc_color_repaints_the_whole_app_and_has_its_icon()
+    {
+        var dark = MobileThemes.Options(MobileThemes.Dark);
+        Assert.Equal(12, dark.Count);
+        Assert.Equal(12, dark.Select(o => MobileThemes.IconAlias(o.Mode, o.Color)).Distinct().Count());
+        foreach (var mode in new[] { MobileThemes.Dark, MobileThemes.Light })
+            Assert.Equal(10, Core.Settings.ColorThemes.All.Select(c => MobileThemes.Resolve(mode, true, c.Id).Background).Distinct().Count());
+        foreach (var option in dark.Concat(MobileThemes.Options(MobileThemes.Light))) Assert.Contains(MobileThemes.IconAlias(option.Mode, option.Color), MobileThemes.IconAliases);
+        // Sempre há exatamente um tema marcado, em qualquer combinação guardada.
+        foreach (var theme in MobileThemes.Choices)
+            foreach (var accent in Core.Settings.ColorThemes.All.Select(c => (string?)c.Id).Append(null))
+                Assert.Single(MobileThemes.Options(theme.Id), o => MobileThemes.IsActive(o, theme.Id, accent));
     }
 }
 
@@ -218,4 +233,34 @@ public class LinkTests
     [Fact]
     public void Private_room_code_round_trips()
         => Assert.Equal(LinkKind.PrivateRoom, InviteLinks.Parse(InviteLinks.ForCode(Core.Room.RoomInvite.Create(Guid.NewGuid()).ToCode())).Kind);
+}
+
+public class ChatTextTests
+{
+    [Fact]
+    public void Quote_survives_the_trip_and_plain_text_is_untouched()
+    {
+        Assert.Equal(("Ana", "vem jogar: agora?", "bora\nsim"), DirectQuote.Split(DirectQuote.Compose("Ana", "vem jogar: agora?", "bora\nsim")));
+        Assert.Equal((null, "", "↪ sem citação"), DirectQuote.Split("↪ sem citação"));
+        Assert.Equal((null, "", "oi"), DirectQuote.Split("oi"));
+    }
+
+    [Theory]
+    [InlineData("😂", true)]
+    [InlineData("❤️👍", true)]
+    [InlineData("👨‍👩‍👧", true)]
+    [InlineData("oi 😂", false)]
+    [InlineData("123", false)]
+    [InlineData("😂😂😂😂", false)]
+    public void Big_emoji(string text, bool big) => Assert.Equal(big, ChatText.IsBigEmoji(text));
+
+    [Fact]
+    public void Times_in_the_list()
+    {
+        var now = new DateTime(2026, 12, 22, 20, 0, 0);
+        Assert.Equal("09:05", ChatText.When(new DateTimeOffset(new DateTime(2026, 12, 22, 9, 5, 0)), now));
+        Assert.Equal("Ontem", ChatText.When(new DateTimeOffset(new DateTime(2026, 12, 21, 23, 59, 0)), now));
+        Assert.Equal("Sábado", ChatText.When(new DateTimeOffset(new DateTime(2026, 12, 19, 9, 0, 0)), now));
+        Assert.Equal("1 de dezembro de 2026", ChatText.Day(new DateTime(2026, 12, 1), now));
+    }
 }

@@ -36,7 +36,7 @@ public sealed class NetworkPage : ScrollPage
         K.Heading(column, "Rede", "Conexões", "Na mesma rede, tudo se encontra sozinho. De longe, use um servidor ScreenFlow ou uma VPN sua.");
         K.Section(column, "Endereços deste celular");
         var addresses = Addresses().ToList();
-        if (addresses.Count == 0) K.Empty(column, "Sem rede", "Ligue o Wi-Fi ou a VPN.");
+        if (addresses.Count == 0) K.Empty(column, "Sem rede", "Ligue o Wi-Fi ou a VPN.", Resource.Drawable.ic_network);
         foreach (var (name, address) in addresses)
             K.Item(column, K.IconTile(Resource.Drawable.ic_network, K.P.CameraGradient), address, name, click: () => Host.Copy("Endereço", address));
         if (Core.NetworkProblem is { } problem) K.Empty(column, "Problema na rede", problem);
@@ -45,7 +45,7 @@ public sealed class NetworkPage : ScrollPage
         var server = Core.Settings.ServerAddress;
         var status = string.IsNullOrEmpty(server) ? "Não usado. Toque para informar o endereço do seu servidor."
             : Core.ServerProblem ?? (Core.Local.ServerStatus is { } state ? state.Text : Core.ServerControl is not null ? "Endereço encontrado" : "Procurando…");
-        K.Item(column, K.IconTile(Resource.Drawable.ic_network, K.P.AccentGradient), string.IsNullOrEmpty(server) ? "Configurar servidor" : server, status, click: async () =>
+        K.Item(column, K.IconTile(Resource.Drawable.ic_server, K.P.AccentGradient), string.IsNullOrEmpty(server) ? "Configurar servidor" : server, status, click: async () =>
         {
             var answer = await K.Form("Servidor ScreenFlow", "Deixe o endereço vazio para não usar.", "Salvar",
                 ("endereço[:porta]", server ?? "", InputTypes.ClassText | InputTypes.TextVariationUri),
@@ -69,8 +69,8 @@ public sealed class NetworkPage : ScrollPage
         else
         {
             column.AddView(K.Even(
-                K.Button("Criar sala privada", () => { var created = Core.CreatePrivateRoom(); Host.Copy("Convite", InviteLinks.ForCode(created.ToCode())); Refresh(); }, ButtonKind.Secondary, Resource.Drawable.ic_lock),
-                K.Button("Colar convite", async () => { if (await K.Prompt("Convite", "screenflow://convite/…") is { Length: > 0 } text) Host.OpenLink(text.Contains("://") ? text : InviteLinks.ForCode(text)); }, ButtonKind.Secondary)), K.Gap(10));
+                K.Button("Sala privada", () => { var created = Core.CreatePrivateRoom(); Host.Copy("Convite", InviteLinks.ForCode(created.ToCode())); Refresh(); }, ButtonKind.Secondary, Resource.Drawable.ic_lock),
+                K.Button("Usar convite", async () => { if (await K.Prompt("Convite", "screenflow://convite/…") is { Length: > 0 } text) Host.OpenLink(text.Contains("://") ? text : InviteLinks.ForCode(text)); }, ButtonKind.Secondary, Resource.Drawable.ic_link)), K.Gap(10));
         }
 
         K.Section(column, "Entrar numa rede com senha");

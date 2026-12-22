@@ -38,5 +38,32 @@
     <activity-alias android:name="com.morfy3d.screenflow.IconViolet" android:targetActivity="com.morfy3d.screenflow.MainActivity" android:exported="true" android:enabled="false" android:icon="@mipmap/ic_launcher_violet" android:label="ScreenFlow">
       <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
     </activity-alias>
+    <activity-alias android:name="com.morfy3d.screenflow.IconCiano" android:targetActivity="com.morfy3d.screenflow.MainActivity" android:exported="true" android:enabled="false" android:icon="@mipmap/ic_launcher_ciano" android:label="ScreenFlow">
+      <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+    </activity-alias>
+    <activity-alias android:name="com.morfy3d.screenflow.IconAzul" android:targetActivity="com.morfy3d.screenflow.MainActivity" android:exported="true" android:enabled="false" android:icon="@mipmap/ic_launcher_azul" android:label="ScreenFlow">
+      <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+    </activity-alias>
+    <activity-alias android:name="com.morfy3d.screenflow.IconVioleta" android:targetActivity="com.morfy3d.screenflow.MainActivity" android:exported="true" android:enabled="false" android:icon="@mipmap/ic_launcher_violeta" android:label="ScreenFlow">
+      <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+    </activity-alias>
+    <activity-alias android:name="com.morfy3d.screenflow.IconRoxo" android:targetActivity="com.morfy3d.screenflow.MainActivity" android:exported="true" android:enabled="false" android:icon="@mipmap/ic_launcher_roxo" android:label="ScreenFlow">
+      <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+    </activity-alias>
+    <activity-alias android:name="com.morfy3d.screenflow.IconRosa" android:targetActivity="com.morfy3d.screenflow.MainActivity" android:exported="true" android:enabled="false" android:icon="@mipmap/ic_launcher_rosa" android:label="ScreenFlow">
+      <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+    </activity-alias>
+    <activity-alias android:name="com.morfy3d.screenflow.IconVermelho" android:targetActivity="com.morfy3d.screenflow.MainActivity" android:exported="true" android:enabled="false" android:icon="@mipmap/ic_launcher_vermelho" android:label="ScreenFlow">
+      <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+    </activity-alias>
+    <activity-alias android:name="com.morfy3d.screenflow.IconLaranja" android:targetActivity="com.morfy3d.screenflow.MainActivity" android:exported="true" android:enabled="false" android:icon="@mipmap/ic_launcher_laranja" android:label="ScreenFlow">
+      <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+    </activity-alias>
+    <activity-alias android:name="com.morfy3d.screenflow.IconAmarelo" android:targetActivity="com.morfy3d.screenflow.MainActivity" android:exported="true" android:enabled="false" android:icon="@mipmap/ic_launcher_amarelo" android:label="ScreenFlow">
+      <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+    </activity-alias>
+    <activity-alias android:name="com.morfy3d.screenflow.IconVerde" android:targetActivity="com.morfy3d.screenflow.MainActivity" android:exported="true" android:enabled="false" android:icon="@mipmap/ic_launcher_verde" android:label="ScreenFlow">
+      <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+    </activity-alias>
   </application>
 </manifest>
