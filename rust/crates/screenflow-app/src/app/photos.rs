@@ -36,10 +36,12 @@ impl App {
             let who = person.map_or_else(|| "eu".to_owned(), |id| id.simple().to_string());
             gone.remove(&who);
             self.shell.set_photo(&who, Some(texture.clone()));
+            self.calls.gradients.set_photo(&who, Some(texture.clone()));
             self.photos.shown.insert(who);
         }
         for who in gone {
             self.shell.set_photo(&who, None);
+            self.calls.gradients.set_photo(&who, None);
         }
         ctx.request_repaint();
     }

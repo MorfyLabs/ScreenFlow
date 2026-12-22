@@ -127,6 +127,11 @@ impl Server {
         self.room.as_ref()
     }
 
+    /// O nome do servidor (nada: a sala da rede).
+    pub fn name(&self) -> Option<&str> {
+        None
+    }
+
     pub fn people(&self) -> &[Person] {
         &self.people
     }
@@ -415,6 +420,37 @@ impl Server {
         if let Some(row) = self.text.get_mut(&self.current) {
             row.unread = 0;
         }
+    }
+
+    /// Marca como lido um canal que não está aberto (o menu dele).
+    pub fn mark_channel_read(&mut self, key: &str) {
+        if let Some(row) = self.text.get_mut(key) {
+            row.unread = 0;
+        }
+    }
+
+    /// Um servidor por rede (e não a sala da rede).
+    pub fn is_space(&self) -> bool {
+        false
+    }
+
+    /// O nome do canal como ele aparece.
+    pub fn display_name(&self, channel: &RoomChannel) -> String {
+        channel.name.clone()
+    }
+
+    /// Dá para mudar o nome do canal e apagá-lo.
+    pub fn can_edit(&self, channel: &RoomChannel) -> bool {
+        let source = match channel.kind {
+            RoomChannelKind::Text => self.text.get(&channel.key()).map(|row| &row.source),
+            RoomChannelKind::Voice => self.voice.iter().find(|row| row.channel.same(channel)).map(|row| &row.source),
+        };
+        matches!(source, Some(ChannelSource::Mine | ChannelSource::OnServer))
+    }
+
+    /// O maior cargo da pessoa neste servidor.
+    pub fn role_title(&self, _person: Uuid) -> Option<String> {
+        None
     }
 
     /// Marca como lidos todos os canais (o menu do servidor).

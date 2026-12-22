@@ -11,6 +11,7 @@ use crate::room::view;
 use crate::ui::toast::ToastKind;
 use egui::Context;
 use screenflow_media::stream_mode::StreamMode;
+use screenflow_room::channels::RoomChannelKind;
 use screenflow_room::log;
 use screenflow_room::notifications::NotificationTarget;
 
@@ -28,11 +29,21 @@ impl App {
             match item {
                 News::Message(arrived) => self.channel_message(ctx, None, &arrived),
                 News::WentLive(person) => self.went_live(ctx, &person),
+                News::Direct(packet, room) => self.direct.receive(&packet, &room),
             }
         }
         self.sync_photos(ctx);
-        if self.rooms.take_changed() {
+        let changed = self.rooms.take_changed();
+        self.sync_direct(ctx, changed);
+        if changed {
             view::fill(&self.rooms, &self.store.current, &Clock::local(), &mut self.model);
+        }
+        if self.direct.take_changed() && self.direct.exists() {
+            let name = &self.store.current.device_name;
+            crate::room::direct::fill(&self.direct, &self.rooms, name, &Clock::local(), &mut self.model);
+            ctx.request_repaint();
+        }
+        if changed {
             ctx.request_repaint();
         }
     }
@@ -64,8 +75,16 @@ impl App {
                 let name = row.channel.name.clone();
                 self.join_voice(ctx, &name, true);
             }
-            // Os menus e as janelas de criar e mudar canais ainda não foram passados para esta versão.
-            _ => log::info("Isso ainda não foi passado para esta versão."),
+            ChannelAction::TextMenu(id) => self.text_channel_menu(ctx, &id),
+            ChannelAction::VoiceMenu(id) => self.voice_channel_menu(ctx, &id),
+            ChannelAction::MemberMenu(id) => {
+                if let Ok(id) = id.parse() {
+                    self.voice_member_menu(ctx, id);
+                }
+            }
+            ChannelAction::CreateText => self.create_channel(RoomChannelKind::Text),
+            ChannelAction::CreateVoice => self.create_channel(RoomChannelKind::Voice),
+            ChannelAction::ServerMenu => self.network_room_menu(ctx),
         }
     }
 
@@ -98,6 +117,22 @@ impl App {
         let direct = self.model.center() == Center::Direct;
         let chat = if direct { &mut self.model.direct_chat } else { &mut self.model.chat };
         match action {
+            ChatAction::Send(text) if direct => self.send_direct(&text),
+            ChatAction::AcceptKey => self.accept_key(),
+            ChatAction::KeepKey => self.direct.keep_key(),
+            ChatAction::Dial => self.dial(ctx),
+            ChatAction::PrivateRoom => self.private_room(ctx),
+            ChatAction::RemoveConversation => {
+                if let Some(peer) = self.direct.current() {
+                    self.remove_conversation(peer);
+                }
+            }
+            ChatAction::MessageMember(id) => {
+                if let Some(person) = id.parse().ok().and_then(|id| self.rooms.person(id)) {
+                    let (id, name) = (person.id, person.name.clone());
+                    self.open_direct(ctx, id, &name);
+                }
+            }
             ChatAction::Send(text) if !direct => match self.rooms.active_mut().send(&text, None, None) {
                 Ok(()) => chat.composer.clear(),
                 // O texto fica na caixa: nada do que foi escrito se perde.
@@ -109,6 +144,20 @@ impl App {
                     let at = egui::pos2(row.max.x - stickers::WIDTH, row.min.y - 8.0 - stickers::HEIGHT);
                     self.model.stickers.open_at(ctx, at);
                 }
+            }
+            ChatAction::OpenProfile(id) => {
+                if let Ok(id) = id.parse() {
+                    self.open_profile(ctx, id);
+                }
+            }
+            ChatAction::PersonMenu(id) => {
+                if let Ok(id) = id.parse() {
+                    self.person_menu(ctx, id);
+                }
+            }
+            ChatAction::Notifications => {
+                let key = self.rooms.active().current().channel.key();
+                self.text_channel_menu(ctx, &key);
             }
             ChatAction::WatchActivity => {
                 if let Some(person) = chat.activity.as_ref().and_then(|a| a.id.parse().ok()) {

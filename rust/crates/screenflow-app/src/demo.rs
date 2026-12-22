@@ -27,6 +27,7 @@ pub fn model() -> Model {
         ..Default::default()
     };
     Model {
+        direct_empty: String::new(),
         version: "v2.0.0".into(),
         page: None,
         call: Default::default(),
@@ -142,6 +143,7 @@ pub fn direct_chat(row: &DirectRow, me: &Me) -> ChatView {
             last,
         ],
         direct: Some(DirectPerson {
+            id: row.id.clone(),
             name: row.name.clone(),
             palette: row.palette,
             online: row.online,

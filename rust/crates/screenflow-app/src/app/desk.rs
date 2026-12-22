@@ -21,7 +21,7 @@ const LOOK_EVERY: Duration = Duration::from_secs(4);
 /// Um programa que saiu da frente ainda conta como a atividade por este tempo.
 const ACTIVITY_MEMORY: Duration = Duration::from_secs(3 * 60);
 /// O aviso dos atalhos que o Windows recusou.
-const HOTKEYS_NOTICE: &str = "hotkeys";
+pub(super) const HOTKEYS_NOTICE: &str = "hotkeys";
 
 /// O que o app sabe do que está fora da janela.
 pub(super) struct DeskState {

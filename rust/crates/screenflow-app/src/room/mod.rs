@@ -1,6 +1,7 @@
 //! A sala de verdade por trás das telas (`RoomService.cs`, `RoomServer.cs` e `RoomRows.cs`), sem a tela e sem o Windows:
 //! as linhas que a tela mostra, os servidores, as mensagens e quem está neles.
 
+pub mod direct;
 pub mod rows;
 pub mod server;
 pub mod service;

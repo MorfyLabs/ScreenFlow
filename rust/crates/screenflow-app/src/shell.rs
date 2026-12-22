@@ -26,6 +26,7 @@ pub enum Action {
     DiscoverServers,
     HomeSection(HomeSection),
     OpenConversation(String),
+    ConversationMenu(String),
     NewConversation,
     ToggleTheme,
     Notifications,
@@ -363,7 +364,7 @@ impl Shell {
 
         let list = Rect::from_min_max(pos2(rect.min.x, y), rect.max);
         let search = model.direct_search.trim().to_lowercase();
-        let rows: Vec<&crate::model::DirectRow> = model.direct.iter().filter(|r| search.is_empty() || r.name.to_lowercase().contains(&search)).collect();
+        let rows: Vec<&crate::model::DirectRow> = model.direct.iter().filter(|r| search.is_empty() || r.name.to_lowercase().contains(&search) || r.preview.to_lowercase().contains(&search)).collect();
         let mut clicked = None;
         ui.scope_builder(UiBuilder::new().max_rect(list), |ui| {
             ui.set_clip_rect(list);
@@ -372,9 +373,16 @@ impl Shell {
                 let left = list.min.x + 8.0;
                 let width = list.width() - 17.0;
                 if rows.is_empty() {
+                    let text = if !model.direct.is_empty() {
+                        format!("Nenhuma conversa com \"{}\".", model.direct_search.trim())
+                    } else if !model.direct_empty.is_empty() {
+                        model.direct_empty.clone()
+                    } else {
+                        "Nenhuma conversa ainda. Para começar, passe o mouse em alguém na lista de quem está no servidor e clique no balão (ou use o botão direito).".into()
+                    };
                     let galley = ui.fonts_mut(|f| {
                         f.layout(
-                            "Nenhuma conversa ainda. Clique no + ou no balão ao lado de alguém do servidor.".into(),
+                            text,
                             font(12.0, Weight::Regular),
                             solid(theme, "TextSubtle"),
                             width - 16.0,
@@ -429,16 +437,17 @@ impl Shell {
                         let (preview, key) = if row.key_changed { ("A chave da pessoa mudou: confira antes", "Amber") } else { (row.status_text.as_str(), "TextSubtle") };
                         widgets::text_trimmed(ui, pos2(text_x, name_y + 18.0), preview, font(11.5, Weight::Regular), solid(theme, key), max_w);
                     }
+                    let response = if row.preview.is_empty() { response } else { response.on_hover_text(&row.preview) };
                     if response.clicked() {
-                        clicked = Some(row.id.clone());
+                        clicked = Some(Action::OpenConversation(row.id.clone()));
+                    } else if response.secondary_clicked() {
+                        clicked = Some(Action::ConversationMenu(row.id.clone()));
                     }
                 }
                 ui.add_space(12.0);
             });
         });
-        if let Some(id) = clicked {
-            self.actions.push(Action::OpenConversation(id));
-        }
+        self.actions.extend(clicked);
     }
 
     fn user_dock(&mut self, ui: &mut Ui, rect: Rect, model: &Model) {

@@ -1,12 +1,13 @@
 //! As salas deste PC por trás da tela (`RoomService.cs`): a porta dividida, a sala da rede e o que ela avisa. A rede roda
 //! nas threads dela; o que ela avisa entra numa fila, que só a thread da tela esvazia ([`RoomService::poll`]).
 
+use super::direct::Routes;
 use super::rows::Person;
 use super::server::{Arrived, Server, peer_volume, save};
 use crate::pictures::Faces;
 use screenflow_media::sticker_library::StickerLibrary;
 use screenflow_protocol::control::StreamMode;
-use screenflow_netroom::room::MicrophoneOpener;
+use screenflow_netroom::room::{MicrophoneOpener, RoomDirectPacket};
 use screenflow_netroom::{NetworkRoom, RoomEvent, RoomHub, RoomLocalState, RoomOptions};
 use screenflow_room::blob::{MAX_AVATAR_BYTES, RoomBlobRef};
 use screenflow_room::blob_store::RoomBlobStore;
@@ -47,6 +48,9 @@ pub struct RoomSetup {
     /// A pasta de dados do ScreenFlow.
     pub data: PathBuf,
     pub stickers: Arc<StickerLibrary>,
+    /// A chave do chat privado que as salas anunciam, e por onde ele manda.
+    pub identity_key: Option<String>,
+    pub routes: Routes,
     /// Quem abre a caixa de som e o microfone da voz (nada: sem voz).
     pub speaker: Option<OutputOpener>,
     pub microphone: Option<MicrophoneOpener>,
@@ -55,12 +59,24 @@ pub struct RoomSetup {
 }
 
 /// O que aconteceu na sala e pode virar aviso.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone)]
 pub enum News {
     /// Uma mensagem de outra pessoa, num canal que avisa.
     Message(Box<Arrived>),
     /// Alguém começou a transmitir.
     WentLive(Box<Person>),
+    /// Um pacote do chat privado, e a sala por onde ele veio (a confirmação volta por ela).
+    Direct(Box<RoomDirectPacket>, Arc<NetworkRoom>),
+}
+
+impl std::fmt::Debug for News {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Message(arrived) => write!(f, "Message({arrived:?})"),
+            Self::WentLive(person) => write!(f, "WentLive({person:?})"),
+            Self::Direct(packet, _) => write!(f, "Direct({})", packet.sender),
+        }
+    }
 }
 
 /// O que este PC está transmitindo e assistindo, para a sala.
@@ -84,6 +100,7 @@ pub struct RoomService {
     self_id: Uuid,
     /// A sala da rede: todo mundo com o ScreenFlow aberto no Radmin, no Tailscale ou na mesma rede.
     open: Server,
+    routes: Routes,
     hub: Option<Arc<RoomHub>>,
     sender: Sender<RoomEvent>,
     events: Receiver<RoomEvent>,
@@ -108,14 +125,14 @@ pub struct RoomService {
 
 impl RoomService {
     pub fn new(setup: RoomSetup, store: &mut SettingsStore) -> Self {
-        // As configurações abertas sempre têm o id deste PC (`AppSettings::normalize`).
-        let self_id = store.current.instance_id.as_deref().and_then(text::parse_guid_n).unwrap_or_else(Uuid::new_v4);
+        let self_id = self_id(&store.current);
         let (sender, events) = channel();
         let faces = Faces::open(setup.data.join("fotos.txt"));
         let keep = store.current.avatar_id.clone().into_iter().chain(faces.iter().map(|(_, photo)| photo.to_owned())).collect();
         let mut service = Self {
             self_id,
             open: Server::new(self_id, &store.current),
+            routes: setup.routes.clone(),
             hub: None,
             sender,
             events,
@@ -154,11 +171,28 @@ impl RoomService {
             room.add_manual_peer(address, None);
         }
         self.open.attach(room, store);
+        self.publish_routes();
+    }
+
+    /// Alguém que está numa das salas agora.
+    pub fn person(&self, id: Uuid) -> Option<&Person> {
+        self.servers().find_map(|server| server.people().iter().find(|p| p.id == id))
+    }
+
+    /// As salas por onde o chat privado manda: a do chat primeiro.
+    fn publish_routes(&self) {
+        self.routes.set(self.servers().filter_map(|server| server.room().cloned()).collect());
+    }
+
+    /// Todas as salas, a aberta no chat primeiro.
+    pub fn servers(&self) -> impl Iterator<Item = &Server> {
+        std::iter::once(&self.open)
     }
 
     fn options(&self, setup: &RoomSetup, port: u16) -> RoomOptions {
         let mut options = RoomOptions::new(self.self_id, port);
         options.version = setup.version.clone();
+        options.identity_key = setup.identity_key.clone();
         options.voice_output = setup.speaker.clone();
         options.microphone = setup.microphone.clone();
         if setup.network == Network::Loopback {
@@ -238,6 +272,7 @@ impl RoomService {
     /// Avisa que saiu e fecha as salas e a porta.
     pub fn stop(&mut self, settings: &AppSettings) {
         self.open.stop(settings);
+        self.publish_routes();
         if let Some(hub) = self.hub.take() {
             hub.dispose();
         }
@@ -308,12 +343,13 @@ impl RoomService {
                 RoomEvent::ServerChanged => server = true,
                 RoomEvent::MessageReceived(message) => news.extend(self.open.receive(&store.current, message, front).map(|arrived| News::Message(Box::new(arrived)))),
                 RoomEvent::MessageDeleted(author, id) => self.open.remove_message(author, id),
+                RoomEvent::DirectReceived(packet) => news.extend(self.open.room().cloned().map(|room| News::Direct(Box::new(packet), room))),
                 RoomEvent::BlobReceived(..) => self.photos_changed = true,
                 RoomEvent::KeyChanged(invite) => {
                     store.current.private_room_code = Some(invite.to_code());
                     save(store, "a chave nova da sala privada");
                 }
-                // O que ainda não tem tela nesta versão (mensagens diretas, enquetes, Palco, transmissões por perto…).
+                // O que ainda não tem tela nesta versão (enquetes, Palco, transmissões por perto…).
                 _ => {}
             }
         }
@@ -424,6 +460,37 @@ impl RoomService {
     /// Ligando o microfone para entrar na voz.
     pub fn joining(&self) -> bool {
         self.joining
+    }
+
+    /// O nome do canal de voz em que você está, como ele aparece.
+    pub fn voice_name(&self) -> Option<String> {
+        let channel = self.open.voice_channel()?;
+        Some(if call::is_call_channel(Some(&channel)) { "chamada privada".into() } else { channel })
+    }
+
+    /// O programa que os outros veem você usando.
+    pub fn activity(&self) -> Option<&str> {
+        self.activity.as_deref()
+    }
+
+    /// Bloqueia (ou desbloqueia) alguém só para você: nada dessa pessoa chega mais.
+    pub fn set_blocked(&mut self, store: &mut SettingsStore, id: Uuid, blocked: bool) {
+        let key = id.simple().to_string();
+        let list = &mut store.current.blocked_peers;
+        list.retain(|peer| *peer != key);
+        if blocked {
+            list.push(key);
+        }
+        save(store, "quem está bloqueado");
+        for room in self.servers().filter_map(|server| server.room()) {
+            room.set_blocked(id, blocked);
+        }
+        self.changed = true;
+    }
+
+    /// O canal de voz em que você está.
+    pub fn voice_channel(&self) -> Option<String> {
+        self.open.voice_channel()
     }
 
     /// A linha da voz na dica do ícone perto do relógio.
@@ -586,6 +653,11 @@ impl RoomService {
         }
         Ok(())
     }
+}
+
+/// O id deste PC nas salas. As configurações abertas sempre têm um (`AppSettings::normalize`).
+pub fn self_id(settings: &AppSettings) -> Uuid {
+    settings.instance_id.as_deref().and_then(text::parse_guid_n).unwrap_or_else(Uuid::new_v4)
 }
 
 /// Abre a pasta das fotos e imagens e tira dela, numa thread, o que é velho e de ninguém.

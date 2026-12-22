@@ -86,6 +86,8 @@ pub struct DirectRow {
     pub unread: u32,
     pub selected: bool,
     pub key_changed: bool,
+    /// O começo da última mensagem (a dica da linha, e a busca também procura nele).
+    pub preview: String,
 }
 
 /// Você: o cartão embaixo da coluna.
@@ -171,6 +173,8 @@ pub struct Model {
     pub servers: Vec<RailServer>,
     pub direct: Vec<DirectRow>,
     pub direct_unread: u32,
+    /// Por que o chat privado não abriu (vazio: abriu).
+    pub direct_empty: String,
     /// O Início (mensagens diretas) está aberto na coluna.
     pub showing_direct: bool,
     /// A chamada, "Assistir" ou "Transmitir" no centro (nada: a conversa ou o Início).
@@ -242,6 +246,9 @@ pub struct ChatView {
     pub empty: Option<Card>,
     /// A sala não está funcionando: este cartão aparece no lugar dos canais, da conversa e dos membros.
     pub blocked: Option<Card>,
+    pub banner: Option<KeyBanner>,
+    /// As chamadas privadas deste PC (nada: não funcionam, e os botões não aparecem).
+    pub call: Option<CallButtons>,
     /// O aviso embaixo da caixa de escrever (quem está numa versão antiga e não vê este canal).
     pub hint: String,
     /// A caixa de escrever está desligada, com este texto no lugar da dica.
@@ -274,6 +281,13 @@ impl ChatView {
     }
 }
 
+/// A pessoa da conversa apareceu com outra chave (`KeyBanner`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct KeyBanner {
+    pub title: String,
+    pub text: String,
+}
+
 /// Um título e um texto.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Card {
@@ -298,9 +312,19 @@ impl Default for Follow {
     }
 }
 
+/// O que os botões de chamada da conversa privada mostram.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CallButtons {
+    /// Você já está numa chamada.
+    pub busy: bool,
+    /// Você criou a sala privada de agora: o botão convida.
+    pub hosting: bool,
+}
+
 /// A pessoa de uma mensagem direta (o topo e o `DirectProfileCard`).
 #[derive(Clone, Debug, Default)]
 pub struct DirectPerson {
+    pub id: String,
     pub name: String,
     pub palette: usize,
     pub online: bool,
@@ -500,6 +524,8 @@ pub struct FriendRow {
     pub online: bool,
     /// O que a pessoa está fazendo ("Jogando…", "Online · sala"); vazio: nada.
     pub activity: String,
+    /// Mostra um jogo ou programa agora.
+    pub doing: bool,
     pub live: bool,
     /// Transmite só som (festa de música).
     pub party: bool,
@@ -531,7 +557,7 @@ impl FriendRow {
 
     /// Aparece em "Ativo agora": amigo online transmitindo, na voz ou fazendo algo.
     pub fn is_active(&self) -> bool {
-        self.is_friend() && self.online && (self.live || self.in_voice || !self.activity.is_empty())
+        self.is_friend() && self.online && (self.live || self.in_voice || self.doing)
     }
 
     pub fn is_screen_live(&self) -> bool {

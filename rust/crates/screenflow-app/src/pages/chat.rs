@@ -2,6 +2,8 @@
 //! canal e a busca, as mensagens agrupadas por autor com a linha do dia, a caixa de escrever e, à direita, a atividade e
 //! as pessoas agrupadas pelo cargo.
 
+mod strips;
+
 use crate::model::{Activity, Card, ChatView, Delivery, DirectPerson, Follow, MemberRow, Message};
 use crate::theme::{Theme, tokens};
 use crate::ui::avatar::{self, Avatar};
@@ -42,10 +44,15 @@ pub enum ChatAction {
     OpenImage(String),
     MessageMenu(String),
     OpenProfile(String),
+    PersonMenu(String),
     MessageMember(String),
     WatchActivity,
     /// "Apagar a conversa deste PC" no cartão da pessoa.
     RemoveConversation,
+    AcceptKey,
+    KeepKey,
+    Dial,
+    PrivateRoom,
 }
 
 /// Ícones da conversa.
@@ -80,7 +87,7 @@ pub fn show(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, chat: &mut Ch
     self::header(ui, theme, gradients, header, chat, &mut actions);
     widgets::divider(ui, theme, Rect::from_min_size(pos2(header.min.x, header.max.y - 1.0), vec2(header.width(), 1.0)));
 
-    let block = Block::measure(ui, card.width(), chat);
+    let block = Block::measure(ui, theme, card.width(), chat);
     let composer = Rect::from_min_max(pos2(card.min.x, card.max.y - block.height()), card.max);
     let list = Rect::from_min_max(pos2(card.min.x, header.max.y), pos2(card.max.x, composer.min.y));
     messages(ui, theme, gradients, list, chat, &mut actions);
@@ -134,10 +141,29 @@ fn direct_header(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, inner: R
     let cy = inner.center().y;
     let toggle = Rect::from_min_size(pos2(inner.max.x - 32.0, cy - 16.0), vec2(32.0, 32.0));
     people_toggle(ui, theme, toggle, chat, "Mostrar ou esconder quem é a pessoa da conversa", actions);
-    let limit = toggle.min.x - 8.0;
+    let mut limit = toggle.min.x - 8.0;
     let Some(person) = &chat.direct else { return };
+    if let Some(call) = chat.call.filter(|_| person.has_key) {
+        let (room, room_tip) = if call.hosting {
+            ("👥 Convidar para a sala", format!("Convida {} para a sala privada que você criou", person.name))
+        } else {
+            ("👥 Criar sala privada", format!("Cria uma sala privada de voz e convida {}", person.name))
+        };
+        let dial_tip = if call.busy { "Você já está numa chamada".to_owned() } else { format!("Ligar para {} (chamada de voz cifrada)", person.name) };
+        let list = [(room, room_tip, call.hosting || !call.busy, ChatAction::PrivateRoom), ("📞 Ligar", dial_tip, !call.busy, ChatAction::Dial)];
+        for (label, tip, enabled, action) in list {
+            let width = widgets::button_width(ui, label, 12.5, 12.0);
+            let rect = Rect::from_min_size(pos2(limit - width, cy - 15.0), vec2(width, 30.0));
+            let response = ui.add_enabled_ui(enabled, |ui| widgets::button(ui, theme, rect, label, 12.5)).inner;
+            if response.on_hover_text(&tip).on_disabled_hover_text(&tip).clicked() {
+                actions.push(action);
+            }
+            limit = rect.min.x - 8.0;
+        }
+    }
     let face = Rect::from_min_size(pos2(inner.min.x, cy - 11.0), vec2(22.0, 22.0));
-    avatar::paint(ui.painter(), gradients, face, &Avatar { name: &person.name, palette: person.palette, photo: None, font_size: 9.0 });
+    let photo = gradients.photo(&person.id);
+    avatar::paint(ui.painter(), gradients, face, &Avatar { name: &person.name, palette: person.palette, photo, font_size: 9.0 });
     let status = if person.online { avatar::Status::Online } else { avatar::Status::Invisible };
     avatar::status_dot(ui.painter(), theme, face, status, "ChatGlass", 8.0, 2.0);
     let title_x = face.max.x + 9.0;
@@ -452,6 +478,8 @@ fn message_row(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect
 
 /// As medidas do que fica embaixo das mensagens. A caixa cresce com o texto (para cima), até rolar por dentro.
 struct Block {
+    /// O que vai em cima da caixa: avisos, anexos…
+    strips: f32,
     /// A largura do campo de texto.
     field: f32,
     /// A altura de uma linha do campo.
@@ -466,17 +494,17 @@ struct Block {
 const FOOTER: f32 = 6.0 + 17.0;
 
 impl Block {
-    fn measure(ui: &Ui, width: f32, chat: &ChatView) -> Self {
+    fn measure(ui: &Ui, theme: &Theme, width: f32, chat: &ChatView) -> Self {
         // As margens da caixa, o anexar e, à direita, figurinhas, GIF, microfone e enviar.
         let field = width - 2.0 * (16.0 + 6.0) - (34.0 + 2.0) - 3.0 * (34.0 + 2.0) - (34.0 + 4.0);
         let f = font(tokens::FONT_SIZE_BODY, Weight::Regular);
         let line = ui.fonts_mut(|fonts| fonts.row_height(&f));
         let text = layout(ui, &chat.composer, f, Color32::PLACEHOLDER, field - 2.0 * FIELD_PADDING).size().y;
-        Block { field, line, height: (text + 14.0).clamp(FIELD_MIN, FIELD_MAX), footer: !chat.hint.is_empty() || !counter(chat).is_empty() }
+        Block { field, line, strips: strips::height(ui, theme, width - 32.0, chat), height: (text + 14.0).clamp(FIELD_MIN, FIELD_MAX), footer: !chat.hint.is_empty() || !counter(chat).is_empty() }
     }
 
     fn height(&self) -> f32 {
-        1.0 + 12.0 + self.height + 8.0 + if self.footer { FOOTER } else { 0.0 } + 10.0
+        1.0 + 12.0 + self.strips + self.height + 8.0 + if self.footer { FOOTER } else { 0.0 } + 10.0
     }
 }
 
@@ -495,7 +523,8 @@ fn take_enter(input: &mut egui::InputState) -> bool {
 
 fn composer(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect, block: &Block, chat: &mut ChatView, actions: &mut Vec<ChatAction>) {
     widgets::divider(ui, theme, Rect::from_min_size(rect.min, vec2(rect.width(), 1.0)));
-    let boxed = Rect::from_min_size(rect.min + vec2(16.0, 1.0 + 12.0), vec2(rect.width() - 32.0, block.height + 8.0));
+    strips::show(ui, theme, gradients, rect.min + vec2(16.0, 1.0 + 12.0), rect.width() - 32.0, chat, actions);
+    let boxed = Rect::from_min_size(rect.min + vec2(16.0, 1.0 + 12.0 + block.strips), vec2(rect.width() - 32.0, block.height + 8.0));
     ui.painter().rect_filled(boxed, 10.0, solid(theme, "SurfaceRaised"));
     chat.composer_row = Some(boxed);
     let row = Rect::from_min_max(boxed.min + vec2(6.0, 4.0), boxed.max - vec2(6.0, 4.0));
@@ -701,6 +730,8 @@ fn member_row(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, left: f32, 
         actions.push(ChatAction::MessageMember(member.id.clone()));
     } else if response.clicked() && !member.offline {
         actions.push(ChatAction::OpenProfile(member.id.clone()));
+    } else if response.secondary_clicked() && !member.offline {
+        actions.push(ChatAction::PersonMenu(member.id.clone()));
     }
 }
 
@@ -721,7 +752,8 @@ fn profile(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect, pe
             ui.add_space(24.0);
             let (slot, _) = ui.allocate_exact_size(vec2(inner.width(), 72.0), Sense::hover());
             let face = Rect::from_center_size(pos2(cx, slot.center().y), vec2(72.0, 72.0));
-            avatar::paint(ui.painter(), gradients, face, &Avatar { name: &person.name, palette: person.palette, photo: None, font_size: 26.0 });
+            let photo = gradients.photo(&person.id);
+            avatar::paint(ui.painter(), gradients, face, &Avatar { name: &person.name, palette: person.palette, photo, font_size: 26.0 });
             let status = if person.online { avatar::Status::Online } else { avatar::Status::Invisible };
             avatar::status_dot(ui.painter(), theme, face, status, "Surface", 20.0, 3.5);
             ui.add_space(12.0);

@@ -5,6 +5,8 @@ pub mod avatar;
 pub mod dialog;
 pub mod fonts;
 pub mod form;
+pub mod menu;
+pub mod popover;
 pub mod mixer;
 pub mod logo;
 mod logo_paths;

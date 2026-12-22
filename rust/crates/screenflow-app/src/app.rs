@@ -6,12 +6,17 @@ mod calls;
 mod desk;
 mod direct;
 mod jobs;
+mod menus;
 mod notices;
 mod photos;
+mod private_calls;
 mod rooms;
 mod transmit;
 mod voice;
 mod watch;
+mod channel_menus;
+mod people;
+mod windows;
 
 use crate::model::{Center, Columns, Model};
 use crate::pages::notices::NoticeAction;
@@ -20,6 +25,7 @@ use crate::pages::settings::{self, Nav, SettingsAction};
 use crate::pages::stickers::{self, StickerAction};
 use crate::pages::updates::{UpdatesAction, UpdatesView, friendly};
 use crate::platform::Platform;
+use crate::room::direct::DirectService;
 use crate::room::service::{Network, RoomService, RoomSetup};
 use crate::shell::{Action, Shell};
 use crate::sounds::SoundPlayer;
@@ -101,6 +107,13 @@ pub struct App {
     machine: String,
     /// As salas de verdade: quem está na rede, os canais e as conversas.
     rooms: RoomService,
+    direct: DirectService,
+    /// O que ficou escrito pela metade em cada conversa privada.
+    drafts: HashMap<Uuid, String>,
+    menu: Option<menus::OpenMenu>,
+    /// As janelas com conteúdo próprio, a de cima por último.
+    windows: Vec<Box<dyn windows::Window>>,
+    calls: private_calls::PrivateCalls,
     /// O chat estava na frente de quem usa no último quadro (para marcar como lido ao voltar para ele).
     chat_in_front: bool,
     /// As figurinhas deste PC (a mesma pasta da versão em C#) e as já abertas para a tela.
@@ -167,11 +180,15 @@ impl App {
             move || ctx.request_repaint()
         };
         let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(wake);
+        let direct = if setup.network == Network::Off { DirectService::off() } else { DirectService::open(crate::room::service::self_id(&store.current), &setup.data, &mut store) };
+        let self_id = crate::room::service::self_id(&store.current);
         let room = RoomSetup {
             network: setup.network,
             version,
             data: setup.data.clone(),
             stickers: stickers.clone(),
+            identity_key: direct.public_key(),
+            routes: direct.routes().clone(),
             speaker: setup.platform.output(OutputRole::VOICE),
             microphone: setup.platform.microphone(),
             wake: wake.clone(),
@@ -197,6 +214,11 @@ impl App {
             images: settings::Images::default(),
             machine: screenflow_settings::dotnet::machine_name(),
             rooms,
+            calls: private_calls::PrivateCalls::new(self_id, &direct),
+            direct,
+            drafts: HashMap::new(),
+            menu: None,
+            windows: Vec::new(),
             chat_in_front: false,
             stickers,
             data: setup.data,
@@ -238,6 +260,7 @@ impl App {
             self.save("as escolhas do player");
         }
         self.sync_rooms(ctx);
+        self.sync_calls(ctx);
         self.sync_desk(ctx);
     }
 
@@ -246,6 +269,7 @@ impl App {
         let ctx = ui.ctx().clone();
         // Escondida perto do relógio, a janela não gasta a placa de vídeo: o resto do trabalho é do `logic`.
         self.show_player_windows(&ctx);
+        self.show_call_window(&ctx);
         if self.desk.hidden {
             return self.sync_control();
         }
@@ -311,6 +335,8 @@ impl App {
         self.show_settings(ui, &ctx);
         self.show_picker(ui, &ctx);
         self.show_remote_control(ui, &ctx);
+        self.show_windows(ui, &ctx);
+        self.show_menu(ui, &ctx);
         self.show_asks(ui, &ctx);
         self.show_toasts(ui, &ctx);
         for action in std::mem::take(&mut self.shell.actions) {
@@ -328,19 +354,6 @@ impl App {
         }
     }
 
-    fn home_action(&mut self, ctx: &egui::Context, action: crate::pages::home::HomeAction) {
-        use crate::pages::home::HomeAction;
-        match action {
-            HomeAction::Tab(tab) => crate::pages::home::select_tab(&mut self.model.home, &mut self.model.home_section, tab),
-            HomeAction::Watch(id) => {
-                if let Ok(person) = Uuid::parse_str(&id) {
-                    self.watch_person(ctx, person);
-                }
-            }
-            _ => log::info("Isso ainda não foi passado para esta versão."),
-        }
-    }
-
     /// Avisa as salas que saiu e grava o que faltou do histórico das notificações ao fechar.
     pub fn on_exit(&mut self) {
         self.platform.set_tray(None);
@@ -349,6 +362,7 @@ impl App {
         if self.save_at.is_some() {
             self.save("as escolhas do player");
         }
+        self.end_calls();
         self.rooms.stop(&self.store.current);
         if let Some(persistence) = &mut self.persistence {
             persistence.close();
@@ -576,9 +590,9 @@ impl App {
                 self.model.settings.open = false;
                 self.open_transmit(ctx);
             }
+            SettingsAction::OpenPresence => self.open_presence_settings(),
             // Ainda não passados para a versão em Rust: não fazem nada em vez de fingir.
             SettingsAction::AutoConfigure
-            | SettingsAction::OpenPresence
             | SettingsAction::MicTest
             | SettingsAction::MicMonitor
             | SettingsAction::Archive(_)
@@ -657,21 +671,28 @@ impl App {
                 self.store.current.theme = i32::from(mode == Mode::Light);
                 self.save("o tema");
             }
-            Action::OpenDirect => {
-                self.model.showing_direct = true;
-                self.model.page = None;
+            Action::OpenDirect => self.show_home(crate::model::HomeTab::Available),
+            Action::OpenConversation(id) => {
+                if let Ok(peer) = id.parse() {
+                    self.open_conversation(ctx, peer);
+                }
             }
+            Action::ConversationMenu(id) => {
+                if let Ok(peer) = id.parse() {
+                    self.conversation_menu(ctx, peer);
+                }
+            }
+            Action::EditProfile => self.status_menu(ctx),
+            Action::NewConversation => self.new_conversation(ctx),
             Action::HomeSection(crate::model::HomeSection::Stickers) => {
                 if let Some(item) = self.shell.sticker_item {
                     self.model.stickers.open_at(ctx, item.right_top() + egui::vec2(8.0 + 14.0, -40.0 + 14.0));
                 }
             }
             Action::HomeSection(section) => {
+                self.show_conversation(None);
                 let model = &mut self.model;
                 model.page = None;
-                for row in &mut model.direct {
-                    row.selected = false;
-                }
                 crate::pages::home::select_section(&mut model.home, &mut model.home_section, section);
             }
             Action::OpenServer(_) => {

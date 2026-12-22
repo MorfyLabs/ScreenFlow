@@ -225,6 +225,8 @@ mod tests {
             version: "2.0.0".into(),
             data: folder.clone(),
             stickers: Arc::new(StickerLibrary::new(folder.join("figurinhas"))),
+            identity_key: None,
+            routes: Default::default(),
             speaker: None,
             microphone: None,
             wake: Arc::new(|| {}),
