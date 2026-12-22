@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-# Migração de teste da VPS para o relay Rust 2.0.0 do ScreenFlow.
+# Migração de teste da VPS para o relay Rust 2.0.1 do ScreenFlow.
 # Faz backup, remove o Coordinator experimental ainda não integrado e instala
-# screenflow-servidor 2.0.0. Preserva o histórico e os canais do servidor.
+# screenflow-servidor 2.0.1. Preserva o histórico e os canais do servidor.
 # Execute como root.
 
 REPO_URL="https://github.com/MorfyLabs/ScreenFlow.git"
@@ -28,7 +28,7 @@ STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 BACKUP_DIR="$BACKUP_ROOT/$STAMP"
 BUILD_DIR=""
 
-log() { printf '\n[ScreenFlow 2.0.0] %s\n' "$*"; }
+log() { printf '\n[ScreenFlow 2.0.1] %s\n' "$*"; }
 die() { printf '\nERRO: %s\n' "$*" >&2; exit 1; }
 cleanup() {
   if [[ -n "$BUILD_DIR" && -d "$BUILD_DIR" ]]; then
@@ -41,15 +41,15 @@ trap cleanup EXIT
 
 cat <<'BANNER'
 ============================================================
- ScreenFlow VPS: migração para o servidor Rust 2.0.0
+ ScreenFlow VPS: migração para o servidor Rust 2.0.1
 ============================================================
 
 Este script vai:
-  1. Compilar o servidor Rust 2.0.0 a partir da branch de migração.
+  1. Compilar o servidor Rust 2.0.1 a partir da branch de migração.
   2. Fazer backup da instalação atual, incluindo dados e segredos.
   3. Remover o serviço Coordinator experimental, que ainda não
      está integrado ao aplicativo Rust.
-  4. Substituir o servidor antigo pelo relay Rust 2.0.0.
+  4. Substituir o servidor antigo pelo relay Rust 2.0.1.
 
 O histórico do chat e os canais serão preservados em backup e
 continuarão em /var/lib/screenflow-servidor.
@@ -100,7 +100,7 @@ BUILT_BIN="$BUILD_DIR/source/rust/target/release/screenflow-servidor"
 [[ -x "$BUILT_BIN" ]] || die "O binário screenflow-servidor não foi gerado."
 VERSION_OUTPUT="$("$BUILT_BIN" --versao 2>&1)"
 printf '%s\n' "$VERSION_OUTPUT"
-grep -q '2\.0\.0' <<<"$VERSION_OUTPUT" || die "O binário compilado não informou versão 2.0.0. Nada foi substituído."
+grep -q '2\.0\.1' <<<"$VERSION_OUTPUT" || die "O binário compilado não informou versão 2.0.1. Nada foi substituído."
 
 log "Fazendo backup da instalação antiga antes de alterar serviços."
 install -d -m 0700 "$BACKUP_DIR"
@@ -139,7 +139,7 @@ fi
 install -d -o "$SERVER_USER" -g "$SERVER_GROUP" -m 0750 /var/lib/screenflow-servidor
 install -d -o root -g "$SERVER_GROUP" -m 0750 "$ENV_DIR"
 
-log "Instalando o binário Rust 2.0.0."
+log "Instalando o binário Rust 2.0.1."
 install -o root -g root -m 0755 "$BUILT_BIN" "$SERVER_BIN"
 
 # EnvironmentFile do systemd. A senha foi restringida a caracteres seguros para este formato.
@@ -151,7 +151,7 @@ chmod 0640 "$SERVER_ENV"
 
 cat > "$SERVER_UNIT" <<UNIT
 [Unit]
-Description=Servidor ScreenFlow Rust 2.0.0 (relay de mídia e sala)
+Description=Servidor ScreenFlow Rust 2.0.1 (relay de mídia e sala)
 Wants=network-online.target
 After=network-online.target
 
@@ -211,7 +211,7 @@ ss -lntup | grep -E ':(47810|47811|47812)([[:space:]]|$)' || true
 systemctl --no-pager --full status "$SERVICE" | sed -n '1,18p'
 
 log "Migração concluída."
-printf 'Servidor: %s (Rust 2.0.0)\n' "$SERVER_BIN"
+printf 'Servidor: %s (Rust 2.0.1)\n' "$SERVER_BIN"
 printf 'IP público: %s\n' "$PUBLIC_IP"
 printf 'Porta do controle: TCP %s\n' "$SERVER_PORT"
 printf 'Portas de mídia/sala: UDP %s e %s\n' "$((SERVER_PORT + 1))" "$((SERVER_PORT + 2))"
@@ -219,4 +219,4 @@ printf 'Backup da instalação anterior: %s\n' "$BACKUP_DIR"
 printf 'Logs: journalctl -u %s -f\n' "$SERVICE"
 printf '\nNo ScreenFlow, use o endereço %s:%s e a nova senha cadastrada.\n' "$PUBLIC_IP" "$SERVER_PORT"
 printf '\nIMPORTANTE: libere TCP 47810 e UDP 47811-47812 também no firewall de rede da Hostinger.\n'
-printf 'IMPORTANTE: o Coordinator experimental foi removido. Ele ainda não está integrado ao cliente do app; o relay Rust 2.0.0 é o caminho funcional por servidor.\n'
+printf 'IMPORTANTE: o Coordinator experimental foi removido. Ele ainda não está integrado ao cliente do app; o relay Rust 2.0.1 é o caminho funcional por servidor.\n'

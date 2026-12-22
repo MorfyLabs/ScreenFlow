@@ -100,6 +100,7 @@ pub(crate) struct Active {
     /// Quando a conexão começou e quando chegaram o último pacote, o último quadro inteiro e a última imagem da tela.
     started_us: i64,
     video_packet_us: AtomicI64,
+    packet_us: AtomicI64,
     frame_us: AtomicI64,
     image_us: AtomicI64,
     stall: Mutex<Option<VideoStall>>,
@@ -161,6 +162,7 @@ impl Active {
             probe_sequence: AtomicU64::new(0),
             started_us: now_us(),
             video_packet_us: AtomicI64::new(0),
+            packet_us: AtomicI64::new(0),
             frame_us: AtomicI64::new(0),
             image_us: AtomicI64::new(0),
             stall: Mutex::new(None),
@@ -336,6 +338,7 @@ impl Active {
             let Ok((length, _)) = self.udp.recv_from(&mut buffer) else { continue };
             let Some((header, size)) = sender::open(&self.cipher, &buffer[..length], &mut plain) else { continue };
             let now_us = now_us();
+            self.packet_us.store(now_us, Ordering::SeqCst);
             self.bytes.add(length as i64, now_us);
             self.count_packet(header.packet_number);
             let payload = &plain[..size];
@@ -607,8 +610,10 @@ impl Active {
             now - if at == 0 { self.started_us } else { at } >= PATIENCE_US
         };
         let stall = (video && quiet(&self.image_us)).then(|| {
-            if quiet(&self.video_packet_us) {
+            if quiet(&self.packet_us) {
                 VideoStall::NoPackets
+            } else if quiet(&self.video_packet_us) {
+                VideoStall::NoVideo
             } else if quiet(&self.frame_us) {
                 VideoStall::Incomplete
             } else {

@@ -1436,7 +1436,7 @@ fn watch_delivery(relayed: &RelayedStream, subscriber: &Subscriber, stats: &Stat
             subscriber.name,
             subscriber.tag(),
             subscriber.media_address(),
-            if confirmed { ", endereço confirmado pelo sinal dela" } else { ", porta informada pelo app (sem sinal de caminho: ScreenFlow antigo ou UDP bloqueado)" }
+            if confirmed { ", endereço confirmado pelo sinal dela" } else { ", porta informada pelo app (sem sinal de caminho: ScreenFlow antigo, UDP bloqueado ou saindo por outro IP)" }
         ));
     }
 }

@@ -844,6 +844,7 @@ impl Player {
             Some(VideoStall::NoPackets) => Some(
                 "A conexão está de pé, mas nenhum pacote de vídeo chega aqui. Pode ser o firewall ou o roteador barrando o UDP, ou o servidor numa versão antiga (atualize para a 2.0.1).",
             ),
+            Some(VideoStall::NoVideo) => Some("A conexão funciona, mas a imagem não está vindo. Peça para quem transmite parar e começar de novo."),
             Some(VideoStall::Incomplete) => Some("Chegam pedaços do vídeo, mas nenhum quadro fecha: a rede está perdendo pacotes demais. Tente uma qualidade menor."),
             Some(VideoStall::NoImage) => Some("O vídeo chega, mas este PC não consegue mostrar. Atualize o driver de vídeo ou peça para quem transmite usar H.264."),
             None if self.connected() => Some("Conectado. O primeiro quadro está a caminho."),

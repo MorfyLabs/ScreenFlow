@@ -143,8 +143,10 @@ pub struct ViewerStatistics {
 /// Em que etapa o vídeo da tela parou (conectado, mas sem imagem).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum VideoStall {
-    /// Nenhum pacote de vídeo chega: a rede não está entregando (NAT, firewall ou UDP bloqueado).
+    /// Nenhum pacote chega: a rede não está entregando (NAT, firewall ou UDP bloqueado).
     NoPackets,
+    /// Outras coisas chegam (o som), mas o vídeo não: quem transmite parou de mandar a imagem, ou ela se perde toda.
+    NoVideo,
     /// Chegam pacotes, mas nenhum quadro fecha: perda demais.
     Incomplete,
     /// Os quadros fecham, mas o decoder não mostra nada.
@@ -889,6 +891,18 @@ fn connect_once(inner: &Arc<Inner>, ask_pin_again: bool, backoff: &mut Backoff) 
     let udp = screenflow_net::media_socket::create_udp(local, 0)?;
     udp.set_read_timeout(Some(Duration::from_millis(250)))?;
     let udp_port = udp.local_addr()?.port();
+    let route = if options.via_server {
+        "pelo servidor ScreenFlow"
+    } else if local_networks::is_radmin(IpAddr::V4(host_address)) {
+        "direta pelo Radmin VPN"
+    } else if local_networks::is_tailscale(IpAddr::V4(host_address)) {
+        "direta pelo Tailscale"
+    } else if local_networks::is_private(IpAddr::V4(host_address)) {
+        "direta pela rede local"
+    } else {
+        "direta pela internet"
+    };
+    log::info(&format!("Viewer: rota {route} (UDP local {udp_port})."));
 
     let conn = Conn::new(stream)?;
     *lock(&inner.current) = Some(conn.clone());
