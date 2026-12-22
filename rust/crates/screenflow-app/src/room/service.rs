@@ -183,10 +183,15 @@ impl RoomService {
         &self.open
     }
 
-    /// Para mudar os canais do servidor aberto; quem muda avisa a tela com [`Self::touch`].
+    /// Para mudar os canais do servidor aberto. Conta como mudança: a tela é preenchida de novo.
     pub fn active_mut(&mut self) -> &mut Server {
         self.changed = true;
         &mut self.open
+    }
+
+    /// A porta em que as salas estão (nada com a rede desligada).
+    pub fn port(&self) -> Option<u16> {
+        self.hub.as_ref().map(|hub| hub.port())
     }
 
     /// Algo que aparece na tela mudou desde a última vez que isto foi perguntado.
@@ -263,6 +268,11 @@ impl RoomService {
     pub fn set_deafened(&mut self, store: &mut SettingsStore, deafened: bool) {
         self.deafened = deafened;
         self.apply_voice_state(store);
+    }
+
+    /// O botão do microfone: com o som cortado, religa o som (e o microfone volta como estava).
+    pub fn toggle_microphone(&mut self, store: &mut SettingsStore) {
+        if self.deafened { self.set_deafened(store, false) } else { self.set_muted(store, !self.muted) }
     }
 
     fn apply_voice_state(&mut self, store: &SettingsStore) {
@@ -357,108 +367,11 @@ fn guids(keys: &[String]) -> Vec<Uuid> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::testing::{Pc, meet, until};
     use super::*;
     use crate::model::Connection;
     use screenflow_room::channels::RoomChannelKind;
-    use std::net::Ipv4Addr;
-    use std::sync::atomic::{AtomicU32, Ordering};
-
-    /// Um PC com a pasta de dados dele e a sala aberta só dentro desta máquina.
-    struct Pc {
-        service: RoomService,
-        store: SettingsStore,
-        folder: PathBuf,
-        wakes: Arc<AtomicU32>,
-        news: Vec<News>,
-        /// O chat está na frente de quem usa este PC.
-        front: bool,
-    }
-
-    impl Pc {
-        fn open(name: &str, prepare: impl FnOnce(&mut AppSettings)) -> Self {
-            static NEXT: AtomicU32 = AtomicU32::new(0);
-            let folder = std::env::temp_dir().join(format!("screenflow-sala-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::SeqCst)));
-            let _ = std::fs::remove_dir_all(&folder);
-            let mut store = SettingsStore::open(&folder.join("settings.json"));
-            store.current.device_name = name.into();
-            prepare(&mut store.current);
-            Self::start(folder, store)
-        }
-
-        fn start(folder: PathBuf, mut store: SettingsStore) -> Self {
-            let wakes = Arc::new(AtomicU32::new(0));
-            let count = wakes.clone();
-            let setup = RoomSetup {
-                network: Network::Loopback,
-                version: "2.0.0".into(),
-                data: folder.clone(),
-                stickers: Arc::new(StickerLibrary::new(folder.join("figurinhas"))),
-                wake: Arc::new(move || {
-                    count.fetch_add(1, Ordering::SeqCst);
-                }),
-            };
-            let service = RoomService::new(setup, &mut store);
-            assert!(service.active().is_available(), "{:?}", service.active().error());
-            Pc { service, store, folder, wakes, news: Vec::new(), front: true }
-        }
-
-        /// Chama o outro PC, como "adicionar pelo IP".
-        fn call(&self, other: &Pc) {
-            let port = other.service.hub.as_ref().unwrap().port();
-            self.service.active().room().unwrap().add_manual_peer(Ipv4Addr::LOCALHOST.into(), Some(port));
-        }
-
-        fn poll(&mut self) {
-            let news = self.service.poll(&mut self.store, self.front);
-            self.news.extend(news);
-        }
-
-        fn server(&mut self) -> &mut Server {
-            self.service.active_mut()
-        }
-
-        fn names(&self) -> Vec<&str> {
-            self.service.active().people().iter().map(|p| p.name.as_str()).collect()
-        }
-
-        fn channels(&self) -> Vec<&str> {
-            self.service.active().text_channels().map(|row| row.channel.name.as_str()).collect()
-        }
-
-        fn texts(&self) -> Vec<&str> {
-            self.service.active().current().talk.messages().iter().map(|m| m.text.as_str()).collect()
-        }
-
-        fn saved(&self) -> AppSettings {
-            SettingsStore::open(&self.folder.join("settings.json")).current
-        }
-    }
-
-    impl Drop for Pc {
-        fn drop(&mut self) {
-            self.service.stop(&self.store.current);
-            let _ = std::fs::remove_dir_all(&self.folder);
-        }
-    }
-
-    /// Roda os dois PCs até acontecer (as salas respondem de outras threads).
-    fn until(what: &str, a: &mut Pc, b: &mut Pc, done: impl Fn(&Pc, &Pc) -> bool) {
-        let limit = Instant::now() + Duration::from_secs(10);
-        loop {
-            a.poll();
-            b.poll();
-            if done(a, b) {
-                return;
-            }
-            assert!(Instant::now() < limit, "não aconteceu: {what}");
-            std::thread::sleep(Duration::from_millis(10));
-        }
-    }
-
-    fn meet(a: &mut Pc, b: &mut Pc) {
-        a.call(b);
-        until("os dois se verem", a, b, |a, b| !a.names().is_empty() && !b.names().is_empty());
-    }
+    use std::sync::atomic::Ordering;
 
     #[test]
     fn two_pcs_see_each_other_and_talk_in_geral() {
@@ -560,7 +473,7 @@ mod tests {
             Pc::open(name, move |s| s.private_room_code = Some(code))
         };
         let (mut ana, mut bia, mut carol) = (private("Ana"), private("Bia"), Pc::open("Carol", |_| {}));
-        ana.call(&carol);
+        ana.call(&carol.service);
         meet(&mut ana, &mut bia);
         ana.server().send("só entre nós", None, None).unwrap();
         until("a mensagem na sala privada", &mut ana, &mut bia, |_, b| b.texts() == ["só entre nós"]);

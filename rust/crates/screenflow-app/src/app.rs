@@ -1,16 +1,16 @@
 //! O app por trás da janela: guarda o estado das telas, trata o que elas pedem e liga os serviços. Não sabe nada do
 //! Windows (o que é dele vem pelo [`Platform`]), então a janela inteira roda também nos testes.
 
-use crate::channels::ChannelAction;
-use crate::demo;
-use crate::model::{Center, ChatView, Columns, Message, Model};
-use crate::pages::chat::ChatAction;
+mod rooms;
+
+use crate::model::{Center, Columns, Model};
 use crate::pages::notices::NoticeAction;
 use crate::pages::quick_mixer::QuickMixerAction;
 use crate::pages::settings::{self, Nav, SettingsAction};
 use crate::pages::stickers::{self, StickerAction};
 use crate::pages::updates::{UpdatesAction, UpdatesView, friendly};
 use crate::platform::Platform;
+use crate::room::service::{Network, RoomService, RoomSetup};
 use crate::shell::{Action, Shell};
 use crate::theme::{Mode, Theme, tokens};
 use crate::ui::toast::{ToastKind, Toasts};
@@ -43,6 +43,8 @@ pub struct Setup {
     pub updates: Box<dyn Source>,
     /// A fonte de ícones do Windows.
     pub icons: Option<Vec<u8>>,
+    /// Até onde as salas vão.
+    pub network: Network,
 }
 
 /// O que o link de um aviso (rápido ou do sininho) faz.
@@ -61,8 +63,12 @@ pub struct App {
     data: PathBuf,
     images: settings::Images,
     machine: String,
+    /// As salas de verdade: quem está na rede, os canais e as conversas.
+    rooms: RoomService,
+    /// O chat estava na frente de quem usa no último quadro (para marcar como lido ao voltar para ele).
+    chat_in_front: bool,
     /// As figurinhas deste PC (a mesma pasta da versão em C#) e as já abertas para a tela.
-    stickers: StickerLibrary,
+    stickers: Arc<StickerLibrary>,
     art: crate::sticker_art::ArtCache,
     /// A central de notificações e o histórico dela (cifrado, o mesmo arquivo da versão em C#).
     center: Arc<NotificationCenter>,
@@ -83,13 +89,23 @@ impl App {
         let mode = if store.current.theme == 1 { Mode::Light } else { Mode::Dark };
         let theme = Theme::new(mode, store.current.color_theme.as_deref());
         let shell = Shell::new(ctx, theme, setup.icons);
-        let mut model = demo::model();
-        model.version = format!("v{}", current_version().display());
-        model.me.name = store.current.device_name.clone();
-        model.columns = Columns { channels: store.current.chat_channels_width, members: store.current.chat_members_width, people: None };
+        let version = current_version().display();
+        let model = Model {
+            version: format!("v{version}"),
+            // O app abre no Início.
+            showing_direct: true,
+            columns: Columns { channels: store.current.chat_channels_width, members: store.current.chat_members_width, people: None },
+            ..Default::default()
+        };
         let center = Arc::new(NotificationCenter::default());
         let persistence = open_history(&setup.data, &mut store, &center);
-        let wake = ctx.clone();
+        let stickers = Arc::new(StickerLibrary::new(setup.data.join("figurinhas")));
+        let wake = {
+            let ctx = ctx.clone();
+            move || ctx.request_repaint()
+        };
+        let room = RoomSetup { network: setup.network, version, data: setup.data.clone(), stickers: stickers.clone(), wake: Arc::new(wake.clone()) };
+        let rooms = RoomService::new(room, &mut store);
         App {
             shell,
             model,
@@ -97,14 +113,16 @@ impl App {
             platform: setup.platform,
             images: settings::Images::default(),
             machine: screenflow_settings::dotnet::machine_name(),
-            stickers: StickerLibrary::new(setup.data.join("figurinhas")),
+            rooms,
+            chat_in_front: false,
+            stickers,
             data: setup.data,
             art: Default::default(),
             center,
             persistence,
             notice_buttons: HashMap::new(),
             toasts: Toasts::default(),
-            updates: UpdateService::new(setup.updates, move || wake.request_repaint()),
+            updates: UpdateService::new(setup.updates, wake),
             next_update_check: Instant::now(),
             shown_nav: None,
         }
@@ -125,39 +143,28 @@ impl App {
         for event in self.updates.take_events() {
             self.update_event(ctx, event);
         }
+        self.sync_rooms(ctx);
     }
 
     /// Desenha a janela inteira e trata o que foi pedido nela.
     pub fn ui(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
         resize_borders(&ctx);
-        self.shell.show(ui, &mut self.model, |ui, theme, gradients, model| {
-            let place = model.center();
-            if place == Center::Home {
+        let mut chat = Vec::new();
+        self.shell.show(ui, &mut self.model, |ui, theme, gradients, model| match model.center() {
+            Center::Home => {
                 for action in crate::pages::home::show(ui, theme, gradients, &mut model.home) {
                     if let crate::pages::home::HomeAction::Tab(tab) = action {
                         crate::pages::home::select_tab(&mut model.home, &mut model.home_section, tab);
                     }
                 }
-            } else {
-                let me = model.me.clone();
-                let chat = if place == Center::Direct { &mut model.direct_chat } else { &mut model.chat };
-                for action in crate::pages::chat::show(ui, theme, gradients, chat) {
-                    match action {
-                        ChatAction::Send(text) => push_local(chat, &me, text),
-                        // Em cima da caixa de escrever, com a borda direita junto da dela.
-                        ChatAction::Stickers => {
-                            if let Some(row) = chat.composer_row {
-                                let at = egui::pos2(row.max.x - stickers::WIDTH, row.min.y - 8.0 - stickers::HEIGHT);
-                                model.stickers.open_at(ui.ctx(), at);
-                            }
-                        }
-                        ChatAction::TogglePeople => model.columns.people = Some(chat.people_width == 0.0),
-                        _ => {}
-                    }
-                }
             }
+            Center::Direct => chat = crate::pages::chat::show(ui, theme, gradients, &mut model.direct_chat),
+            Center::Channel => chat = crate::pages::chat::show(ui, theme, gradients, &mut model.chat),
         });
+        for action in chat {
+            self.chat_action(&ctx, action);
+        }
         self.model.notifications_unread = self.center.unread_count().max(0) as u32;
         self.show_notices(ui);
         self.show_mixer(ui, &ctx);
@@ -177,10 +184,13 @@ impl App {
         for action in std::mem::take(&mut self.shell.actions) {
             self.shell_action(&ctx, action);
         }
+        // O que foi pedido neste quadro já aparece no próximo.
+        self.sync_rooms(&ctx);
     }
 
-    /// Grava o que faltou do histórico das notificações ao fechar.
+    /// Avisa as salas que saiu e grava o que faltou do histórico das notificações ao fechar.
     pub fn on_exit(&mut self) {
+        self.rooms.stop(&self.store.current);
         if let Some(persistence) = &mut self.persistence {
             persistence.close();
         }
@@ -339,7 +349,7 @@ impl App {
                 let saved = self.save("as configurações");
                 self.model.settings.saved_text = if saved { format!("Salvo às {}", now_hh_mm()) } else { "Não deu para salvar".into() };
                 if saved {
-                    self.model.me.name = self.store.current.device_name.clone();
+                    self.rooms.settings_saved(&self.store.current);
                 }
                 if let Some(problem) = problem {
                     self.model.settings.start_with_windows = !start;
@@ -469,6 +479,8 @@ impl App {
                 let mode = if self.shell.mode() == Mode::Dark { Mode::Light } else { Mode::Dark };
                 let color = self.shell.theme.color.id;
                 self.shell.set_theme(ctx, Theme::new(mode, Some(color)));
+                self.store.current.theme = i32::from(mode == Mode::Light);
+                self.save("o tema");
             }
             Action::OpenDirect => self.model.showing_direct = true,
             Action::HomeSection(crate::model::HomeSection::Stickers) => {
@@ -483,23 +495,7 @@ impl App {
                 }
                 crate::pages::home::select_section(&mut model.home, &mut model.home_section, section);
             }
-            Action::OpenConversation(id) => {
-                for row in &mut self.model.direct {
-                    row.selected = row.id == id;
-                }
-                // Por enquanto com a conversa de demonstração: as mensagens diretas cifradas entram com o serviço da sala.
-                if let Some(row) = self.model.direct.iter_mut().find(|row| row.id == id) {
-                    row.unread = 0;
-                    let row = row.clone();
-                    self.model.direct_chat = demo::direct_chat(&row, &self.model.me);
-                }
-            }
-            Action::OpenServer(id) => {
-                self.model.showing_direct = false;
-                for server in &mut self.model.servers {
-                    server.selected = server.id == id;
-                }
-            }
+            Action::OpenServer(_) => self.model.showing_direct = false,
             Action::OpenMixer => {
                 if let Some(button) = self.shell.mixer_button {
                     self.model.quick_mixer.toggle(ctx, button, &self.store.current.mixer);
@@ -517,44 +513,12 @@ impl App {
                 self.store.current.chat_members_width = columns.members;
                 self.save("a largura das colunas");
             }
-            Action::ToggleMute => self.model.me.muted = !self.model.me.muted,
-            Action::ToggleDeafen => self.model.me.deafened = !self.model.me.deafened,
-            Action::Channel(ChannelAction::OpenText(id)) => {
-                for channel in &mut self.model.server.text {
-                    channel.selected = channel.id == id;
-                    if channel.selected {
-                        channel.unread = 0;
-                        self.model.chat.title = channel.name.clone();
-                        self.model.chat.topic = channel.topic.clone();
-                    }
-                }
-            }
+            Action::ToggleMute => self.rooms.toggle_microphone(&mut self.store),
+            Action::ToggleDeafen => self.rooms.set_deafened(&mut self.store, !self.rooms.deafened()),
+            Action::Channel(action) => self.channel_action(action),
             _ => {}
         }
     }
-}
-
-/// Por enquanto com os dados de demonstração: a mensagem escrita entra só na lista desta janela (numa mensagem direta,
-/// esperando a pessoa, porque ainda nada sai deste PC).
-fn push_local(chat: &mut ChatView, me: &crate::model::Me, text: String) {
-    let follows = chat.messages.last().is_some_and(|m| m.mine);
-    let direct = chat.direct.is_some();
-    if direct {
-        for message in &mut chat.messages {
-            message.delivery = None;
-        }
-    }
-    chat.messages.push(Message {
-        id: format!("local{}", chat.messages.len()),
-        author: me.name.clone(),
-        palette: me.palette,
-        mine: true,
-        time_text: "agora".into(),
-        show_header: !follows,
-        body: text,
-        delivery: direct.then_some(crate::model::Delivery::Pending),
-        ..Default::default()
-    });
 }
 
 /// Abre o histórico das notificações (gera a chave na primeira vez, como a versão em C#). Sem ele, a central funciona só
@@ -621,7 +585,10 @@ fn edge(screen: Rect, p: Pos2, border: f32) -> Option<ResizeDirection> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::demo;
+    use crate::model::Connection;
     use crate::pages::settings::Device;
+    use crate::room::testing::Pc;
     use egui::{Event, PointerButton, pos2, vec2};
     use screenflow_net::local_networks::LocalNetworkAddress;
     use screenflow_update::release::Version;
@@ -725,6 +692,7 @@ mod tests {
                 platform: Box::new(FakeWindows(Arc::clone(&seen))),
                 updates: Box::new(FakeGitHub { newer: Arc::clone(&newer), checks: Arc::clone(&checks) }),
                 icons: None,
+                network: Network::Loopback,
             };
             let app = App::new(&ctx, setup);
             Bench { ctx, app, seen, newer, checks, commands: Vec::new(), folder }
@@ -740,6 +708,42 @@ mod tests {
             });
             for viewport in output.viewport_output.into_values() {
                 self.commands.extend(viewport.commands);
+            }
+        }
+
+        fn key(&mut self, key: egui::Key, modifiers: egui::Modifiers) {
+            let press = |pressed| Event::Key { key, physical_key: None, pressed, repeat: false, modifiers };
+            self.frame(vec![press(true)]);
+            self.frame(vec![press(false)]);
+        }
+
+        /// Abre a sala da rede, como clicar nela na coluna dos servidores.
+        fn open_room(&mut self) {
+            self.frame(vec![]);
+            self.app.shell_action(&self.ctx.clone(), Action::OpenServer("rede".into()));
+            self.frame(vec![]);
+        }
+
+        /// O meio da caixa de escrever.
+        fn composer(&self) -> Pos2 {
+            self.app.model.chat.composer_row.expect("a conversa na tela").center()
+        }
+
+        fn texts(&self) -> Vec<&str> {
+            self.app.model.chat.messages.iter().map(|m| m.body.as_str()).collect()
+        }
+
+        /// Roda os dois PCs até acontecer.
+        fn with(&mut self, other: &mut Pc, what: &str, done: impl Fn(&Bench, &Pc) -> bool) {
+            let limit = Instant::now() + Duration::from_secs(10);
+            loop {
+                self.frame(vec![]);
+                other.poll();
+                if done(self, other) {
+                    return;
+                }
+                assert!(Instant::now() < limit, "não aconteceu: {what}");
+                std::thread::sleep(Duration::from_millis(5));
             }
         }
 
@@ -851,9 +855,7 @@ mod tests {
     #[test]
     fn dragging_a_column_keeps_the_width() {
         let mut bench = Bench::new(false, |store| store.current.check_updates_on_start = false);
-        bench.frame(vec![]);
-        bench.app.shell_action(&bench.ctx.clone(), Action::OpenServer("s1".into()));
-        bench.frame(vec![]);
+        bench.open_room();
         // Com 1320 de largura: canais 236 e membros 240, como na 1.8.5.
         assert_eq!(bench.app.model.chat.people_width, 240.0);
         let button = |at, pressed| Event::PointerButton { pos: at, button: PointerButton::Primary, pressed, modifiers: Default::default() };
@@ -888,5 +890,120 @@ mod tests {
         let escape = Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() };
         bench.frame(vec![escape]);
         assert!(!bench.app.model.settings.open);
+    }
+
+    fn quiet() -> Bench {
+        Bench::new(false, |store| {
+            store.current.check_updates_on_start = false;
+            store.current.device_name = "Ana".into();
+        })
+    }
+
+    #[test]
+    fn it_opens_on_the_start_page_with_nothing_made_up() {
+        let mut bench = quiet();
+        bench.frame(vec![]);
+        let model = &bench.app.model;
+        assert_eq!(model.center(), Center::Home);
+        assert_eq!((model.me.name.as_str(), model.me.status_text.as_str()), ("Ana", "Disponível"));
+        assert_eq!((model.servers.len(), model.servers[0].connection), (1, Connection::Searching));
+        assert!(model.home.friends.is_empty() && model.home.streams.is_empty() && model.direct.is_empty());
+        assert!(model.voice.is_none() && model.notifications_unread == 0);
+        bench.open_room();
+        assert_eq!(bench.app.model.center(), Center::Channel);
+        assert_eq!((bench.app.model.chat.title.as_str(), bench.texts().len()), ("geral", 0));
+    }
+
+    #[test]
+    fn what_is_typed_goes_to_the_others_and_theirs_shows_up() {
+        let (mut ana, mut bia) = (quiet(), Pc::open("Bia", |_| {}));
+        ana.open_room();
+        bia.call(&ana.app.rooms);
+        ana.with(&mut bia, "os dois se verem", |a, b| a.app.model.chat.groups[0].members.len() == 2 && !b.names().is_empty());
+        assert_eq!(ana.app.model.servers[0].connection, Connection::Online);
+
+        // Escrever e apertar Enter: a caixa fica vazia e a mensagem aparece dos dois lados.
+        let at = ana.composer();
+        ana.click(at);
+        ana.frame(vec![Event::Text("oi".into())]);
+        ana.key(egui::Key::Enter, egui::Modifiers::SHIFT);
+        ana.frame(vec![Event::Text("tudo bem?".into())]);
+        assert_eq!(ana.app.model.chat.composer, "oi\ntudo bem?", "Shift+Enter quebra a linha");
+        ana.key(egui::Key::Enter, egui::Modifiers::NONE);
+        assert_eq!(ana.app.model.chat.composer, "");
+        assert_eq!(ana.texts(), ["oi\ntudo bem?"]);
+        assert!(ana.app.model.chat.messages[0].mine);
+        ana.with(&mut bia, "a mensagem chegar", |_, b| b.texts() == ["oi\ntudo bem?"]);
+        // Enter com a caixa vazia não manda nada.
+        ana.key(egui::Key::Enter, egui::Modifiers::NONE);
+        assert_eq!(ana.texts().len(), 1);
+
+        // No Início, o que chega conta como não lida; abrir a sala marca como lida.
+        ana.app.shell_action(&ana.ctx.clone(), Action::OpenDirect);
+        ana.frame(vec![]);
+        bia.server().send("tudo!", None, None).unwrap();
+        ana.with(&mut bia, "a resposta", |a, _| a.texts().len() == 2);
+        assert_eq!(ana.app.model.servers[0].unread, 1);
+        ana.open_room();
+        assert_eq!(ana.app.model.servers[0].unread, 0);
+    }
+
+    #[test]
+    fn a_refused_message_stays_in_the_box() {
+        let mut bench = quiet();
+        bench.open_room();
+        bench.app.model.chat.composer = "não perca isto".into();
+        let settings = bench.app.store.current.clone();
+        bench.app.rooms.stop(&settings);
+        bench.app.chat_action(&bench.ctx.clone(), crate::pages::chat::ChatAction::Send("não perca isto".into()));
+        assert_eq!(bench.app.model.chat.composer, "não perca isto");
+        assert!(!bench.app.toasts.is_empty());
+        // Com a sala fechada, o aviso dela toma o lugar dos canais e da conversa.
+        bench.frame(vec![]);
+        assert!(bench.app.model.is_blocked());
+        bench.frame(vec![]);
+        assert_eq!(bench.app.model.chat.people_width, 0.0);
+    }
+
+    #[test]
+    fn the_buttons_of_your_card_and_the_theme_are_kept() {
+        let mut bench = quiet();
+        bench.frame(vec![]);
+        let act = |bench: &mut Bench, action| {
+            bench.app.shell_action(&bench.ctx.clone(), action);
+            bench.frame(vec![]);
+            (bench.app.model.me.muted, bench.app.model.me.deafened, bench.saved().current.voice_muted)
+        };
+        assert_eq!(act(&mut bench, Action::ToggleDeafen), (true, true, false));
+        assert_eq!(act(&mut bench, Action::ToggleMute), (false, false, false), "o microfone religa o som");
+        assert_eq!(act(&mut bench, Action::ToggleMute), (true, false, true));
+        let light = bench.saved().current.theme;
+        act(&mut bench, Action::ToggleTheme);
+        assert_ne!(bench.saved().current.theme, light);
+        // O nome novo das Configurações aparece no cartão e para os outros.
+        let mut settings = bench.app.store.current.clone();
+        settings.device_name = "Ana Clara".into();
+        bench.app.settings_action(&bench.ctx.clone(), SettingsAction::Save(Box::new(settings)));
+        bench.frame(vec![]);
+        assert_eq!(bench.app.model.me.name, "Ana Clara");
+        assert_eq!(bench.app.rooms.active().room().unwrap().local().name, "Ana Clara");
+    }
+
+    #[test]
+    fn a_click_opens_another_channel_with_the_cursor_in_the_box() {
+        let mut bench = Bench::new(false, |store| {
+            store.current.check_updates_on_start = false;
+            store.current.my_channels = vec![screenflow_room::channels::RoomChannel::new(screenflow_room::channels::RoomChannelKind::Text, "jogos")];
+        });
+        bench.open_room();
+        assert_eq!(bench.app.model.server.text.len(), 2);
+        // A segunda linha dos canais de texto.
+        bench.click(pos2(150.0, 36.0 + 48.0 + 8.0 + 26.0 + 2.0 + 36.0 + 18.0));
+        assert_eq!(bench.app.model.chat.title, "jogos");
+        assert_eq!(bench.saved().current.last_text_channel.as_deref(), Some("jogos"));
+        bench.frame(vec![Event::Text("bora".into())]);
+        assert_eq!(bench.app.model.chat.composer, "bora");
+        bench.key(egui::Key::Enter, egui::Modifiers::NONE);
+        assert_eq!(bench.texts(), ["bora"]);
     }
 }

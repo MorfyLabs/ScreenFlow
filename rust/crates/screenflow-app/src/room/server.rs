@@ -145,6 +145,11 @@ impl Server {
         &self.text[&self.current]
     }
 
+    /// Um canal de texto pela chave (o id dele na tela).
+    pub fn text_by_key(&self, key: &str) -> Option<&TextRow> {
+        self.text.get(key)
+    }
+
     pub fn is_current(&self, row: &TextRow) -> bool {
         row.channel.key() == self.current
     }

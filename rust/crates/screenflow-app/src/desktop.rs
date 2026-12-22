@@ -3,6 +3,7 @@
 
 use crate::app::{App, Setup};
 use crate::platform_win::Windows;
+use crate::room::service::Network;
 use crate::theme::tokens;
 use crate::updates::current_version;
 use screenflow_update::updater::Updater;
@@ -33,6 +34,7 @@ impl Desktop {
             platform: Box::new(Windows),
             updates: Box::new(Updater::new(current_version())),
             icons: crate::ui::fonts::system_icons(),
+            network: Network::Real,
         };
         Desktop { app: App::new(&cc.egui_ctx, setup) }
     }

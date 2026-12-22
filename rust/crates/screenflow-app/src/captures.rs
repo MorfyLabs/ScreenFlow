@@ -1,6 +1,7 @@
 //! O modo `--capturas pasta` (como o da 1.8.5): fotografa as telas com os dados de demonstração, sem janela e sem placa de
 //! vídeo, para comparar com as fotos da versão em C# no CI.
 
+use crate::model::{Card, Follow};
 use crate::shell::Shell;
 use crate::theme::{Mode, Theme, tokens};
 use crate::pages::settings::Nav;
@@ -38,6 +39,12 @@ enum Center {
     Mixer,
     /// O Início com os avisos rápidos no canto.
     Toasts,
+    /// Um canal ainda sem mensagens.
+    Empty,
+    /// A sala da rede que não abriu.
+    Blocked,
+    /// Uma mensagem grande sendo escrita, com mensagens novas embaixo.
+    Writing,
 }
 
 /// Uma cena: o nome do arquivo, o modo, a cor do tema e o que muda nos dados de demonstração.
@@ -56,7 +63,7 @@ struct Scene {
 const NORMAL: (f32, f32) = tokens::WINDOW_SIZE;
 const SMALL: (f32, f32) = tokens::WINDOW_MIN_SIZE;
 
-const SCENES: [Scene; 20] = [
+const SCENES: &[Scene] = &[
     Scene { name: "01-inicio-escuro", mode: Mode::Dark, color: None, center: Center::Home, settings: None, size: NORMAL },
     Scene { name: "02-inicio-claro", mode: Mode::Light, color: None, center: Center::Home, settings: None, size: NORMAL },
     Scene { name: "03-inicio-violeta", mode: Mode::Dark, color: Some("violeta"), center: Center::Home, settings: None, size: NORMAL },
@@ -77,6 +84,9 @@ const SCENES: [Scene; 20] = [
     Scene { name: "18-atualizacao-baixando", mode: Mode::Light, color: None, center: Center::Toasts, settings: Some(Nav::Updates), size: NORMAL },
     Scene { name: "19-atualizacoes-janela-pequena", mode: Mode::Dark, color: None, center: Center::Home, settings: Some(Nav::Updates), size: SMALL },
     Scene { name: "20-configuracoes-janela-pequena", mode: Mode::Dark, color: None, center: Center::Home, settings: Some(Nav::Stream), size: SMALL },
+    Scene { name: "21-canal-vazio", mode: Mode::Dark, color: None, center: Center::Empty, settings: None, size: NORMAL },
+    Scene { name: "22-sala-desligada", mode: Mode::Dark, color: None, center: Center::Blocked, settings: None, size: NORMAL },
+    Scene { name: "23-escrevendo", mode: Mode::Light, color: None, center: Center::Writing, settings: None, size: SMALL },
 ];
 
 /// O que as cenas dividem: as figurinhas de exemplo, os avisos e a fonte de ícones do sistema.
@@ -131,7 +141,7 @@ fn photograph(scene: &Scene, props: &Props) -> egui::ColorImage {
     let mut model = demo::model();
     match scene.center {
         Center::Home | Center::Stickers | Center::Notices | Center::Toasts => {}
-        Center::Server | Center::Mixer => {
+        Center::Server | Center::Mixer | Center::Empty | Center::Blocked | Center::Writing => {
             model.showing_direct = false;
             model.voice = Some(demo::voice_dock());
             if let Some(room) = model.servers.first_mut() {
@@ -148,6 +158,25 @@ fn photograph(scene: &Scene, props: &Props) -> egui::ColorImage {
                 model.columns.people = Some(scene.center == Center::DirectProfile);
             }
         }
+    }
+    match scene.center {
+        Center::Empty => {
+            model.chat.messages.clear();
+            let (title, text) = crate::room::rows::empty_channel("geral", false);
+            model.chat.empty = Some(Card { title, text: text.into() });
+        }
+        Center::Blocked => {
+            model.chat.blocked = Some(Card {
+                title: "A sala da rede está desligada".into(),
+                text: "A porta UDP 47802 já está em uso por outro programa. Feche o programa que está usando a porta UDP 47802 (ou mude a porta de descoberta em Configurações) e abra o ScreenFlow de novo.".into(),
+            });
+        }
+        Center::Writing => {
+            model.chat.composer = "Uma mensagem comprida o bastante para ocupar várias linhas da caixa. ".repeat(6);
+            model.chat.hint = "2 pessoas estão numa versão antiga do ScreenFlow e só veem o #geral".into();
+            model.chat.follow = Follow { at_end: false, jump: false, fresh: true };
+        }
+        _ => {}
     }
     let mut images = crate::pages::settings::Images::default();
     if let Some(nav) = scene.settings {

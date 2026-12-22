@@ -172,7 +172,7 @@ pub fn server_view() -> ServerView {
         network_label: String::new(),
         text: vec![text("geral", "geral", 0, true), text("campeonato", "campeonato", 0, false), text("musica", "música", 1, false)],
         voice: vec![
-            VoiceChannel { id: "geral".into(), name: "Geral".into(), members: vec![bruno, carla, sala], current: true, time_text: "0:00:00".into() },
+            VoiceChannel { id: "geral".into(), name: "Geral".into(), members: vec![bruno, carla, sala], current: true, time_text: "0:00:00".into(), hint: "Você está no canal Geral".into() },
             VoiceChannel { id: "valorant".into(), name: "Valorant".into(), members: vec![member("Diego", 3)], ..Default::default() },
             VoiceChannel { id: "musica".into(), name: "Música".into(), ..Default::default() },
         ],

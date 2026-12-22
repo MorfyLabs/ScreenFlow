@@ -3,7 +3,7 @@
 //! abrem as telas.
 
 use crate::channels::{self, ChannelAction, DockAction};
-use crate::model::{Center, HomeSection, Model, unread_text};
+use crate::model::{Center, HomeSection, Model, bell_text, unread_text};
 use crate::theme::{Mode, Theme, tokens};
 use crate::ui::avatar::{self, Avatar};
 use crate::ui::fonts::{Weight, font, icon};
@@ -79,19 +79,27 @@ impl Shell {
             let body = Rect::from_min_max(pos2(full.min.x, title.max.y), full.max);
             let rail = Rect::from_min_size(body.min, vec2(RAIL_WIDTH, body.height()));
             self.rail(ui, rail, model);
+            let rest = Rect::from_min_max(pos2(rail.max.x, body.min.y), body.max);
+            // Com a sala desligada, o aviso dela ocupa o lugar dos canais, da conversa e do seu cartão.
+            let blocked = model.is_blocked();
             let place = model.center();
-            let people = place != Center::Home && model.columns.shows_people(body.width(), place == Center::Direct);
+            let people = !blocked && place != Center::Home && model.columns.shows_people(body.width(), place == Center::Direct);
             let (left_width, people_width) = model.columns.widths(body.width(), people);
             (model.chat.people_width, model.direct_chat.people_width) = (people_width, people_width);
-            let left = Rect::from_min_size(pos2(rail.max.x, body.min.y), vec2(left_width, body.height()));
-            self.left_column(ui, left, model);
-            let middle = Rect::from_min_max(pos2(left.max.x, body.min.y), body.max);
+            let left = Rect::from_min_size(rest.min, vec2(if blocked { 0.0 } else { left_width }, rest.height()));
+            if !blocked {
+                self.left_column(ui, left, model);
+            }
+            let middle = Rect::from_min_max(pos2(left.max.x, rest.min.y), rest.max);
             let theme = &self.theme;
             let gradients = &mut self.gradients;
             ui.scope_builder(UiBuilder::new().max_rect(middle), |ui| {
                 ui.set_clip_rect(middle);
                 center(ui, theme, gradients, model);
             });
+            if blocked {
+                return;
+            }
             // As divisas por cima das colunas: arrastar muda a largura, dois cliques voltam à automática.
             let columns = &mut model.columns;
             let mut done = false;
@@ -169,7 +177,7 @@ impl Shell {
         }
         if model.notifications_unread > 0 {
             // O selo do sino: 15 de altura, no canto de cima à direita.
-            let text = unread_text(model.notifications_unread);
+            let text = bell_text(model.notifications_unread);
             let f = font(9.0, Weight::Bold);
             let w = (widgets::text_width(ui, &text, f.clone()) + 6.0).max(15.0);
             let badge = Rect::from_min_size(pos2(bell.max.x + 2.0 - w, bell.min.y), vec2(w, 15.0));
@@ -215,7 +223,8 @@ impl Shell {
             let item = Rect::from_min_size(pos2(rect.min.x, y), vec2(rect.width(), 56.0));
             let response = ui.interact(item, ui.scope_id().with(("servidor", &server.id)), Sense::click()).on_hover_text(&server.hint);
             let hovered = response.hovered();
-            let selected = server.selected;
+            // No Início, a marca fica na logo.
+            let selected = server.selected && !model.showing_direct;
             marker(ui, theme, item, selected, hovered, server.unread > 0);
             let tile = Rect::from_center_size(pos2(center_x, item.center().y), vec2(46.0, 46.0));
             let radius = if selected || hovered { 15.0 } else { 23.0 };

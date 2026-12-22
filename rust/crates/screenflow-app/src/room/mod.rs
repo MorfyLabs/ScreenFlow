@@ -4,3 +4,6 @@
 pub mod rows;
 pub mod server;
 pub mod service;
+#[cfg(test)]
+pub mod testing;
+pub mod view;

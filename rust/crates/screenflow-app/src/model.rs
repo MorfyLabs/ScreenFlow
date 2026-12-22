@@ -70,6 +70,11 @@ pub fn unread_text(count: u32) -> String {
     if count > 99 { "99+".into() } else { count.to_string() }
 }
 
+/// O texto do selo do sininho ("9+" acima de 9).
+pub fn bell_text(count: u32) -> String {
+    if count > 9 { "9+".into() } else { count.to_string() }
+}
+
 /// Uma conversa direta na lista do Início.
 #[derive(Clone, Debug, Default)]
 pub struct DirectRow {
@@ -187,11 +192,18 @@ impl Model {
             (true, false) => Center::Home,
         }
     }
+
+    /// O servidor aberto não está funcionando: só o cartão que explica aparece ao lado da lista de servidores.
+    pub fn is_blocked(&self) -> bool {
+        self.center() == Center::Channel && self.chat.blocked.is_some()
+    }
 }
 
 /// A conversa aberta (`ConversationCard`) e a coluna dos membros (`PeopleCard`).
 #[derive(Clone, Debug, Default)]
 pub struct ChatView {
+    /// Qual conversa é esta (o servidor e o canal, ou a pessoa): trocar de conversa vai para a última mensagem.
+    pub key: String,
     /// O nome do canal ("geral") ou da pessoa.
     pub title: String,
     pub topic: String,
@@ -204,8 +216,64 @@ pub struct ChatView {
     pub groups: Vec<MemberGroup>,
     /// A conversa é uma mensagem direta: o topo mostra a pessoa e a coluna da direita vira o cartão dela.
     pub direct: Option<DirectPerson>,
+    /// O que aparece no meio de um canal ainda sem mensagens: o título e o texto.
+    pub empty: Option<Card>,
+    /// A sala não está funcionando: este cartão aparece no lugar dos canais, da conversa e dos membros.
+    pub blocked: Option<Card>,
+    /// O aviso embaixo da caixa de escrever (quem está numa versão antiga e não vê este canal).
+    pub hint: String,
+    /// A caixa de escrever está desligada, com este texto no lugar da dica.
+    pub closed: Option<String>,
+    pub follow: Follow,
+    /// Pôr o cursor na caixa de escrever no próximo quadro (abriu outro canal ou outra conversa).
+    pub focus: bool,
     /// Onde ficou a caixa de escrever no último quadro (o painel das figurinhas abre em cima dela).
     pub composer_row: Option<egui::Rect>,
+}
+
+impl ChatView {
+    /// Troca as mensagens da conversa `key`. Com a última à vista, a conversa continua nela; quem está lendo mais acima
+    /// fica onde está e ganha o botão "Mensagens novas".
+    pub fn show_messages(&mut self, key: String, messages: Vec<Message>) {
+        if self.key != key {
+            self.key = key;
+            self.follow = Follow::default();
+        } else {
+            let new = |message: &&Message| !self.messages.iter().rev().any(|old| old.id == message.id);
+            // As novas ficam quase sempre no fim da lista: olhar de trás para a frente acha logo.
+            let arrived: Vec<&Message> = messages.iter().rev().take_while(new).collect();
+            if arrived.iter().any(|message| message.mine) || (self.follow.at_end && !arrived.is_empty()) {
+                self.follow.jump = true;
+            } else if !arrived.is_empty() {
+                self.follow.fresh = true;
+            }
+        }
+        self.messages = messages;
+    }
+}
+
+/// Um título e um texto.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Card {
+    pub title: String,
+    pub text: String,
+}
+
+/// Onde a rolagem da conversa está.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Follow {
+    /// A última mensagem está à vista (a até 24 px do fim).
+    pub at_end: bool,
+    /// Ir para a última mensagem no próximo quadro.
+    pub jump: bool,
+    /// Chegou mensagem de outra pessoa embaixo do que está à vista.
+    pub fresh: bool,
+}
+
+impl Default for Follow {
+    fn default() -> Self {
+        Follow { at_end: true, jump: true, fresh: false }
+    }
 }
 
 /// A pessoa de uma mensagem direta (o topo e o `DirectProfileCard`).
@@ -329,6 +397,8 @@ pub struct VoiceChannel {
     pub current: bool,
     /// O tempo desde que você entrou ("0:12:05"); vazio fora dele.
     pub time_text: String,
+    /// O que o clique faz ("Entrar no canal Geral (2 pessoas)").
+    pub hint: String,
 }
 
 impl VoiceChannel {
@@ -513,5 +583,31 @@ mod tests {
         assert_eq!(chosen.widths(1920.0, true), (420.0, 440.0));
         // Sem espaço, encolhem primeiro os membros e depois os canais; a conversa fica com pelo menos 380.
         assert_eq!(chosen.widths(1000.0, true), (348.0, 200.0));
+    }
+
+    #[test]
+    fn a_new_message_only_moves_who_is_at_the_end() {
+        let message = |id: &str, mine: bool| Message { id: id.into(), mine, ..Default::default() };
+        let mut chat = ChatView::default();
+        chat.show_messages("rede/geral".into(), vec![message("a", false)]);
+        assert!(chat.follow.jump, "abrir a conversa vai para a última mensagem");
+        let read = |at_end| Follow { at_end, jump: false, fresh: false };
+
+        chat.follow = read(true);
+        chat.show_messages("rede/geral".into(), vec![message("a", false)]);
+        assert_eq!(chat.follow, read(true), "nada novo");
+        chat.show_messages("rede/geral".into(), vec![message("a", false), message("b", false)]);
+        assert!(chat.follow.jump && !chat.follow.fresh);
+
+        // Lendo mais acima, a de outra pessoa só mostra o botão; a sua leva para o fim.
+        chat.follow = read(false);
+        chat.show_messages("rede/geral".into(), vec![message("a", false), message("b", false), message("c", false)]);
+        assert_eq!(chat.follow, Follow { at_end: false, jump: false, fresh: true });
+        chat.show_messages("rede/geral".into(), vec![message("b", false), message("c", false), message("d", true)]);
+        assert!(chat.follow.jump);
+
+        // Outro canal começa do fim, sem o botão.
+        chat.show_messages("rede/jogos".into(), vec![message("x", false)]);
+        assert_eq!(chat.follow, Follow::default());
     }
 }

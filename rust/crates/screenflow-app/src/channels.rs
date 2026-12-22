@@ -130,7 +130,7 @@ pub fn show(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect, s
                 ui.add_space(1.0);
                 let (slot, _) = ui.allocate_exact_size(vec2(list.width(), 34.0), Sense::hover());
                 let row = Rect::from_min_size(pos2(left, slot.min.y), vec2(width, 34.0));
-                let response = widgets::hit(ui, row);
+                let response = widgets::hit(ui, row).on_hover_text(&channel.hint);
                 let hovered = response.hovered();
                 if hovered {
                     ui.painter().rect_filled(row, 8.0, solid(theme, "SurfaceHover"));

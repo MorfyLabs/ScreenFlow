@@ -31,8 +31,11 @@ pub fn apply_style(ctx: &Context, theme: &Theme) {
     visuals.hyperlink_color = solid("AccentText");
     visuals.warn_fg_color = solid("Warning");
     visuals.error_fg_color = solid("Danger");
-    visuals.selection.bg_fill = solid("AccentSoft");
-    visuals.selection.stroke = Stroke::new(1.0, solid("AccentText"));
+    // O texto de exemplo das caixas, a seleção (o `SelectionBrush` do WPF aparece com 40%) e o cursor.
+    visuals.weak_text_color = Some(solid("TextSubtle"));
+    visuals.selection.bg_fill = solid("Accent").gamma_multiply(0.4);
+    visuals.selection.stroke = Stroke::new(1.0, solid("Text"));
+    visuals.text_cursor.stroke = Stroke::new(1.0, solid("Accent"));
     let radius = CornerRadius::same(tokens::RADIUS_MD as u8);
     let widgets = &mut visuals.widgets;
     widgets.noninteractive.bg_fill = solid("Surface");
