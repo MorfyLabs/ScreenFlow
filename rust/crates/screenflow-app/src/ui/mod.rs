@@ -2,6 +2,7 @@
 
 pub mod app_icon;
 pub mod avatar;
+pub mod dialog;
 pub mod fonts;
 pub mod form;
 pub mod mixer;
@@ -9,6 +10,7 @@ pub mod logo;
 mod logo_paths;
 pub mod paint;
 pub mod soft;
+pub mod spectrum;
 pub mod toast;
 pub mod vector;
 pub mod widgets;
