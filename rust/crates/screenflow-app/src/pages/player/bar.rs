@@ -323,7 +323,12 @@ impl Player {
                 }
                 Part::Minimize => {
                     if button(ui, theme, square, ("\u{E921}", glyph_size), "Esconder os controles (a transmissão continua)", None, true) {
-                        self.minimized = true;
+                        // Controlando, esconder é só tirar o menu chamado; fora do controle, fica o botãozinho.
+                        if self.controlling {
+                            self.control_menu = false;
+                        } else {
+                            self.minimized = true;
+                        }
                         self.popup = Popup::None;
                     }
                 }

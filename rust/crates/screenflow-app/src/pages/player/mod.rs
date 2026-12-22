@@ -866,3 +866,114 @@ impl Player {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::theme::Mode;
+    use egui::{Event, PointerButton, RawInput};
+    use screenflow_session::viewer::{ViewerHooks, ViewerOptions};
+
+    struct Screen {
+        ctx: Context,
+        theme: Theme,
+        gradients: Gradients,
+        player: Player,
+        time: f64,
+    }
+
+    impl Screen {
+        fn new() -> Self {
+            let ctx = Context::default();
+            ctx.set_fonts(crate::ui::fonts::definitions(None));
+            let session = Arc::new(ViewerSession::new(ViewerOptions::new("127.0.0.1", "teste"), ViewerHooks::default()));
+            let camera = CameraPlace { corner: Default::default(), x: 0.0, y: 0.0, width: 0.2 };
+            let feed = Arc::new(Feed::new(&ctx));
+            let mut player = Player::new(Opening {
+                key: "k".into(),
+                label: "Ana".into(),
+                person: None,
+                is_self: false,
+                session,
+                feed,
+                mode: StreamMode::default(),
+                volume: 0.8,
+                stats: false,
+                camera,
+            });
+            player.state = ConnectionState::Connected;
+            Screen { ctx, theme: Theme::new(Mode::Dark, None), gradients: Gradients::default(), player, time: 0.0 }
+        }
+
+        /// Um quadro `after` segundos depois do anterior.
+        fn frame(&mut self, after: f64, events: Vec<Event>) {
+            self.time += after;
+            let area = Rect::from_min_size(pos2(0.0, 0.0), vec2(1280.0, 720.0));
+            let input = RawInput { screen_rect: Some(area), time: Some(self.time), events, ..Default::default() };
+            let (player, theme, gradients) = (&mut self.player, &self.theme, &mut self.gradients);
+            let mut output = self.ctx.run_ui(input, |ui| {
+                player.show(ui, theme, gradients, area, Place { embedded: false, fullscreen: false, keys: true });
+            });
+            output.textures_delta.clear();
+        }
+
+        /// A barra está na tela e clicável.
+        fn menu(&self) -> bool {
+            !self.player.own_areas.is_empty()
+        }
+
+        fn mouse_to(&mut self, at: Pos2) {
+            self.frame(0.1, vec![Event::PointerMoved(at)]);
+            self.frame(0.1, vec![]);
+        }
+    }
+
+    #[test]
+    fn the_floating_menu_hides_while_controlling_until_asked() {
+        let mut screen = Screen::new();
+        screen.mouse_to(pos2(640.0, 700.0));
+        assert!(screen.menu(), "assistindo, a barra aparece com o mouse");
+        screen.player.controlling = true;
+        screen.frame(0.1, vec![]);
+        assert!(!screen.menu(), "ao começar a controlar ela some");
+        screen.mouse_to(pos2(600.0, 710.0));
+        assert!(!screen.menu(), "nem o mouse na borda de baixo a traz de volta");
+
+        screen.player.toggle_control_menu();
+        screen.mouse_to(pos2(640.0, 100.0));
+        assert!(screen.menu(), "com o comando ela volta");
+        screen.player.toggle_control_menu();
+        screen.frame(0.1, vec![]);
+        assert!(!screen.menu(), "o mesmo comando esconde");
+
+        screen.player.toggle_control_menu();
+        screen.frame(0.1, vec![]);
+        screen.frame(MENU_STAYS + 1.0, vec![]);
+        assert!(!screen.menu(), "sem o mouse perto, some sozinha");
+
+        screen.player.toggle_control_menu();
+        screen.player.controlling = false;
+        screen.frame(0.1, vec![]);
+        screen.player.controlling = true;
+        screen.frame(0.1, vec![]);
+        assert!(!screen.menu(), "outro controle começa escondido");
+    }
+
+    #[test]
+    fn the_hide_button_works_on_the_called_menu() {
+        let mut screen = Screen::new();
+        screen.player.controlling = true;
+        screen.frame(0.1, vec![]);
+        screen.player.toggle_control_menu();
+        screen.mouse_to(pos2(640.0, 690.0));
+        let bar = screen.player.own_areas[0];
+        // O botão de esconder é o penúltimo da barra: 38 de largura, antes do de sair.
+        let at = pos2(bar.max.x - 11.0 - 38.0 - 19.0, bar.center().y);
+        screen.mouse_to(at);
+        let button = |pressed| Event::PointerButton { pos: at, button: PointerButton::Primary, pressed, modifiers: Default::default() };
+        screen.frame(0.1, vec![button(true)]);
+        screen.frame(0.1, vec![button(false)]);
+        screen.frame(0.1, vec![]);
+        assert!(!screen.menu());
+    }
+}

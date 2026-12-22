@@ -45,6 +45,8 @@ struct Shared {
     pending_move: AtomicI64,
     buttons: [AtomicBool; 5],
     stop: AtomicBool,
+    /// O M do Ctrl+Alt+M está apertado (segurar a tecla repete a descida).
+    menu_key: AtomicBool,
 }
 
 thread_local! {
@@ -102,8 +104,11 @@ impl Shared {
             return true;
         }
         // Ctrl+Alt+M: o menu flutuante do player. Também não vai para o host.
-        if key == VK_M.0 && is_down(VK_CONTROL.0) && is_down(VK_MENU.0) {
-            if down {
+        if key == VK_M.0 && !down && self.menu_key.swap(false, Ordering::SeqCst) {
+            return true;
+        }
+        if key == VK_M.0 && down && is_down(VK_CONTROL.0) && is_down(VK_MENU.0) {
+            if !self.menu_key.swap(true, Ordering::SeqCst) {
                 (self.notify)(CaptureNote::Menu);
             }
             return true;
@@ -330,6 +335,7 @@ impl Capture {
             pending_move: AtomicI64::new(-1),
             buttons: Default::default(),
             stop: AtomicBool::new(false),
+            menu_key: AtomicBool::new(false),
         });
         let hook_id = Arc::new(AtomicU32::new(0));
         let named = |name: &str| std::thread::Builder::new().name(name.into());

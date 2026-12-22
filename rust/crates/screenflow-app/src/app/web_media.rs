@@ -98,6 +98,10 @@ fn trusted(url: Option<&str>) -> bool {
 }
 
 fn search(url: &str) -> Result<KlipyPage, String> {
+    // Os testes não saem para a internet.
+    if cfg!(test) {
+        return Err("sem rede nos testes".into());
+    }
     // O endereço tem a chave: o registro fica só com o tipo do erro.
     let (status, data) = fetch::get(&user_agent(), url, MAX_PAGE_BYTES, trusted).map_err(|error| {
         log::warn(&format!("KLIPY: falha na busca ({error:?})."));
