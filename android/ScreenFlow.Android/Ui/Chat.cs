@@ -162,6 +162,7 @@ public sealed class ChatPage : Page
         _input.Typeface = K.Font("Inter-Regular");
         _input.SetTextSize(Android.Util.ComplexUnitType.Sp, 16);
         _input.Background = null;
+        K.Cursor(_input);
         _input.SetMinHeight(K.Dp(48));
         _input.SetPadding(K.Dp(2), K.Dp(8), K.Dp(4), K.Dp(8));
         _input.Text = Drafts.GetValueOrDefault(DraftKey, "");
@@ -436,7 +437,14 @@ public sealed class ChatPage : Page
         void Add(View view, int top = 0, bool inset = true)
             => column.AddView(view, new LinearLayout.LayoutParams(-2, -2) { TopMargin = K.Dp(top), LeftMargin = photo && inset ? K.Dp(6) : 0, RightMargin = photo && inset ? K.Dp(6) : 0 });
         if (!mine && first && _room is not null && !big) Add(K.Text(line.Name, 13, NameColor(line.Author), "Inter-SemiBold"));
-        if (line.Quote is { } quote) column.AddView(QuoteBox(quote.Name, quote.Snippet), new LinearLayout.LayoutParams(-1, -2) { TopMargin = K.Dp(2), BottomMargin = K.Dp(5) });
+        if (line.Quote is { } quote)
+        {
+            // A citação ocupa a largura do balão, e o balão nunca fica mais estreito que ela.
+            var box = QuoteBox(quote.Name, quote.Snippet);
+            box.Measure(0, 0);
+            column.SetMinimumWidth(box.MeasuredWidth);
+            column.AddView(box, new LinearLayout.LayoutParams(-1, -2) { TopMargin = K.Dp(2), BottomMargin = K.Dp(5) });
+        }
 
         // Por cima da foto sem legenda a hora fica numa pastilha escura; no resto, na mesma linha do fim do texto.
         var over = photo && line.Text.Length == 0;

@@ -32,14 +32,16 @@ public sealed class CallScreen
         if (core.Calls.Current is not { } call) return;
         var k = _host.Kit;
         _column.RemoveAllViews();
+        var avatar = core.Direct.Contacts.FirstOrDefault(c => c.Id == call.Peer)?.Avatar is { } id ? core.Blobs.Get(id) : null;
         LinearLayout Centered(View view)
         {
             var row = k.Column();
             row.SetGravity(GravityFlags.CenterHorizontal);
+            if (view is TextView text) text.Gravity = GravityFlags.Center;
             row.AddView(view);
             return row;
         }
-        _column.AddView(Centered(k.Avatar(call.PeerName, null, 136, k.P.AccentGradient)), Kit.Fill());
+        _column.AddView(Centered(k.Avatar(call.PeerName, avatar, 136)), Kit.Fill());
         _column.AddView(Centered(k.Title(call.Title ?? call.PeerName)), k.Gap(18));
         _column.AddView(Centered(k.Muted(core.Calls.StateText(call), 15)), k.Gap(6));
         View Round(int icon, string text, Action action, uint color, Android.Graphics.Drawables.Drawable back)

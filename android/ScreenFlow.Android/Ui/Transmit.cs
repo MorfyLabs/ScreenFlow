@@ -21,7 +21,7 @@ public sealed class TransmitPage : ScrollPage
     protected override void Build(LinearLayout column)
     {
         if (Core.Live.IsLive) { BuildLive(column); return; }
-        K.Heading(column, "Transmitir", "Este celular", "Quem assistir vê um aviso fixo aqui enquanto durar. Você pode pausar e parar quando quiser.");
+        K.Heading(column, "Transmitir", "Este celular", "Um aviso fica fixo no seu celular enquanto durar. Você pode pausar e parar quando quiser.");
         View Mode(StreamMode mode, string text, int icon, uint[] gradient)
         {
             var on = _mode == mode;

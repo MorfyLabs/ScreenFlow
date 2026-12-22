@@ -430,7 +430,7 @@ public sealed class Kit
             return pill;
         }
         // A bolinha tem uma margem transparente para não encostar na borda do trilho.
-        toggle.ThumbDrawable = new InsetDrawable(Pill(d => d.SetColor(new ColorStateList([[Android.Resource.Attribute.StateChecked], []], [unchecked((int)P.OnAccent), unchecked((int)P.TextMuted)])), 28, 28), Dp(4));
+        toggle.ThumbDrawable = new InsetDrawable(Pill(d => d.SetColor(new ColorStateList([[Android.Resource.Attribute.StateChecked], []], [unchecked((int)0xFFFFFFFF), unchecked((int)P.TextMuted)])), 28, 28), Dp(4));
         var track = new StateListDrawable();
         track.AddState([Android.Resource.Attribute.StateChecked], Pill(d => { d.SetOrientation(GradientDrawable.Orientation.LeftRight); d.SetColors(P.AccentGradient.Select(c => unchecked((int)c)).ToArray()); }, 50, 28));
         track.AddState([], Pill(d => { d.SetColor(C(P.SurfaceSunken)); d.SetStroke(Math.Max(1, Dp(1)), C(P.BorderStrong)); }, 50, 28));
@@ -459,6 +459,15 @@ public sealed class Kit
         card.AddView(bar, Gap(6));
     }
 
+    /// <summary>O cursor na cor do tema (o Android deixa trocar a partir do 10).</summary>
+    public void Cursor(EditText input)
+    {
+        if (!OperatingSystem.IsAndroidVersionAtLeast(29)) return;
+        var line = Box(P.Accent, 1);
+        line.SetSize(Dp(2), Dp(20));
+        input.TextCursorDrawable = line;
+    }
+
     /// <summary>Um campo de texto.</summary>
     public EditText Input(string hint, string value, InputTypes type)
     {
@@ -472,6 +481,7 @@ public sealed class Kit
         states.AddState([Android.Resource.Attribute.StateFocused], Box(P.SurfaceSunken, 16, P.Accent));
         states.AddState([], Box(P.SurfaceSunken, 16, P.BorderStrong));
         input.Background = states;
+        Cursor(input);
         return input;
     }
 
