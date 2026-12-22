@@ -93,15 +93,6 @@ continua dependendo só da senha do servidor, e o trecho servidor → host não 
 conexões via servidor (e na própria tela). Para fechar: dar ao servidor um `SpaceSigner` próprio, publicá-lo junto do
 endereço do servidor no espaço e reaproveitar `HostAuth` com um rótulo diferente ("SF servidor1|").
 
-## Rede privada P2P
-
-O modelo de ameaças da rede privada (handshake `SF-NET-v1`, convites, sinalização, relay TURN) está em
-[REDE-PRIVADA.md](REDE-PRIVADA.md#modelo-de-ameaças). Em resumo: o servidor de sinalização e o relay **não** conseguem se passar
-por um participante (sinais assinados de ponta a ponta, chave do host no convite) nem ler o tráfego (o relay só vê pacotes
-AES-GCM). O segredo do TURN fica em arquivo fora do git, nunca no código nem no convite. Risco aceito: quem conhece a sala de um
-host (está em todo convite dele) consegue credencial TURN enquanto o host está online; isso dá banda do relay, não entrada na
-rede. Operação do servidor: [REDE-PRIVADA-SERVIDOR.md](REDE-PRIVADA-SERVIDOR.md).
-
 ## Pendente: cifra do canal de controle
 
 Depois do handshake, o canal de controle (TCP, JSON com tamanho na frente) **não é cifrado**. O que já é protegido:

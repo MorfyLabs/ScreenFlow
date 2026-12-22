@@ -82,12 +82,12 @@ fn unknown_key_is_visible() {
     assert!(theme.brush("NaoExiste").is_none());
 }
 
-/// Enquanto o C# estiver no repositório, as tabelas geradas têm que bater com os XAML.
+/// As cores têm que continuar iguais às da 1.8.5 (os XAML dela ficam guardados em tests/data/themes).
 #[test]
 fn xaml_parity() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../src/ScreenFlow.App/Themes");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/themes");
     for (file, base) in [("Dark.xaml", &screenflow_app::theme::DARK), ("Light.xaml", &screenflow_app::theme::LIGHT)] {
-        let Ok(text) = std::fs::read_to_string(root.join(file)) else { return };
+        let text = std::fs::read_to_string(root.join(file)).unwrap();
         let mut solids = 0;
         for line in text.lines() {
             let line = line.trim();

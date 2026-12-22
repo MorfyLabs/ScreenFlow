@@ -25,7 +25,7 @@ New-Item -ItemType Directory -Force -Path (Join-Path $Destination "ffmpeg"), (Jo
 Copy-Item (Join-Path $root "rust/target/release/ScreenFlow.exe") $Destination
 Copy-Item (Join-Path $root "third_party/native/*.dll") $Destination
 Copy-Item (Join-Path $root "third_party/native/licenses/*") (Join-Path $Destination "licenses")
-Copy-Item (Join-Path $root "src/ScreenFlow.App/Assets/Fonts/OFL.txt") (Join-Path $Destination "licenses/Inter-OFL.txt")
+Copy-Item (Join-Path $root "rust/crates/screenflow-app/assets/fonts/OFL.txt") (Join-Path $Destination "licenses/Inter-OFL.txt")
 # O app só usa estas quatro bibliotecas do FFmpeg.
 foreach ($name in "avcodec", "avutil", "swscale", "swresample") {
     Copy-Item (Join-Path $root "third_party/ffmpeg/bin/$name-*.dll") (Join-Path $Destination "ffmpeg")

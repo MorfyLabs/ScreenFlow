@@ -75,7 +75,7 @@ fn respostas_iguais_as_do_csharp() {
 
 #[test]
 fn emojis_iguais_aos_do_csharp() {
-    let asset = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../src/ScreenFlow.App/Assets/emoji.txt")).unwrap();
+    let asset = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../screenflow-app/assets/emoji.txt")).unwrap();
     let all = klipy::parse_emojis(&asset);
     let v = &lines(VECTORS, "emojiasset")[0];
     let joined: Vec<String> = all.iter().map(|e| format!("{}\t{}\t{}", e.emoji, e.name, e.group)).collect();

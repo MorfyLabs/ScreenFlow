@@ -1,12 +1,8 @@
-﻿; Com /DRust=1 sai o instalador da versão em Rust (2.0.0 em diante). Ele entra como uma atualização da versão em C#: mesma
-; pasta, mesmo AppId e mesmas configurações (que ficam em outra pasta, {localappdata}\ScreenFlow, e não são tocadas).
+﻿; Instalador do ScreenFlow. Ele também atualiza a versão antiga (1.8.x, em C#): mesma pasta, mesmo AppId e mesmas
+; configurações (que ficam em {localappdata}\ScreenFlow e não são tocadas).
 #define MyAppName "ScreenFlow"
 #ifndef MyAppVersion
-  #ifndef Rust
-    #define MyAppVersion "1.8.5"
-  #else
-    #define MyAppVersion "2.0.0"
-  #endif
+  #define MyAppVersion "2.0.0"
 #endif
 #define MyAppPublisher "KaykyFerro"
 #define MyAppExeName "ScreenFlow.exe"
@@ -42,7 +38,7 @@ ArchitecturesAllowed=x64compatible
 MinVersion=10.0.19041
 OutputDir=..\artifacts
 OutputBaseFilename=ScreenFlow-Setup-win-x64
-SetupIconFile=..\src\ScreenFlow.App\Assets\screenflow.ico
+SetupIconFile=..\rust\crates\screenflow-app\assets\screenflow.ico
 Compression=lzma2/ultra64
 SolidCompression=yes
 LZMAUseSeparateProcess=yes
@@ -61,11 +57,6 @@ Name: "firewall"; Description: "Liberar as portas do ScreenFlow no Firewall do W
 ; (1.4.1) O ScreenFlow baixa do site oficial, confere a assinatura digital e instala quando abrir (o Windows pede permissão).
 Name: "tailscale"; Description: "Instalar o Tailscale junto: junta os PCs pela internet, sem abrir portas no roteador (cada pessoa entra na própria conta)"; GroupDescription: "VPN para juntar os PCs (opcional; baixada do site oficial e conferida):"; Flags: unchecked
 Name: "radmin"; Description: "Instalar o Radmin VPN junto: rede com nome e senha"; GroupDescription: "VPN para juntar os PCs (opcional; baixada do site oficial e conferida):"; Flags: unchecked
-#ifndef Rust
-; Rede privada: o instalador não instala o serviço (ele roda como SYSTEM e exige administrador). Marcar só abre a tela da rede privada no
-; primeiro uso; lá, um clique pede a permissão do Windows e instala o serviço em Arquivos de Programas.
-Name: "redeprivada"; Description: "Preparar a Rede privada do ScreenFlow (abre a tela dela depois; o serviço só é instalado quando você clicar em Ativar e o Windows pedir permissão)"; GroupDescription: "Rede privada (opcional):"; Flags: unchecked
-#endif
 ; (1.7.5) Vem marcado: abrir o ScreenFlow junto com o Windows (só na bandeja). Dá para desligar aqui ou no Perfil, dentro do app.
 Name: "autostart"; Description: "Abrir o ScreenFlow junto com o Windows (fica só na bandeja; dá para desligar no Perfil)"; GroupDescription: "Início:"
 Name: "desktopicon"; Description: "Criar atalho na área de trabalho"; GroupDescription: "Atalhos adicionais:"; Flags: unchecked
@@ -77,12 +68,10 @@ Type: files; Name: "{app}\ScreenFlow.Remote.*"
 Type: files; Name: "{app}\ffmpeg\avformat-*.dll"
 Type: files; Name: "{app}\ffmpeg\avfilter-*.dll"
 Type: files; Name: "{app}\ffmpeg\avdevice-*.dll"
-#ifdef Rust
 ; Da versão em C#: as pastas do serviço da rede privada e do Wintun (o resto dela sai em RemoveDotNetApp).
 Type: filesandordirs; Name: "{app}\rede"
 Type: filesandordirs; Name: "{app}\wintun"
 Type: files; Name: "{app}\ScreenFlow*.pdb"
-#endif
 
 [Files]
 Source: "..\artifacts\publish\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -304,9 +293,6 @@ begin
   begin
     if WizardIsTaskSelected('tailscale') then Result := Result + ' --instalar-tailscale';
     if WizardIsTaskSelected('radmin') then Result := Result + ' --instalar-radmin';
-#ifndef Rust
-    if WizardIsTaskSelected('redeprivada') then Result := Result + ' --rede-privada';
-#endif
   end;
   Result := Trim(Result);
 end;
@@ -326,7 +312,6 @@ begin
     Log('Não deu para salvar os pedidos para o ScreenFlow.');
 end;
 
-#ifdef Rust
 { Tira os arquivos da versão em C# antes de copiar os novos. Só sai o que o ScreenFlow.deps.json dela (a lista de tudo o que
   o .NET pôs na pasta) diz que é dela: nenhum outro arquivo da pasta é tocado. }
 procedure RemoveDotNetApp;
@@ -376,13 +361,10 @@ begin
   DeleteFile(Folder + 'ScreenFlow.deps.json');
   Log('Versão em C#: ' + IntToStr(Count) + ' arquivos do .NET removidos.');
 end;
-#endif
 
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
-#ifdef Rust
   if CurStep = ssInstall then RemoveDotNetApp;
-#endif
   if CurStep = ssPostInstall then
   begin
     if WizardIsTaskSelected('firewall') then
@@ -404,16 +386,12 @@ begin
     Log('Rede privada: o serviço continua instalado (a desinstalação silenciosa não pede permissão de administrador).');
     exit;
   end;
-#ifndef Rust
-  if ShellExec('runas', ExpandConstant('{app}\{#MyAppExeName}'), '--remover-rede', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) and (ResultCode = 0) then
-#else
   { A versão em Rust não tem esse serviço: aqui sai o que a 1.8.5 deixou, com os mesmos nomes do ServiceSetup.cs dela. }
   if ShellExec('runas', ExpandConstant('{cmd}'),
       '/c sc stop ScreenFlowNetwork >nul 2>&1 & ping -n 6 127.0.0.1 >nul & sc delete ScreenFlowNetwork >nul 2>&1 & ' +
       'netsh advfirewall firewall delete rule name="ScreenFlow Network (serviço)" >nul 2>&1 & ' +
       'rmdir /s /q "%ProgramFiles%\ScreenFlow Network" & rmdir /s /q "%ProgramData%\ScreenFlow\Network" & exit /b 0',
       '', SW_HIDE, ewWaitUntilTerminated, ResultCode) and not RegKeyExists(HKLM, 'SYSTEM\CurrentControlSet\Services\ScreenFlowNetwork') then
-#endif
     Log('Rede privada: serviço removido.')
   else
     MsgBox('O serviço da Rede privada continua instalado neste PC (a remoção não foi autorizada ou falhou).' + #13#10 +

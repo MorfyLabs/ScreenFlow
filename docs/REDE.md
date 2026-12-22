@@ -47,9 +47,8 @@ valores. A tabela completa das regras do firewall, com os nomes, está em [SEGUR
   partes.
 - Na prática, hoje o caminho completo (conectar, assistir, conversar) é IPv4; o IPv6 só entra no transporte da mídia.
 - O dual-mode foi medido apenas por testes no Linux sem IPv6; falta validar em Windows real, em Radmin/Tailscale e com
-  viewer IPv4 contra host IPv6 ([NOTAS-1.8.0.md](NOTAS-1.8.0.md)).
-- Pendente: listeners TCP dual-mode e anúncio de endereço IPv6 na sala e na descoberta
-  ([PLANO-DE-MELHORIAS.md](PLANO-DE-MELHORIAS.md)).
+ viewer IPv4 contra host IPv6.
+- Pendente: listeners TCP dual-mode e anúncio de endereço IPv6 na sala e na descoberta.
 
 ## NAT e firewall
 
@@ -59,18 +58,15 @@ valores. A tabela completa das regras do firewall, com os nomes, está em [SEGUR
 - **Quem assiste** não precisa de regra de entrada: logo depois de receber o `Welcome`, o viewer manda um pacote `Probe`
   para a porta de mídia do host. Esse primeiro pacote abre o estado do firewall (e do NAT, se houver) para a resposta chegar
   na porta efêmera. Antes ele só saía cerca de 1 s depois. O viewer repete a sonda a cada 1 s enquanto a sessão dura, para manter o caminho aberto.
-- Isso só foi validado por testes e pelo CI; o comportamento com o firewall de um PC real está na lista de testes pendentes
-  da [NOTAS-1.8.0.md](NOTAS-1.8.0.md).
+- Isso só foi validado por testes e pelo CI; o comportamento com o firewall de um PC real ainda precisa ser conferido.
 
 ## O que não existe
 
-- **NAT traversal pela internet**: o app **ainda** não usa STUN, UPnP nem rede privada. Existe, no núcleo, a biblioteca da
-  [rede privada](REDE-PRIVADA.md) (túnel cifrado, convites, STUN, UPnP e diagnóstico, testados em Linux e no CI), mas sem
-  adaptador no Windows, tela nem hole punching ela não é alcançável pelo app. Sem Radmin, Tailscale ou LAN (ou um servidor
-  ScreenFlow seu alcançável por eles), dois PCs atrás de NATs diferentes continuam sem se conectar.
+- **NAT traversal pela internet**: o app não usa STUN nem UPnP. Sem Radmin, Tailscale, LAN ou um servidor ScreenFlow ao
+  alcance de todos, dois PCs atrás de NATs diferentes não se conectam.
 - **Chamadas e salas fora de uma sala ou servidor em comum**: dependem de componentes externos que o projeto não tem
   ([CHAMADAS.md](CHAMADAS.md)).
-- **Servidor público na internet, com contas**: só descrito, no fim de [SERVIDOR.md](SERVIDOR.md).
+- **Contas no servidor**: ele é protegido por uma senha só ([SERVIDOR.md](SERVIDOR.md)).
 
 ## Diagnóstico
 
@@ -86,8 +82,7 @@ Grava `%LOCALAPPDATA%\ScreenFlow\logs\diagnostico-AAAAMMDD-HHMMSS.txt` e sai. O 
 - Hardware, codecs do FFmpeg, encoders que abriram (e o motivo dos que não abriram) e o perfil recomendado.
 
 O relatório de hoje não lista as portas do servidor embutido nem diz se a mídia está em IPv6 ou IPv4. O mesmo texto aparece em
-**Configurações › Rede e diagnóstico**; os logs completos ficam na mesma pasta (`screenflow-*.log`). O CI roda o
-`--diagnostico` no app publicado como teste de fumaça.
+**Configurações › Rede e diagnóstico**; os logs completos ficam na mesma pasta (`screenflow-*.log`).
 
 Para testar o caminho entre dois PCs: `ping 26.x.x.x` (Radmin) ou `ping 100.x.x.x` (Tailscale); `tailscale ping <nome>`
 mostra se a conexão é direta ou passa pelo relay (DERP), que tem menos banda. No viewer, F3 mostra FPS, latência e perda, e

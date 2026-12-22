@@ -1,64 +1,41 @@
 # Desenvolvimento
 
-## Pré-requisitos
+O ScreenFlow para Windows é um workspace Rust em `rust/`. O app de Android (em `android/`) é em C#/.NET e tem a própria
+cópia do núcleo de protocolo (`android/ScreenFlow.Core`).
 
-- Windows 10/11 x64 com o SDK do .NET 10.
-- PowerShell 7 para os scripts.
-- Para testar de verdade: dois PCs (ou um PC e uma VM com GPU) na mesma rede do Radmin VPN ou do Tailscale.
+## Pastas
 
-## Compilar e rodar
+| Pasta | Conteúdo |
+|---|---|
+| `rust/crates/screenflow-app` | Interface (egui) e a cola entre os demais; gera `ScreenFlow.exe` |
+| `screenflow-protocol`, `-security`, `-net` | Protocolo, cifra e rede |
+| `screenflow-session`, `-media`, `-ffmpeg`, `-segment` | Transmitir, assistir, áudio e vídeo |
+| `screenflow-room`, `-netroom` | Sala, chat, voz, servidores |
+| `screenflow-server` | O servidor dedicado (`screenflow-servidor`) |
+| `screenflow-windows`, `-wincapture`, `-winaudio`, `-wincontrol` | O que é só do Windows |
+| `screenflow-settings`, `-control`, `-update` | Configurações, controle remoto, atualização |
+| `installer/` | Instalador (Inno Setup) |
+| `scripts/` | Baixa o FFmpeg e as DLLs; monta o pacote |
 
-```powershell
-./scripts/fetch-ffmpeg.ps1                  # FFmpeg 7.1 LGPL → third_party/ffmpeg/bin
-dotnet build ScreenFlow.sln
-dotnet test ScreenFlow.sln
-dotnet run --project src/ScreenFlow.App
-```
-
-As DLLs do FFmpeg são copiadas para `ffmpeg\` ao lado do executável. A versão precisa bater com o pacote `FFmpeg.AutoGen` (7.1.x).
-
-O projeto `ScreenFlow.Core` e os testes rodam em Linux/macOS; os outros compilam fora do Windows com `EnableWindowsTargeting` (já ligado em `Directory.Build.props`), mas só rodam no Windows.
-
-Mais sobre os projetos de teste, o CI e o que cada ambiente prova: [TESTES.md](TESTES.md).
-
-## Autoteste
-
-`ScreenFlow.exe --autoteste` grava um relatório em `%LOCALAPPDATA%\ScreenFlow\logs\autoteste-*.txt` e sai com código 0 quando tudo passa:
-
-1. **Festa de música** no 127.0.0.1: host com um tom de teste, viewer sem saída de som; confere que o som chega e é decodificado. Na mesma festa, os **controles de quem assiste**: o host publica a música e os apps do som, o viewer recebe e pede para pular e para tirar um app, e o host recebe só os pedidos que valem (um ponto fora da música é recusado, e a qualidade, que a festa não oferece, nem sai do viewer).
-2. **Sala da rede**: duas salas no mesmo PC trocam chat e voz (um tom no lugar do microfone), e uma baixa da outra a foto do perfil (40 KB) e uma imagem do chat (1 MB), com o hash conferido.
-3. **Som do PC por app** (só com saída de som e Windows 10 2004+): o ScreenFlow toca 1000 Hz e confere, por Goertzel, que a captura normal ouve tudo, que a captura "sem o ScreenFlow" não ouve os 1000 Hz e que a mistura sem o `powershell.exe` não ouve os 1000 nem os 440 Hz que ele toca, mas ouve os 700 Hz do `pwsh.exe`.
-
-O runner do CI não tem placa de som, então o `windows-build.yml` instala a placa virtual [VB-CABLE](https://vb-audio.com/Cable/) (o driver antigo do pacote, que o Windows Server aceita, criado com o `devcon` que vem no pacote da [Scream](https://github.com/duncanthrax/scream); os dois zips têm o SHA-256 conferido) e deixa os dois tons tocando antes do autoteste. Se a placa não instalar, a parte do som é pulada, o resumo do CI mostra um aviso e o resto segue. Para rodar no seu PC com os tons, toque um som de 440 Hz no `powershell.exe` e um de 700 Hz no `pwsh.exe` (veja o passo do autoteste no workflow); sem eles, só a parte do som do ScreenFlow é conferida.
-
-## Publicar
+## Compilar e testar
 
 ```powershell
-dotnet publish src/ScreenFlow.App/ScreenFlow.App.csproj -c Release -r win-x64 --self-contained true -o artifacts/publish
-& "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" installer\ScreenFlow.iss
+./scripts/fetch-ffmpeg.ps1
+./scripts/fetch-native.ps1
+cd rust
+cargo build --release -p screenflow-app
+cargo test --workspace --release
 ```
 
-O instalador sai em `artifacts/ScreenFlow-Setup-win-x64.exe`.
+Os testes vão em `--release`. No Linux compilam e rodam as partes que não dependem do Windows. Os testes que precisam
+do FFmpeg, do RNNoise ou do ONNX Runtime usam `SCREENFLOW_FFMPEG_DIR`, `SCREENFLOW_RNNOISE_DIR` e
+`SCREENFLOW_ONNXRUNTIME_DIR`.
+
+Os testes `*_compat` e os arquivos em `tests/data` foram gerados pela versão 1.8.5 e protegem o formato de rede e das
+configurações: não os altere para fazer um teste passar.
 
 ## Lançar uma versão
 
-Pelo site: **Releases › Draft a new release**, crie a tag nova `v1.3.0` na `main` e clique em **Publish release**. Ou pelo git:
-
-```powershell
-git tag v1.3.0
-git push origin v1.3.0
-```
-
-Nos dois casos o workflow `release.yml` usa a tag como versão, gera o instalador e o `.sha256` e anexa ao release (pelo git, ele também cria o release). Leva uns 10 minutos. O app instalado só oferece a versão nova depois que o instalador estiver anexado.
-
-## Testar com dois PCs
-
-1. Os dois no Radmin VPN, na mesma rede.
-2. No host: Transmitir, copie o IP, Começar.
-3. No viewer: Assistir, cole o IP, Conectar.
-4. No viewer, F3 mostra FPS real, latência e perda. No host, **Testar banda** mede o upload até aquele viewer.
-5. Para a 1.1.1: troque a foto em Configurações › Geral e veja ela mudar no outro PC; mande uma imagem no chat (Ctrl+V com um print); transmita uma janela do Spotify ou do navegador e use os controles da música; faça uma festa só com o Spotify.
-6. Para a 1.2.0: no player, troque a qualidade, pause e pule a música tocando no host e tire um app do som; no host, veja o aviso com o nome de quem pediu e desligue **Quem assiste pode mexer nos controles** para os botões sumirem. Confira o cartão da placa de vídeo na Visão geral e o texto do Diagnóstico.
-7. Para a 1.3.0: crie um canal de voz na Sala da rede, entre nele com um PC e confira que o outro (no Geral) não ouve; mude o volume de uma pessoa pelo botão direito; no host, abaixe o volume do Windows até o mudo com a transmissão no ar e confira que quem assiste continua ouvindo igual; no viewer, veja o ScreenFlow no painel do volume do Windows e use as teclas de mídia na festa; ligue **Guardar o chat no Google Drive** e confira a pasta **ScreenFlow Chat** no Drive. Com um PC na 1.2.0, confira que ele só vê o #geral e a voz Geral.
-8. Para a 1.5.0: nos dois PCs, adicione o servidor da rede do Radmin (nome e senha da rede) e confira que os dois caem no mesmo servidor, e que um terceiro PC em outra rede não vê nada; converse num canal e entre na voz. Abra uma conversa privada pelo botão **Mensagem**, confira o código de segurança nos dois e mande com o outro PC desligado (chega quando ele volta). Mande um arquivo de alguns GB, pause, feche o ScreenFlow, abra e continue; confira que o arquivo abre e que um `.exe` não abre pelo app. Grave uma mensagem de voz e toque a 2×. Crie uma figurinha de um GIF com som, mande na sala e no privado, exporte o pacote e importe no outro PC. No Mixer, baixe só Sons do aplicativo e confira que a voz e a transmissão não mudam. Transmita a tela com o outro assistindo e use **Trocar** para a festa: ele segue sozinho. Com dois PCs transmitindo, assista os dois de um terceiro, clique em **Organizar em grade** e troque o som clicando em cada player. Com um PC na 1.4.1, confira os avisos de "atualize".
-9. Logs: `%LOCALAPPDATA%\ScreenFlow\logs`. As fotos e imagens ficam em `%LOCALAPPDATA%\ScreenFlow\imagens`.
+1. Suba o número da versão no código (o `scripts/pack-rust.ps1` diz onde e confere).
+2. Espere o workflow **Rust (Windows)** ficar verde.
+3. No GitHub, publique uma release com a tag `vX.Y.Z`. O workflow **Release** gera e anexa o instalador.

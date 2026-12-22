@@ -17,17 +17,6 @@ Comece sempre por **Configurações › Rede e diagnóstico** (ou `ScreenFlow.ex
 
 Teste a rede com `ping 26.x.x.x`. No Radmin, uma conexão indireta (relay) tem banda bem menor que uma direta.
 
-## Rede privada: não conecta ou diz "relay"
-
-- **"Relay (não é direto)"**: funcionou, mas pelo servidor TURN. Os dados continuam cifrados de ponta a ponta; a latência
-  depende da distância até o servidor. Acontece quando os dois lados estão atrás de CGNAT ou NAT simétrico.
-- **P2P "sem servidor"**: o convite não traz servidor de sinalização (`SFN1`). Só os endereços do convite são tentados.
-  Configure um servidor ([REDE-PRIVADA-SERVIDOR.md](REDE-PRIVADA-SERVIDOR.md)) e gere um convite novo.
-- **"Porta UDP: o roteador confirmou, mas o WAN dele é CGNAT"**: abrir porta não resolve; o mapeamento é desfeito. Use IPv6,
-  peça IPv4 público à operadora ou use o relay.
-- **P2P "falhou"**: a tela e o **Exportar diagnóstico** dizem em que etapa (sinalização, coleta, checagem). Para medir o caminho,
-  use o `screenflow-netbench` (ver [REDE-PRIVADA.md](REDE-PRIVADA.md#medição-screenflow-netbench)).
-
 ## Servidor ScreenFlow e Tailscale (1.4.1)
 
 O guia do servidor está em [SERVIDOR.md](SERVIDOR.md). O estado do servidor aparece em **Configurações › Servidor**.

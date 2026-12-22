@@ -3085,18 +3085,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "screenflow-ui-spike"
-version = "0.1.0"
-dependencies = [
- "eframe",
- "image",
- "raw-window-handle",
- "webview2-com",
- "windows",
- "windows-core",
-]
-
-[[package]]
 name = "screenflow-update"
 version = "0.1.0"
 dependencies = [
