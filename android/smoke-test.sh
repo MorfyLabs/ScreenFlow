@@ -7,14 +7,23 @@ adb logcat -c
 
 # Toca no centro do elemento com esse texto ou descrição (se existir na tela).
 tap() {
-  adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1 || return 1
+  adb shell rm -f /sdcard/ui.xml
+  adb shell uiautomator dump /sdcard/ui.xml
   bounds=$(adb shell cat /sdcard/ui.xml | tr '>' '\n' | grep -E "(text|content-desc)=\"$1\"" | head -1 | sed -n 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]".*/\1 \2 \3 \4/p')
-  [ -n "$bounds" ] || { echo "AVISO: não achei '$1' na tela"; return 1; }
+  if [ -z "$bounds" ]; then
+    echo "FALTOU: não achei '$1' na tela"
+    missing=$((missing + 1))
+    adb shell dumpsys window | grep -E "mCurrentFocus|mFocusedApp"
+    echo "Textos na tela:"
+    adb shell cat /sdcard/ui.xml 2>/dev/null | tr '>' '\n' | grep -oE '(text|content-desc)="[^"]+"' | head -40
+    return 1
+  fi
   set -- $bounds
   adb shell input tap $((($1 + $3) / 2)) $((($2 + $4) / 2))
   sleep 3
 }
 shot() { adb exec-out screencap -p > "smoke-$1.png" || true; }
+missing=0
 alive() {
   if ! adb shell pidof $pkg > /dev/null; then
     adb logcat -d > logcat.txt || true
@@ -46,4 +55,12 @@ alive "ao abrir um link"
 shot link
 adb logcat -d > logcat.txt || true
 if grep -E "FATAL EXCEPTION|Unhandled Exception" logcat.txt; then echo "FALHA: exceção no log"; exit 1; fi
-echo "OK: o app abriu, navegou e continua aberto"
+if [ "$missing" -gt 0 ]; then
+  # As fotos vão no log (base64) para dar para ver a tela sem baixar o artefato.
+  for f in smoke-0-boas-vindas.png smoke-aba-Mais.png; do
+    [ -f "$f" ] && { echo "=== FOTO $f"; base64 "$f"; echo "=== FIM $f"; }
+  done
+  grep -E "monodroid|mono-rt|DOTNET|Exception|screenflow" logcat.txt | tail -80
+  echo "FALHA: $missing elemento(s) não encontrados"; exit 1
+fi
+echo "OK: o app abriu, navegou pelas abas e continua aberto"
