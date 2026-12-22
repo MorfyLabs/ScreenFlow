@@ -7,6 +7,7 @@ publish.workspace = true
 
 [dependencies]
 screenflow-media = { path = "../screenflow-media" }
+screenflow-net = { path = "../screenflow-net" }
 screenflow-room = { path = "../screenflow-room" }
 sha2 = "0.10"
 

@@ -6,6 +6,7 @@
 pub mod authenticode;
 pub mod gamepad_driver;
 pub mod integrity;
+pub mod radmin;
 pub mod release;
 #[cfg(windows)]
 mod shell;
