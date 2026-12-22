@@ -100,7 +100,8 @@ fn space_members_find_each_other_share_channels_owner_and_bans() {
     wait_until("os canais", Duration::from_secs(5), || {
         [&bia, &caio].iter().all(|m| m.channels.lock().unwrap().name_of(RoomChannelKind::Text, Some(C1)).as_deref() == Some("jogos"))
     });
-    assert!(bia.count(|e| matches!(e, RoomEvent::SpaceChannelsChanged)) > 0);
+    // O aviso sai depois de a mudança já estar guardada: espera por ele.
+    wait_until("o aviso de mudança", Duration::from_secs(5), || bia.count(|e| matches!(e, RoomEvent::SpaceChannelsChanged)) > 0);
 
     // Um canal novo publicado na hora.
     let musica = SpaceChannel { id: C2.into(), kind: RoomChannelKind::Voice, name: "música".into(), version: now_ms(), author: caio.room.self_id(), deleted: false };
@@ -114,7 +115,8 @@ fn space_members_find_each_other_share_channels_owner_and_bans() {
     wait_until("a certidão", Duration::from_secs(5), || {
         [&bia, &caio].iter().all(|m| m.governance.lock().unwrap().state().owner() == Some(ana.room.self_id()))
     });
-    assert!(caio.count(|e| matches!(e, RoomEvent::GovernanceChanged)) > 0);
+    // O aviso sai depois de a mudança já estar guardada: espera por ele.
+    wait_until("o aviso de mudança", Duration::from_secs(5), || caio.count(|e| matches!(e, RoomEvent::GovernanceChanged)) > 0);
 
     // A dona bane o Caio: os outros deixam de ouvir e tiram ele da lista.
     let ban = ana.governance.lock().unwrap().sanction(&ana.signer, ana.room.self_id(), caio.room.self_id(), None, Some("teste"), now_ms(), None).unwrap();
