@@ -47,7 +47,8 @@ public sealed class PlayerController : IAsyncDisposable
     public string? ControlNote { get; private set; }
     public bool WaitingControl { get; private set; }
     public bool Controlling => _session?.ControlScope.HasFlag(RemoteControlScope.Mouse) == true || _session?.ControlScope.HasFlag(RemoteControlScope.Keyboard) == true;
-    public bool CanControl => _session?.ControlAvailable == true;
+    /// <summary>Só na conexão direta: pelo servidor o pedido não chega ao computador.</summary>
+    public bool CanControl => !_target.ViaServer && _session?.ControlAvailable == true;
     public string? Fingerprint => _session?.HostFingerprint;
 
     /// <summary>O controle foi dado, tirado ou recusado.</summary>
@@ -109,7 +110,7 @@ public sealed class PlayerController : IAsyncDisposable
     public async Task<string?> RequestControlAsync()
     {
         if (_session is not { } session) return "O player não está conectado.";
-        if (!session.ControlAvailable) return _target.ViaServer ? "O controle remoto só funciona na conexão direta, sem o servidor no meio." : "Este computador não oferece controle remoto agora.";
+        if (!CanControl) return _target.ViaServer ? "O controle remoto só funciona na conexão direta, sem o servidor no meio." : "Este computador não oferece controle remoto agora.";
         WaitingControl = true;
         ControlNote = "Esperando a pessoa do computador aceitar…";
         _app.Raise(Topic.Player);

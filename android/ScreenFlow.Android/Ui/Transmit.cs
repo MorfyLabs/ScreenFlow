@@ -1,0 +1,145 @@
+using Android.Content;
+using Android.Media.Projection;
+using Android.Views;
+using Android.Widget;
+using ScreenFlow.Core.Media;
+using ScreenFlow.Mobile;
+
+namespace ScreenFlow.Phone.Ui;
+
+/// <summary>Transmitir o celular: tela, câmera ou festa de música. O Android sempre pergunta antes de capturar a tela.</summary>
+public sealed class TransmitPage : ScrollPage
+{
+    private StreamMode _mode = StreamMode.Screen;
+    private bool _front = true;
+    private string? _room;
+    private SurfaceView? _preview;
+
+    public override string Title => "Transmitir";
+    protected override Topic Watches => Topic.Live;
+
+    protected override void Build(LinearLayout column)
+    {
+        if (Core.Live.IsLive) { BuildLive(column); return; }
+        K.Heading(column, "Transmitir", "Este celular", "Quem assistir vê um aviso fixo aqui enquanto durar. Você pode pausar e parar quando quiser.");
+        TextView Mode(StreamMode mode, string text) => K.Chip(text, _mode == mode, () => { _mode = mode; Refresh(); });
+        column.AddView(K.Chips(Mode(StreamMode.Screen, "Tela"), Mode(StreamMode.Camera, "Câmera"), Mode(StreamMode.AudioOnly, "Festa de música")), K.Gap(14));
+
+        if (_mode == StreamMode.Camera)
+        {
+            column.AddView(K.Chips(K.Chip("Frontal", _front, () => { _front = true; Refresh(); }), K.Chip("Traseira", !_front, () => { _front = false; Refresh(); })), K.Gap(10));
+        }
+        if (_mode == StreamMode.Screen)
+            K.Toggle(column, "Som dos apps", "Android 10 ou mais novo. Apps que proíbem a captura ficam mudos.", Core.Settings.SendDeviceAudio, v => { Core.Settings.SendDeviceAudio = v; Core.Save(); });
+        if (_mode != StreamMode.AudioOnly)
+            K.Toggle(column, "Microfone", "Sua voz junto da transmissão.", Core.Settings.SendMicrophone, v => { Core.Settings.SendMicrophone = v; Core.Save(); });
+
+        if (_mode != StreamMode.AudioOnly)
+        {
+            K.Section(column, "Qualidade");
+            column.AddView(K.Chips(new[] { "480p", "720p", "1080p" }.Select(r => K.Chip(r, Core.Settings.SendResolution == r, () => { Core.Settings.SendResolution = r; Core.Save(); Refresh(); })).ToArray()), K.Gap(8));
+            column.AddView(K.Chips(new[] { 15, 30, 60 }.Select(f => K.Chip($"{f} FPS", Core.Settings.SendFps == f, () => { Core.Settings.SendFps = f; Core.Save(); Refresh(); })).ToArray()), K.Gap(8));
+            K.Toggle(column, "Adaptar à rede", "Baixa a qualidade quando a rede não dá conta.", Core.Settings.Adaptive, v => { Core.Settings.Adaptive = v; Core.Save(); });
+        }
+
+        K.Section(column, "Quem pode ver");
+        K.Toggle(column, "Perguntar antes", "Cada pessoa nova precisa da sua permissão.", Core.Settings.ApproveEachViewer, v => { Core.Settings.ApproveEachViewer = v; Core.Save(); });
+        K.Item(column, null, "PIN", string.IsNullOrEmpty(Core.Settings.Secrets.Pin) ? "Sem PIN" : "Definido", click: async () =>
+        {
+            var pin = await K.Prompt("PIN da transmissão", "4 a 8 números (vazio tira)", Core.Settings.Secrets.Pin ?? "", Android.Text.InputTypes.ClassNumber);
+            if (pin is null) return;
+            if (pin.Length is > 0 and < 4 or > 8) { K.Say("PIN", "Use de 4 a 8 números."); return; }
+            Core.Settings.Secrets.Pin = pin.Length == 0 ? null : pin;
+            Core.Save();
+            Refresh();
+        });
+        var servers = Core.Spaces.Where(s => s.Running).ToList();
+        if (servers.Count > 0)
+        {
+            var target = servers.FirstOrDefault(s => s.Key == _room);
+            K.Item(column, null, "Só membros de um servidor", target?.Title ?? "Não: qualquer um na rede (com PIN e permissão)", click: () => K.Menu("Transmitir para",
+                servers.Select(s => (s.Title, (Action)(() => { _room = s.Key; Refresh(); }))).Prepend(("Qualquer um na rede", () => { _room = null; Refresh(); })).ToArray()));
+        }
+        column.AddView(K.Button("Começar a transmitir", () => _ = StartAsync(), ButtonKind.Primary, Resource.Drawable.ic_play), K.Gap(22));
+    }
+
+    private async Task StartAsync()
+    {
+        await Host.EnsureNotifications();
+        var needsAudio = _mode == StreamMode.AudioOnly || Core.Settings.SendMicrophone || (_mode == StreamMode.Screen && Core.Settings.SendDeviceAudio);
+        if (needsAudio && !await Host.Ensure(Android.Manifest.Permission.RecordAudio, "O Android usa a mesma permissão para o microfone e para capturar o som dos apps.")
+            && _mode == StreamMode.AudioOnly) return;
+        if (_mode == StreamMode.Camera && !await Host.Ensure(Android.Manifest.Permission.Camera, "Para transmitir a câmera, o ScreenFlow precisa usá-la.")) return;
+        var code = Android.App.Result.Ok;
+        Intent? permission = null;
+        if (_mode != StreamMode.Camera && (_mode == StreamMode.Screen || (OperatingSystem.IsAndroidVersionAtLeast(29) && Core.Settings.SendDeviceAudio)))
+        {
+            var manager = (MediaProjectionManager)Host.GetSystemService(Context.MediaProjectionService)!;
+            (code, permission) = await Host.ForResult(manager.CreateScreenCaptureIntent()!);
+            if (code != Android.App.Result.Ok || permission is null)
+            {
+                if (_mode == StreamMode.Screen) { Host.Toast("Sem a sua permissão, nada é capturado."); return; }
+                permission = null; // festa de música só com o microfone
+            }
+        }
+        var room = Core.Spaces.FirstOrDefault(s => s.Key == _room);
+        LiveService.Start(Host, new LiveRequest(_mode, _front, room, code, permission));
+    }
+
+    private void BuildLive(LinearLayout column)
+    {
+        var live = Core.Live;
+        var session = live.Session!;
+        K.Heading(column, live.Paused ? "Pausada" : "Ao vivo", session.Summary, live.Status);
+
+        if (live.Setup?.Mode == StreamMode.Camera)
+        {
+            _preview = new SurfaceView(Host) { ContentDescription = "Prévia da câmera" };
+            _preview.Holder!.AddCallback(new PreviewEvents());
+            var frame = new FrameLayout(Host);
+            var portrait = Host.Resources!.Configuration!.Orientation == Android.Content.Res.Orientation.Portrait;
+            frame.AddView(_preview, new FrameLayout.LayoutParams(K.Dp(portrait ? 190 : 320), K.Dp(portrait ? 338 : 180), GravityFlags.CenterHorizontal));
+            column.AddView(frame, K.Gap(12));
+        }
+
+        if (live.Address is { } address)
+            K.Item(column, null, $"{address}:{Core.Settings.ControlPort}", "No PC: Assistir → endereço. Toque para copiar.", click: () => Host.Copy("Endereço", $"{address}:{Core.Settings.ControlPort}"));
+        K.Item(column, null, "Código deste celular", ScreenFlow.Core.Room.SpaceSigner.Fingerprint(Core.Signer.PublicKey));
+
+        column.AddView(K.Even(
+            K.Button(live.Paused ? "Continuar" : "Pausar", () => live.SetPaused(!live.Paused), ButtonKind.Secondary, live.Paused ? Resource.Drawable.ic_play : Resource.Drawable.ic_pause),
+            K.Button("Parar", () => _ = live.StopAsync(), ButtonKind.Danger, Resource.Drawable.ic_stop)), K.Gap(14));
+
+        foreach (var pending in live.Approvals.ToList())
+        {
+            var card = K.Card(column);
+            card.AddView(K.Bold($"{pending.Name} quer assistir"));
+            card.AddView(K.Muted(pending.Address));
+            card.AddView(K.Even(K.Button("Deixar", () => live.Answer(pending.Id, true)), K.Button("Recusar", () => live.Answer(pending.Id, false), ButtonKind.Secondary)), K.Gap(8));
+        }
+
+        K.Section(column, "Agora");
+        var s = live.Statistics;
+        var stats = K.Card(column);
+        stats.AddView(K.Text(s is null ? "Métricas indisponíveis" :
+            $"{s.Encoder}\n{s.Capture}\nEnvio: {s.EncodeFps:0} FPS · {s.BitrateMbps:0.0} Mb/s (rede {s.UploadMbps:0.0} Mb/s)\nÁudio: {s.AudioKbps} kb/s{(s.Reason.Length > 0 ? "\n" + s.Reason : "")}", 13));
+
+        K.Section(column, $"Assistindo ({session.WatchingCount})");
+        if (live.Viewers.Count == 0) K.Empty(column, "Ninguém ainda", "Os aparelhos que entrarem aparecem aqui.");
+        foreach (var viewer in live.Viewers)
+            K.Item(column, K.Avatar(viewer.Name), viewer.Name, $"{viewer.Address} · {viewer.State}",
+                K.IconButton(Resource.Drawable.ic_close, $"Remover {viewer.Name}", async () => { if (await K.Confirm("Remover?", $"{viewer.Name} para de ver a transmissão.", "Remover")) live.Kick(viewer.Id); }, K.P.Danger));
+    }
+
+    private sealed class PreviewEvents : Java.Lang.Object, ISurfaceHolderCallback
+    {
+        public void SurfaceCreated(ISurfaceHolder holder) { }
+        public void SurfaceChanged(ISurfaceHolder holder, Android.Graphics.Format format, int width, int height)
+        {
+            CameraPreview.Width = width;
+            CameraPreview.Height = height;
+            CameraPreview.Surface = holder.Surface;
+        }
+        public void SurfaceDestroyed(ISurfaceHolder holder) => CameraPreview.Surface = null;
+    }
+}
