@@ -37,6 +37,8 @@ pub struct RoomHub {
     error: Mutex<Option<String>>,
     public_packet: Mutex<Option<PublicPacketSink>>,
     relay: Mutex<Option<Arc<HubRelay>>>,
+    /// O servidor configurado na sala da rede, mesmo antes de ela entrar nele.
+    server: Mutex<Option<SocketAddr>>,
 }
 
 /// O servidor ScreenFlow em que a sala da rede está agora e quem está nele com uma versão que entende o caminho: os
@@ -62,6 +64,7 @@ impl RoomHub {
             error: Mutex::new(None),
             public_packet: Mutex::new(None),
             relay: Mutex::new(None),
+            server: Mutex::new(None),
         })
     }
 
@@ -134,6 +137,14 @@ impl RoomHub {
         lock(&self.relay).clone()
     }
 
+    pub(crate) fn server_address(&self) -> Option<SocketAddr> {
+        *lock(&self.server)
+    }
+
+    pub(crate) fn set_server_address(&self, server: Option<SocketAddr>) {
+        *lock(&self.server) = server;
+    }
+
     pub(crate) fn set_relay(&self, relay: Option<HubRelay>) {
         let mut current = lock(&self.relay);
         if current.as_deref() != relay.as_ref() {
@@ -160,6 +171,7 @@ impl RoomHub {
             rooms.default = None;
             drop(rooms);
             self.set_relay(None);
+            self.set_server_address(None);
         }
     }
 

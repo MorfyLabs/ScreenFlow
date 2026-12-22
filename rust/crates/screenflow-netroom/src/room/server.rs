@@ -139,6 +139,10 @@ impl NetworkRoom {
             *link = server.map(|end_point| ServerLink::new(end_point, password));
             previous
         };
+        // Os servidores criados precisam saber o endereço já: um pacote repassado pode chegar antes de o caminho ser anunciado.
+        if let Some(hub) = self.inner.options.hub.as_ref().filter(|_| !self.inner.is_space()) {
+            hub.set_server_address(server);
+        }
         if let Some(previous) = previous {
             self.inner.send_relay(&packet::leave(self.self_id()), None, previous);
         }

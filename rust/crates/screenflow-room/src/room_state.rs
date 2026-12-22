@@ -115,6 +115,7 @@ pub struct RoomPeerTable {
     pub timeout_ms: i64,
     /// O servidor ScreenFlow por onde esta sala também fala: quem chega por ele fica nele enquanto ele responder.
     server: Option<SocketAddr>,
+    known_server: Option<SocketAddr>,
 }
 
 impl Default for RoomPeerTable {
@@ -125,7 +126,17 @@ impl Default for RoomPeerTable {
 
 impl RoomPeerTable {
     pub fn new(timeout_ms: i64) -> Self {
-        Self { peers: DotnetDict::new(), timeout_ms, server: None }
+        Self { peers: DotnetDict::new(), timeout_ms, server: None, known_server: None }
+    }
+
+    /// O endereço do servidor configurado: o que chega dele nunca é o caminho direto de ninguém.
+    pub fn set_known_server(&mut self, server: Option<SocketAddr>) {
+        self.known_server = server;
+    }
+
+    /// O servidor por onde o pacote veio, para `touch`.
+    fn path(&self, from: SocketAddr) -> Option<SocketAddr> {
+        if self.known_server == Some(from) { self.known_server } else { self.server }
     }
 
     /// O servidor ScreenFlow entrou, saiu ou mudou. Quem estava nele volta na hora para o caminho direto, se há um.
@@ -159,13 +170,13 @@ impl RoomPeerTable {
                 return None;
             }
             let mut peer = RoomPeer::new(id, from, presence, now);
-            touch(&mut peer, from, now, self.server);
+            touch(&mut peer, from, now, self.path(from));
             self.peers.insert(id, peer);
             return Some(PeerUpdate { is_new: true, previous: None });
         };
         let previous = std::mem::replace(&mut peer.presence, presence);
         peer.last_seen = now;
-        touch(&mut peer, from, now, self.server);
+        touch(&mut peer, from, now, self.path(from));
         self.peers.insert(id, peer);
         Some(PeerUpdate { is_new: false, previous: Some(previous) })
     }
@@ -173,7 +184,7 @@ impl RoomPeerTable {
     /// Qualquer pacote de um PC conhecido conta como sinal de vida e atualiza o caminho até ele.
     pub fn touch(&mut self, id: Uuid, from: SocketAddr, now: i64) -> Option<&RoomPeer> {
         let mut peer = self.peers.get(&id)?.clone();
-        touch(&mut peer, from, now, self.server);
+        touch(&mut peer, from, now, self.path(from));
         self.peers.insert(id, peer);
         self.peers.get(&id)
     }
@@ -488,5 +499,23 @@ impl ChatHistory {
 
     pub fn all(&self) -> &[RoomChatMessage] {
         &self.messages
+    }
+}
+
+#[cfg(test)]
+mod relay_address_tests {
+    use super::*;
+    use crate::packet::PresenceFlags;
+
+    #[test]
+    fn what_comes_from_the_configured_server_is_never_a_direct_path() {
+        let server: SocketAddr = "127.0.0.1:47810".parse().unwrap();
+        let id = Uuid::new_v4();
+        let mut table = RoomPeerTable::default();
+        // O pacote repassado chega antes de o caminho pelo servidor ser anunciado.
+        table.set_known_server(Some(server));
+        table.update(id, RoomPresence::new("Bia", "2.0.0", PresenceFlags::default()), server, 0);
+        table.touch(id, server, 1);
+        assert_eq!(table.find(id).unwrap().direct_end_point(), None);
     }
 }

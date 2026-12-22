@@ -1252,6 +1252,12 @@ impl Inner {
             return;
         }
         let now = now_ms();
+        if self.is_space()
+            && let Some(hub) = &self.options.hub
+        {
+            let server = hub.server_address();
+            lock(&self.state).peers.set_known_server(server);
+        }
         if self.configured_server() == Some(from) && self.is_server_packet(kind, sender) {
             // Do próprio servidor (nunca lacrado: o servidor não tem a chave da sala privada).
             self.on_server_packet(kind, sender, data, now);
