@@ -4,6 +4,7 @@ pub mod clipboard;
 pub mod dialogs;
 pub mod instance;
 pub mod presence;
+pub mod remote;
 pub mod shell;
 pub mod taskbar;
 pub mod toast;

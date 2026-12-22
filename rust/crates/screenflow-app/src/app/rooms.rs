@@ -73,7 +73,7 @@ impl App {
         match action {
             DockAction::Leave => self.leave_voice(ctx),
             DockAction::OpenCall => self.open_call(ctx),
-            DockAction::Remote => self.toggle_control(),
+            DockAction::Remote => self.toggle_control(ctx),
             _ => log::info("Isso ainda não foi passado para esta versão."),
         }
     }

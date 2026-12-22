@@ -2,11 +2,11 @@
 
 use crate::desk::{DeskEvent, FileDialog, Hotkeys, NativeNotice, Picked, Tray, Watch};
 use crate::pages::settings::Device;
-use crate::platform::{Frame, KeyWatch, Platform};
+use crate::platform::{CaptureNote, Frame, KeyWatch, Platform, RemoteCapture};
 use crate::startup_win;
 use crate::win::shell::{Events, Shell};
 use crate::win::window::{self, Handle};
-use crate::win::{clipboard, dialogs, taskbar};
+use crate::win::{clipboard, dialogs, remote, taskbar};
 use screenflow_net::local_networks::{self, LocalNetworkAddress};
 use screenflow_netroom::room::MicrophoneOpener;
 use screenflow_room::log;
@@ -14,6 +14,7 @@ use screenflow_session::media::PlaybackBackend;
 use screenflow_session::microphone::MicrophoneInput;
 use screenflow_session::speaker_output::{OutputRole, output_opener};
 use screenflow_session::stream_audio::OutputOpener;
+use screenflow_session::viewer::ViewerSession;
 use screenflow_session::voice_engine::VoiceInput;
 use screenflow_update::updater::{self, UpdateError};
 use screenflow_winaudio::{WindowsMicrophones, WindowsSpeakers};
@@ -155,6 +156,14 @@ impl Platform for Windows {
 
     fn playback(&self) -> Option<Arc<dyn PlaybackBackend>> {
         Some(self.playback.clone())
+    }
+
+    fn capture_input(&self, session: Arc<ViewerSession>, gamepad_only: bool, notify: Arc<dyn Fn(CaptureNote) + Send + Sync>) -> Option<Box<dyn RemoteCapture>> {
+        remote::Capture::start(session, gamepad_only, notify).map(|capture| Box::new(capture) as Box<dyn RemoteCapture>)
+    }
+
+    fn gamepad_connected(&self) -> bool {
+        remote::gamepad_connected()
     }
 
     fn screen(&self) -> Option<(i32, i32, i32)> {

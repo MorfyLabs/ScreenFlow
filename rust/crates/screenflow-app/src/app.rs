@@ -235,9 +235,10 @@ impl App {
         // Escondida perto do relógio, a janela não gasta a placa de vídeo: o resto do trabalho é do `logic`.
         self.show_player_windows(&ctx);
         if self.desk.hidden {
-            return;
+            return self.sync_control();
         }
         if self.show_fullscreen(ui, &ctx) {
+            self.sync_control();
             self.show_asks(ui, &ctx);
             return self.show_toasts(ui, &ctx);
         }
@@ -276,6 +277,7 @@ impl App {
         for (id, action) in player {
             self.player_action(&ctx, id, action);
         }
+        self.sync_control();
         self.model.notifications_unread = self.center.unread_count().max(0) as u32;
         self.show_notices(ui, &ctx);
         self.show_mixer(ui, &ctx);

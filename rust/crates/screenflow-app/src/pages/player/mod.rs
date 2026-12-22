@@ -11,12 +11,14 @@ mod stats;
 pub use feed::Feed;
 pub use stats::{scope as scope_text, thousands};
 
+use crate::platform::Spot;
 use crate::theme::Theme;
 use crate::ui::fonts::{Weight, font, icon};
 use crate::ui::paint::{Gradients, color};
 use crate::ui::spectrum::Spectrum;
 use crate::ui::widgets::{self, Lines, Wrap, solid};
 use egui::{Align2, Color32, Context, CursorIcon, Key, Pos2, Rect, Sense, Stroke, StrokeKind, TextureHandle, TextureOptions, Ui, UiBuilder, pos2, vec2};
+use screenflow_control::area::ScreenRect;
 use screenflow_control::gate::RemoteControlScope;
 use screenflow_media::layout;
 use screenflow_protocol::control::{AudioApps, ControlGrant, MediaCommand, MediaState, RemoteState, StreamConfig, StreamMode};
@@ -147,6 +149,8 @@ pub struct Player {
     pub own_areas: Vec<Rect>,
     /// Onde a imagem ficou no último quadro.
     pub view: Rect,
+    /// Onde o player está na tela do PC, em pixels (só quando ele foi desenhado nesta volta).
+    pub spot: Option<Spot>,
 }
 
 /// O que um player novo precisa saber.
@@ -213,6 +217,7 @@ impl Player {
             gamepad_on: false,
             own_areas: Vec::new(),
             view: Rect::NOTHING,
+            spot: None,
         }
     }
 
@@ -347,6 +352,7 @@ impl Player {
     }
 
     /// Pede o controle ao host. Pedir de novo tem intervalo, para não encher a tela dele de avisos.
+    /// O host já vê se há um controle de jogo ligado (aí ele vem marcado na janela dele).
     pub fn ask_control(&mut self, gamepad: bool) {
         if let Some(since) = self.control.asked_at.map(|at| at.elapsed()).filter(|since| *since < ASK_EVERY) {
             let left = (ASK_EVERY - since).as_secs_f64().ceil();
@@ -510,7 +516,22 @@ impl Player {
                 self.keys(ui, place, &mut actions);
             }
         });
+        self.spot = self.find_spot(ui.ctx(), place);
         actions
+    }
+
+    /// Onde o player ficou na tela do PC, para o controle remoto.
+    fn find_spot(&self, ctx: &Context, place: Place) -> Option<Spot> {
+        let (window, focused) = ctx.input(|i| (i.viewport().inner_rect, i.viewport().focused));
+        let window = window.filter(|_| focused != Some(false))?;
+        let scale = ctx.pixels_per_point();
+        let pixels = |rect: &Rect| {
+            let rect = rect.translate(window.min.to_vec2());
+            let (min, size) = (rect.min.to_vec2() * scale, rect.size() * scale);
+            ScreenRect::new(min.x.round() as i32, min.y.round() as i32, size.x.round() as i32, size.y.round() as i32)
+        };
+        let keys_to_host = place.keys && ctx.memory(|m| m.focused().is_none());
+        Some(Spot { view: pixels(&self.view), video: self.video_size(), pass_through: self.own_areas.iter().map(pixels).collect(), keys_to_host })
     }
 
     fn picture(&self, ui: &Ui, rect: Rect) {

@@ -8,6 +8,7 @@ use crate::pages::call::Stream;
 use crate::pages::player::{CameraPlace, Feed, Opening, Place, Player, PlayerAction, thousands};
 use crate::pages::settings::Nav;
 use crate::pages::watch::{Now, SessionCard, StateLine, WatchAction};
+use crate::platform::{CaptureNote, RemoteCapture};
 use crate::theme::{Mode, Theme};
 use crate::ui::app_icon::{self, Badge};
 use crate::ui::dialog::{Dialog, Field};
@@ -17,6 +18,7 @@ use crate::ui::toast::ToastKind;
 use crate::ui::widgets::solid;
 use base64::Engine;
 use egui::{Context, Rect, ViewportBuilder, ViewportCommand, ViewportId, vec2};
+use screenflow_control::gate::RemoteControlScope;
 use screenflow_net::local_networks::{NetworkKind, classify, label, try_split_host_port};
 use screenflow_protocol::control::{StreamMode, VideoCodec};
 use screenflow_protocol::discovery::DiscoveryAnnouncement;
@@ -84,6 +86,14 @@ struct Watched {
     window_fullscreen: bool,
     /// O último estado já mostrado.
     seen: ConnectionState,
+    /// O mouse e o teclado (ou só o controle de jogo) indo para o host.
+    capture: Option<Capture>,
+}
+
+struct Capture {
+    /// Só o controle de jogo, sem tocar no mouse e no teclado deste PC.
+    gamepad_only: bool,
+    running: Box<dyn RemoteCapture>,
 }
 
 pub(super) struct Watching {
@@ -331,7 +341,7 @@ impl App {
             camera,
         });
         let is_self = request.is_self();
-        self.watching.players.push(Watched { id, request, player, window, window_fullscreen: false, seen: ConnectionState::Idle });
+        self.watching.players.push(Watched { id, request, player, window, window_fullscreen: false, seen: ConnectionState::Idle, capture: None });
         // A sua própria transmissão não tira o som de quem você já está assistindo.
         let active = if !is_self || self.watching.active.is_none() { Some(id) } else { self.watching.active };
         self.set_active_player(active);
@@ -525,22 +535,81 @@ impl App {
                 (settings.player_camera_y, settings.player_camera_width) = (place.y, place.width);
                 self.save_soon();
             }
-            PlayerAction::Control => self.control_clicked(id),
+            PlayerAction::Control => self.control_clicked(ctx, id),
         }
     }
 
     /// O botão do controle remoto: larga, começa ou pede.
-    fn control_clicked(&mut self, id: u64) {
-        let Some(watched) = self.watching.get(id) else { return };
+    fn control_clicked(&mut self, ctx: &Context, id: u64) {
+        let Some(index) = self.watching.players.iter().position(|w| w.id == id) else { return };
+        let watched = &mut self.watching.players[index];
+        if watched.player.controlling {
+            watched.player.controlling = false;
+            watched.capture = None;
+            return;
+        }
         if watched.player.pc_scope().is_none() {
-            watched.player.ask_control(false);
+            return watched.player.ask_control(self.platform.gamepad_connected());
+        }
+        // Só um player controla por vez, e a captura completa toma o lugar da que só levava o controle de jogo.
+        for other in &mut self.watching.players {
+            other.capture = None;
+        }
+        // O teclado só vai para o host com o foco no player.
+        ctx.memory_mut(|m| m.focused().inspect(|id| m.surrender_focus(*id)));
+        self.start_capture(index, false);
+    }
+
+    fn start_capture(&mut self, index: usize, gamepad_only: bool) {
+        let watched = &mut self.watching.players[index];
+        let (id, post) = (watched.id, self.jobs.post());
+        let notify = move |note| {
+            post.send(move |app, ctx| match note {
+                CaptureNote::Exit => {
+                    if let Some(watched) = app.watching.get(id) {
+                        watched.capture = None;
+                    }
+                }
+                CaptureNote::VideoClicked => {
+                    ctx.memory_mut(|m| m.focused().inspect(|id| m.surrender_focus(*id)));
+                }
+            });
+        };
+        let running = self.platform.capture_input(watched.player.session.clone(), gamepad_only, Arc::new(notify));
+        watched.capture = running.map(|running| Capture { gamepad_only, running });
+    }
+
+    /// Diz ao controle remoto onde o player ficou nesta volta, e liga sozinho o controle de jogo que o host deixou.
+    pub(super) fn sync_control(&mut self) {
+        for index in 0..self.watching.players.len() {
+            let watched = &mut self.watching.players[index];
+            let spot = watched.player.spot.take();
+            let scope = watched.player.session.control_scope();
+            let allowed = watched.player.can_control();
+            if watched.capture.as_ref().is_some_and(|c| !allowed || (!c.gamepad_only && watched.player.pc_scope().is_none())) {
+                watched.capture = None;
+            }
+            let pad = allowed && scope.has(RemoteControlScope::GAMEPAD) && spot.is_some();
+            if !pad && watched.capture.as_ref().is_some_and(|c| c.gamepad_only) {
+                watched.capture = None;
+            }
+            // O controle de jogo sozinho não toma o lugar de ninguém.
+            if pad && self.watching.players.iter().all(|w| w.capture.is_none()) {
+                self.start_capture(index, true);
+            }
+            let watched = &mut self.watching.players[index];
+            if let Some(capture) = &watched.capture {
+                capture.running.update(spot);
+            }
+            watched.player.controlling = watched.capture.as_ref().is_some_and(|c| !c.gamepad_only);
+            watched.player.gamepad_on = watched.capture.as_ref().is_some_and(|c| c.gamepad_only);
         }
     }
 
     /// O botão do controle remoto da chamada.
-    pub(super) fn toggle_control(&mut self) {
+    pub(super) fn toggle_control(&mut self, ctx: &Context) {
         if let Some(id) = self.watching.controllable() {
-            self.control_clicked(id);
+            self.control_clicked(ctx, id);
         }
     }
 

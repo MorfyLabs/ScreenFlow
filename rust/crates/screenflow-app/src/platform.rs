@@ -5,17 +5,46 @@
 use crate::desk::{DeskEvent, FileDialog, Hotkeys, NativeNotice, Picked, Tray, Watch};
 use crate::pages::settings::Device;
 use egui::Color32;
+use screenflow_control::area::ScreenRect;
 use screenflow_net::local_networks::LocalNetworkAddress;
 use screenflow_netroom::room::MicrophoneOpener;
 use screenflow_session::media::PlaybackBackend;
 use screenflow_session::speaker_output::OutputRole;
 use screenflow_session::stream_audio::OutputOpener;
+use screenflow_session::viewer::ViewerSession;
 use screenflow_update::updater::UpdateError;
 use std::path::Path;
 use std::sync::Arc;
 
 /// Avisa quando uma tecla desce e quando ela sobe. Ao soltar, para de olhar.
 pub type KeyWatch = Box<dyn Send>;
+
+/// Onde está o player que controla o PC do host, em pixels da tela.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Spot {
+    pub view: ScreenRect,
+    /// O tamanho da imagem do host.
+    pub video: (i32, i32),
+    /// Onde o clique fica neste PC (a barra do player, a câmera).
+    pub pass_through: Vec<ScreenRect>,
+    /// O foco do teclado está no player, e não numa caixa de texto.
+    pub keys_to_host: bool,
+}
+
+/// O que o controle remoto avisa.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CaptureNote {
+    /// Apertaram Ctrl+Alt+Home.
+    Exit,
+    /// Clicaram no vídeo com o foco em outro lugar.
+    VideoClicked,
+}
+
+/// O mouse e o teclado indo para o host. Ao soltar, para.
+pub trait RemoteCapture: Send {
+    /// Onde o player está agora (nada: fora da tela).
+    fn update(&self, spot: Option<Spot>);
+}
 
 /// As cores que a moldura, o ícone da janela e os atalhos seguem.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -99,6 +128,16 @@ pub trait Platform {
     /// O som das transmissões que você assiste.
     fn playback(&self) -> Option<Arc<dyn PlaybackBackend>> {
         None
+    }
+
+    /// Manda o mouse, o teclado e o controle de jogo deste PC (ou só o controle) para quem transmite.
+    fn capture_input(&self, _session: Arc<ViewerSession>, _gamepad_only: bool, _notify: Arc<dyn Fn(CaptureNote) + Send + Sync>) -> Option<Box<dyn RemoteCapture>> {
+        None
+    }
+
+    /// Há um controle de jogo ligado neste PC.
+    fn gamepad_connected(&self) -> bool {
+        false
     }
 
     /// A maior tela deste PC: a largura, a altura e quantas vezes por segundo ela atualiza.
