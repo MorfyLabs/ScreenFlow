@@ -186,6 +186,10 @@ impl Platform for Windows {
         clipboard::read()
     }
 
+    fn video_preview(&self) -> Option<crate::platform::VideoPreview> {
+        Some(crate::win::media_info::video_preview)
+    }
+
     fn copy_image(&self, image: &image::RgbaImage) -> bool {
         match clipboard::set_image(image) {
             Ok(()) => true,

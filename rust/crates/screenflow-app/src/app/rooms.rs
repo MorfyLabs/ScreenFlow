@@ -51,13 +51,20 @@ impl App {
         }
         let direct_changed = self.direct.take_changed();
         self.sync_pictures(changed || direct_changed);
+        let files_changed = self.files.take_changed();
         if direct_changed && self.direct.exists() {
             let name = &self.store.current.device_name;
             crate::room::direct::fill(&self.direct, &self.rooms, name, &Clock::local(), &mut self.model);
+        }
+        if changed || direct_changed || files_changed {
+            self.fill_files();
             ctx.request_repaint();
         }
-        if changed {
-            ctx.request_repaint();
+        for direct in [false, true] {
+            if self.model.center() == if direct { Center::Direct } else { Center::Channel } && self.preparing_files(direct) {
+                // A porcentagem de cada um anda na tela.
+                self.show_compose(direct);
+            }
         }
     }
 

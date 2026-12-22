@@ -1,6 +1,7 @@
 //! Uma mensagem da conversa: quem mandou, a resposta, o texto com os links, a imagem, o convite e as reações.
 
-use super::{ChatAction, delivery_text, g, layout, strips};
+use super::file::FileBox;
+use super::{ChatAction, FileAct, delivery_text, g, layout, strips};
 use crate::model::{Message, Reaction, TextPart};
 use crate::theme::{Theme, tokens};
 use crate::ui::avatar::{self, Avatar};
@@ -197,6 +198,10 @@ pub(super) fn show(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: 
     if let Some((_, h)) = message.image {
         height += 4.0 + h + 6.0;
     }
+    let file = message.file.as_ref().map(|file| FileBox::new(ui, theme, file, width));
+    if let Some(file) = &file {
+        height += 2.0 + file.height() + 6.0;
+    }
     if message.delivery.is_some() {
         height += 16.0 + 4.0;
     }
@@ -243,6 +248,11 @@ pub(super) fn show(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: 
     if let Some((w, h)) = message.image {
         picture(ui, theme, gradients, Rect::from_min_size(pos2(left, y + 4.0), vec2(w, h)), message, actions);
         y += 4.0 + h + 6.0;
+    }
+    if let Some(file) = file {
+        let h = file.height();
+        file.show(ui, theme, gradients, pos2(left, y + 2.0), actions);
+        y += 2.0 + h + 6.0;
     }
     if let Some(delivery) = message.delivery {
         let (mark, label, hint) = delivery_text(delivery);
@@ -334,7 +344,20 @@ fn picture(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect, me
     match gradients.picture(&message.image_id) {
         Look::Ready(texture, size) => {
             Gradients::cover(ui.painter(), texture, size, rect, 12.0);
-            if response.clicked() {
+            if let Some(video) = message.file.as_ref().filter(|file| file.video) {
+                ui.painter().circle_filled(rect.center(), 27.0, Color32::from_black_alpha(0xA6));
+                ui.painter().text(rect.center() + vec2(1.0, 0.0), Align2::CENTER_CENTER, "\u{E768}", icon(20.0), Color32::WHITE);
+                if !video.duration.is_empty() {
+                    let f = font(11.5, Weight::SemiBold);
+                    let w = widgets::text_width(ui, &video.duration, f.clone()) + 14.0;
+                    let tag = Rect::from_min_size(rect.max - vec2(8.0 + w, 8.0 + 20.0), vec2(w, 20.0));
+                    ui.painter().rect_filled(tag, 6.0, Color32::from_black_alpha(0xA6));
+                    ui.painter().text(tag.center(), Align2::CENTER_CENTER, &video.duration, f, Color32::WHITE);
+                }
+                if response.clicked() {
+                    actions.push(ChatAction::File(video.file.share.clone(), FileAct::Play));
+                }
+            } else if response.clicked() {
                 actions.push(ChatAction::OpenImage(message.id.clone()));
             }
         }

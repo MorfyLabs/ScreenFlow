@@ -1,10 +1,11 @@
 //! O que aparece entre as mensagens e a caixa de escrever: avisos, enquetes e o que está pronto para mandar.
 
 use super::ChatAction;
-use crate::model::{ChatView, KeyBanner};
+use crate::model::{ChatView, KeyBanner, PendingRow};
 use crate::theme::Theme;
 use crate::ui::fonts::{Weight, font, icon};
 use crate::app::PENDING_PICTURE;
+use crate::ui::form::{self, Tile};
 use crate::ui::paint::{Gradients, Look};
 use crate::ui::widgets::{self, Lines, Wrap, solid};
 use egui::{Align2, Pos2, Rect, Stroke, Ui, pos2, vec2};
@@ -18,8 +19,9 @@ pub(super) fn height(ui: &Ui, theme: &Theme, width: f32, chat: &ChatView) -> f32
     let reply = if chat.reply.is_some() { REPLY + GAP } else { 0.0 };
     let banner = chat.banner.as_ref().map_or(0.0, |banner| KeyStrip::new(ui, theme, width, banner).height() + GAP);
     let picture = if chat.attachment.is_some() { PICTURE + GAP } else { 0.0 };
+    let files = chat.files.len().div_ceil(per_line(width)) as f32 * (PENDING.y + 8.0);
     let typing = if chat.typing.is_some() { TYPING } else { 0.0 };
-    restriction + reply + banner + picture + typing
+    restriction + reply + banner + picture + files + typing
 }
 
 pub(super) fn show(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, at: Pos2, width: f32, chat: &mut ChatView, actions: &mut Vec<ChatAction>) {
@@ -63,6 +65,16 @@ pub(super) fn show(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, at: Po
         }
         two_lines(ui, theme, rect, 88.0, "Imagem pronta para mandar", info);
     }
+    if !chat.files.is_empty() {
+        let columns = per_line(width);
+        let area = slot(chat.files.len().div_ceil(columns) as f32 * (PENDING.y + 8.0), 0.0);
+        for (index, file) in chat.files.iter().enumerate() {
+            let at = area.min + vec2((index % columns) as f32 * (PENDING.x + 8.0), (index / columns) as f32 * (PENDING.y + 8.0));
+            if pending(ui, theme, gradients, Rect::from_min_size(at, PENDING), file) {
+                actions.push(ChatAction::RemoveFile(file.id));
+            }
+        }
+    }
     if let Some((text, recording)) = &chat.typing {
         typing(ui, theme, slot(TYPING, 0.0), text, *recording);
     }
@@ -72,6 +84,37 @@ pub(super) fn show(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, at: Po
 const REPLY: f32 = 16.0 + 38.0;
 const PICTURE: f32 = 64.0 + 20.0;
 const TYPING: f32 = 17.0 + 6.0;
+
+/// Um arquivo anexado: 252 de largura, 40 do ícone e as margens.
+const PENDING: egui::Vec2 = vec2(252.0, 40.0 + 16.0);
+
+fn per_line(width: f32) -> usize {
+    (((width + 8.0) / (PENDING.x + 8.0)) as usize).max(1)
+}
+
+/// Devolve se pediram para tirar o arquivo.
+fn pending(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect, file: &PendingRow) -> bool {
+    card(ui, theme, rect, "Border");
+    let tile = Rect::from_min_size(rect.min + vec2(8.0, 8.0), vec2(40.0, 40.0));
+    match file.picture.as_ref().map(|id| gradients.picture(id)) {
+        Some(Look::Ready(texture, size)) => Gradients::cover(ui.painter(), texture, size, tile, 10.0),
+        _ => form::tile(ui, theme, tile, if file.warning { Tile::Amber } else { Tile::Accent }, file.glyph, 16.0, 10.0),
+    }
+    let x = tile.max.x + 10.0;
+    let room = rect.max.x - 8.0 - 28.0 - 6.0 - x;
+    let name = widgets::text_trimmed(ui, pos2(x, rect.min.y + 11.0), &file.name, font(12.5, Weight::SemiBold), solid(theme, "Text"), room);
+    widgets::hit(ui, name).on_hover_text(&file.name);
+    let ink = solid(theme, if file.warning { "Amber" } else { "TextSubtle" });
+    let status = widgets::text_trimmed(ui, pos2(x, rect.min.y + 29.0), &file.status, font(11.5, Weight::Regular), ink, room);
+    widgets::hit(ui, status).on_hover_text(&file.status);
+    if let Some(progress) = file.progress {
+        let bar = Rect::from_min_size(pos2(x, rect.max.y - 7.0), vec2(room, 3.0));
+        form::progress_bar(ui, theme, gradients, bar, progress, solid(theme, "SurfaceSunken"));
+        ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
+    }
+    let close = Rect::from_center_size(pos2(rect.max.x - 8.0 - 14.0, rect.center().y), vec2(28.0, 28.0));
+    widgets::icon_button(ui, theme, close, widgets::glyph::CLOSE, 11.0, "Tirar").clicked()
+}
 
 fn notice(ui: &Ui, theme: &Theme, width: f32, text: &str) -> Lines {
     Lines::new(ui, text, Wrap::left(width - 52.0, font(14.0, Weight::Regular), solid(theme, "Text"), 19.0))

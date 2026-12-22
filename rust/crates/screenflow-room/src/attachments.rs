@@ -74,7 +74,7 @@ fn be_u16(data: &[u8], at: usize) -> u16 {
 // ---------------------------------------------------------------- arquivo
 
 /// Um arquivo anexado: fica no PC de quem mandou e vai direto de um PC para o outro, cifrado com `key`.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Default, Clone, Debug, PartialEq, Eq)]
 pub struct ChatFile {
     /// O id do arquivo no PC de quem mandou (16 bytes em hexa).
     pub share: String,

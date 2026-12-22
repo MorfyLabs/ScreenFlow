@@ -620,6 +620,7 @@ pub fn message_rows(messages: &[RoomChatMessage], me: Uuid, name: &str, clock: &
                 parts: link_parts(&body),
                 body,
                 full_time: full_time(clock, message.time_ms),
+                file: message.file.as_ref().filter(|file| file.is_valid()).map(|file| Box::new(crate::app::file_card(file, message.author_id, &message.author_name, mine))),
                 invite: invite.map(|(_, invite)| {
                     let name = if invite.name.is_empty() { "um servidor" } else { &invite.name };
                     format!("Convite para entrar em {name}")

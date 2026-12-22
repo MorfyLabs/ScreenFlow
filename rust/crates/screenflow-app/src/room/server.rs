@@ -11,7 +11,7 @@ use screenflow_room::presence::{ChannelNotifyMode, channel_notifications};
 use screenflow_room::net_time::NetTime;
 use screenflow_room::room_state::RoomPeer;
 use screenflow_room::spaces::SpaceChannel;
-use screenflow_room::{attachments::ChatReply, call, log, mentions};
+use screenflow_room::{attachments::{ChatFile, ChatReply, ChatSticker, ChatVoice}, call, log, mentions};
 use screenflow_settings::settings::{AppSettings, SettingsStore};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -90,6 +90,15 @@ pub fn peer_volume(settings: &AppSettings, id: Uuid) -> f64 {
 }
 
 /// Grava as configurações; o que não deu vai para o registro.
+/// O que vai numa mensagem além do texto.
+#[derive(Default)]
+pub struct Extras {
+    pub image: Option<ChatImage>,
+    pub file: Option<ChatFile>,
+    pub voice: Option<ChatVoice>,
+    pub sticker: Option<ChatSticker>,
+}
+
 pub(super) fn save(store: &mut SettingsStore, what: &str) {
     if let Err(error) = store.save() {
         log::warn(&format!("Não deu para guardar {what}: {error}"));
@@ -843,6 +852,11 @@ impl Server {
 
     /// Manda no canal aberto. O texto só sai da caixa de escrever se isto der certo.
     pub fn send(&self, text: &str, image: Option<ChatImage>, reply: Option<ChatReply>) -> Result<(), String> {
+        self.send_with(text, Extras { image, ..Default::default() }, reply)
+    }
+
+    /// O mesmo, com um arquivo, um áudio ou uma figurinha.
+    pub fn send_with(&self, text: &str, extras: Extras, reply: Option<ChatReply>) -> Result<(), String> {
         if self.has_no_text_channel() {
             return Err("Crie um canal de texto no servidor para conversar.".into());
         }
@@ -850,7 +864,7 @@ impl Server {
         let room = self.room.as_ref().filter(|room| room.is_running()).ok_or_else(refused)?;
         let channel = &self.current().channel;
         let name = (!channel.is_default()).then_some(channel.name.as_str());
-        room.send_chat(text, image, name, None, None, None, reply).map(|_| ()).ok_or_else(refused)
+        room.send_chat(text, extras.image, name, extras.file, extras.voice, extras.sticker, reply).map(|_| ()).ok_or_else(refused)
     }
 
     /// Chegou uma mensagem (inclusive as suas e as antigas de antes de você entrar). Devolve a que conta como nova.

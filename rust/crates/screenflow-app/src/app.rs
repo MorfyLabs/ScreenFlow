@@ -3,6 +3,7 @@
 
 mod asks;
 mod chat;
+mod files;
 mod viewer;
 mod calls;
 mod desk;
@@ -23,6 +24,7 @@ mod people;
 mod windows;
 
 pub(crate) use chat::PENDING_PICTURE;
+pub(crate) use files::card as file_card;
 
 use crate::model::{Center, Columns, Model};
 use crate::pages::notices::NoticeAction;
@@ -101,6 +103,8 @@ enum Command {
     Open(&'static str),
     /// "Cargos" de um servidor.
     Roles(Uuid),
+    /// Mostrar na pasta um arquivo do chat.
+    ShowFile(String),
 }
 
 pub struct App {
@@ -122,6 +126,7 @@ pub struct App {
     /// O que está pronto para mandar no canal e na conversa privada abertos.
     compose: [chat::Compose; 2],
     pictures: chat::ChatPictures,
+    files: files::Files,
     /// Quando o aviso de um castigo foi refeito pela última vez.
     restriction_at: Option<Instant>,
     menu: Option<menus::OpenMenu>,
@@ -161,6 +166,21 @@ pub struct App {
     /// Quem assina por este PC (a chave é criada na primeira vez).
     /// Gravar as configurações daqui a pouco (o que muda a cada pixel arrastado).
     save_at: Option<Instant>,
+}
+
+/// A chave que cifra neste PC a lista de arquivos do chat. Na primeira vez, sorteia uma.
+fn files_key(store: &mut SettingsStore) -> Vec<u8> {
+    use rand_core::RngCore;
+    if let Some(key) = store.current.files_key.as_ref().filter(|key| key.len() == 32) {
+        return key.clone();
+    }
+    let mut key = vec![0; 32];
+    rand_core::OsRng.fill_bytes(&mut key);
+    store.current.files_key = Some(key.clone());
+    if let Err(error) = store.save() {
+        log::warn(&format!("A chave dos arquivos do chat não foi guardada: {error}"));
+    }
+    key
 }
 
 impl App {
@@ -207,12 +227,14 @@ impl App {
             wake: wake.clone(),
         };
         let rooms = RoomService::new(room, &mut store);
+        let jobs = jobs::Jobs::new(wake.clone());
+        let files = if setup.network == Network::Off { files::Files::default() } else { files::Files::open(&setup.data, files_key(&mut store), store.current.file_port, direct.routes().clone(), &jobs.post()) };
         let store_color = store.current.color_theme.clone();
         let mut app = App {
             shell,
             model,
             store,
-            jobs: jobs::Jobs::new(wake.clone()),
+            jobs,
             popups: PopupLimiter::default(),
             sounds: SoundPlayer::new(setup.platform.output(OutputRole::app_sounds("Som de aviso", AudioRole::Notifications))),
             clips: SoundPlayer::new(setup.platform.output(OutputRole::app_sounds("Som do chat", AudioRole::Voice))),
@@ -232,6 +254,7 @@ impl App {
             server_drafts: HashMap::new(),
             compose: Default::default(),
             pictures: Default::default(),
+            files,
             restriction_at: None,
             menu: None,
             windows: Vec::new(),
@@ -379,6 +402,7 @@ impl App {
             self.save("as escolhas do player");
         }
         self.end_calls();
+        self.files.stop();
         self.rooms.stop(&self.store.current);
         if let Some(persistence) = &mut self.persistence {
             persistence.close();
@@ -394,6 +418,7 @@ impl App {
             Command::Watch(person) => self.watch_person(ctx, person),
             Command::Transmit => self.open_transmit(ctx),
             Command::Open(site) => self.open_link(site),
+            Command::ShowFile(share) => self.show_file(&share),
             Command::Roles(id) => self.open_roles(id, roles::Section::Server),
         }
     }
@@ -558,7 +583,12 @@ impl App {
             SettingsAction::Save(settings) => {
                 let start = self.model.settings.start_with_windows;
                 let problem = if start == self.platform.starts_with_windows() { None } else { self.platform.set_starts_with_windows(start) };
+                let file_port = self.store.current.file_port;
                 self.store.current = *settings;
+                if self.store.current.file_port != file_port {
+                    let post = self.jobs.post();
+                    self.files.listen(self.store.current.file_port, &post);
+                }
                 let saved = self.save("as configurações");
                 self.model.settings.saved_text = if saved { format!("Salvo às {}", now_hh_mm()) } else { "Não deu para salvar".into() };
                 if saved {

@@ -2,6 +2,7 @@
 //! as fixadas, a busca e o que dá para fazer com uma mensagem.
 
 use super::App;
+use super::files::PendingFile;
 use super::menus::MenuRows;
 use super::windows::Window;
 use crate::desk::{FileDialog, Filter, Pasted};
@@ -17,18 +18,22 @@ use crate::ui::popover::Popover;
 use crate::ui::toast::ToastKind;
 use crate::ui::widgets::{self, solid};
 use egui::{Align2, ColorImage, Context, Rect, Sense, TextureHandle, TextureOptions, Ui, vec2};
-use screenflow_room::attachments::ChatReply;
+use crate::room::server::Extras;
+use screenflow_room::attachments::{ChatFile, ChatReply};
 use screenflow_room::blob::RoomBlobRef;
 use screenflow_room::control::{ChatActivity, REACTION_EMOJIS};
 use screenflow_room::direct::{self, DirectImage, DirectPayload};
 use screenflow_room::packet::{ChatImage, RoomChatMessage};
 use screenflow_room::{log, spaces, text};
 use std::collections::HashSet;
-use std::path::Path;
+use std::path::PathBuf;
 use uuid::Uuid;
 
 /// O lado maior com que uma imagem é aberta para aparecer na conversa.
 const PICTURE_SIDE: u32 = 720;
+const IMAGES: &str = "*.jpg;*.jpeg;*.jfif;*.png;*.bmp;*.gif;*.webp;*.tif;*.tiff";
+const VIDEOS: &str = "*.mp4;*.m4v;*.mov;*.avi;*.wmv;*.mkv;*.webm";
+const SOUNDS: &str = "*.mp3;*.wav;*.ogg;*.opus;*.m4a;*.aac;*.flac";
 /// O nome da imagem pronta para mandar entre as imagens da tela: num canal e numa conversa privada.
 pub(crate) const PENDING_PICTURE: [&str; 2] = ["pronta:canal", "pronta:direta"];
 
@@ -39,6 +44,7 @@ pub(super) struct Compose {
     pub text: String,
     pub reply: Option<ChatReply>,
     pub image: Option<Prepared>,
+    pub files: Vec<PendingFile>,
 }
 
 /// As imagens sendo abertas.
@@ -49,7 +55,7 @@ pub(super) struct ChatPictures {
     opening: HashSet<String>,
 }
 
-fn texture(ctx: &Context, name: &str, image: &image::RgbaImage) -> TextureHandle {
+pub(super) fn texture(ctx: &Context, name: &str, image: &image::RgbaImage) -> TextureHandle {
     let size = [image.width() as usize, image.height() as usize];
     ctx.load_texture(name, ColorImage::from_rgba_unmultiplied(size, image.as_raw()), TextureOptions::LINEAR)
 }
@@ -70,7 +76,7 @@ impl App {
         &mut self.compose[usize::from(direct)]
     }
 
-    fn in_direct(&self) -> bool {
+    pub(super) fn in_direct(&self) -> bool {
         self.model.center() == Center::Direct
     }
 
@@ -98,46 +104,80 @@ impl App {
         let attachment = compose.image.as_ref().map(|image| {
             format!("{} · escreva uma legenda se quiser e aperte Enter", rows::image_info(image.width as i32, image.height as i32, image.data.len()))
         });
+        let files = compose.files.iter().map(PendingFile::row).collect();
         let view = self.view(direct);
-        (view.reply, view.attachment) = (reply, attachment);
+        (view.reply, view.attachment, view.files) = (reply, attachment, files);
     }
 
     // ───────────────────────── Mandar ─────────────────────────
 
+    /// O texto e a imagem colada vão primeiro; depois, um arquivo por mensagem (o texto vai junto com o primeiro). O que
+    /// não foi continua na caixa.
     pub(super) fn send_chat(&mut self, direct: bool, text: &str) {
-        let sent = if direct { self.send_direct(text) } else { self.send_channel(text) };
-        match sent {
-            Ok(()) => {
-                self.view(direct).composer.clear();
-                *self.compose(direct) = Compose::default();
-                self.show_compose(direct);
-                self.activity(direct, ChatActivity::None);
+        let blank = text::is_null_or_white_space(Some(text));
+        let compose = &self.compose[usize::from(direct)];
+        let ready = compose.files.iter().filter(|file| file.is_ready()).count();
+        if blank && compose.image.is_none() && ready == 0 {
+            if let Some(file) = compose.files.iter().find(|file| file.error.is_some()).or(compose.files.first()) {
+                let problem = file.error.clone().unwrap_or_else(|| "Espere os arquivos ficarem prontos.".into());
+                self.toasts.push(ToastKind::Info, problem);
             }
-            // O que foi escrito e anexado continua na caixa.
-            Err(problem) => self.toasts.push(ToastKind::Warning, problem),
+            return;
         }
+        if compose.files.iter().any(PendingFile::is_preparing) {
+            return self.toasts.push(ToastKind::Info, "Espere os arquivos ficarem prontos (o ScreenFlow confere cada um antes de mandar).");
+        }
+        if let Err(problem) = self.send_all(direct, text.to_owned(), ready) {
+            self.toasts.push(ToastKind::Warning, problem);
+        }
+        self.show_compose(direct);
+        self.activity(direct, ChatActivity::None);
     }
 
-    fn send_channel(&mut self, text: &str) -> Result<(), String> {
-        let compose = &self.compose[0];
-        let image = match &compose.image {
+    fn send_all(&mut self, direct: bool, mut text: String, ready: usize) -> Result<(), String> {
+        let image = self.compose(direct).image.clone();
+        if image.is_some() || ready == 0 {
+            self.send_one(direct, std::mem::take(&mut text), image.as_ref(), None)?;
+            self.view(direct).composer.clear();
+            self.compose(direct).image = None;
+        }
+        while let Some(at) = self.compose(direct).files.iter().position(PendingFile::is_ready) {
+            let peer = self.direct.current().filter(|_| direct);
+            let networks = self.platform.networks();
+            let me = (self.rooms.self_id(), self.store.current.device_name.clone());
+            let pending = &self.compose[usize::from(direct)].files[at];
+            let file = self.files.share(pending, peer, (me.0, &me.1), &networks)?;
+            let preview = pending.preview.clone();
+            self.send_one(direct, std::mem::take(&mut text), preview.as_ref(), Some(file))?;
+            self.view(direct).composer.clear();
+            let sent = self.compose(direct).files.remove(at);
+            self.shell.forget_picture(&sent.picture());
+        }
+        Ok(())
+    }
+
+    /// Manda uma mensagem na conversa aberta. A resposta vai na primeira.
+    fn send_one(&mut self, direct: bool, text: String, image: Option<&Prepared>, file: Option<ChatFile>) -> Result<(), String> {
+        if direct {
+            let mut payload = DirectPayload { file, ..DirectPayload::text(text) };
+            if let Some(image) = image {
+                // Vai cifrada com uma chave só dela, que viaja dentro da mensagem: quem baixa da sala não vê nada.
+                let (blob_id, size, key) = self.seal(&image.data).ok_or("A imagem é grande demais para mandar.")?;
+                payload.image = Some(DirectImage { blob_id, size, width: image.width as i32, height: image.height as i32, key });
+            }
+            return self.direct.send(&payload);
+        }
+        let image = match image {
             Some(image) => {
                 let id = self.rooms.blobs().and_then(|blobs| blobs.put(image.data.clone())).ok_or("Não deu para guardar a imagem neste PC.")?;
                 Some(ChatImage { id, size: image.data.len() as i32, width: image.width as i32, height: image.height as i32 })
             }
             None => None,
         };
-        self.rooms.active_mut().send(text, image, compose.reply.clone())
-    }
-
-    fn send_direct(&mut self, text: &str) -> Result<(), String> {
-        let mut payload = DirectPayload::text(text);
-        if let Some(image) = &self.compose[1].image {
-            // Vai cifrada com uma chave só dela, que viaja dentro da mensagem: quem baixa da sala não vê nada.
-            let (blob_id, size, key) = self.seal(&image.data).ok_or("A imagem é grande demais para mandar.")?;
-            payload.image = Some(DirectImage { blob_id, size, width: image.width as i32, height: image.height as i32, key });
-        }
-        self.direct.send(&payload)
+        let reply = self.compose[0].reply.clone();
+        self.rooms.active_mut().send_with(&text, Extras { image, file, ..Default::default() }, reply)?;
+        self.compose[0].reply = None;
+        Ok(())
     }
 
     /// Cifra um arquivo de uma conversa privada e guarda neste PC: o id, o tamanho e a chave.
@@ -146,6 +186,15 @@ impl App {
         let size = sealed.len() as i32;
         let id = self.rooms.blobs()?.put(sealed)?;
         Some((id, size, key.to_vec()))
+    }
+
+    /// O "+" da caixa de escrever.
+    fn attach_menu(&mut self, ctx: &Context) {
+        let mut menu = MenuRows::default();
+        menu.item("Enviar uma imagem…", "\u{E91B}", |app, _| app.pick_files("Escolha as imagens para mandar", Some(("Imagens", IMAGES)), None));
+        menu.item("Enviar um arquivo…", "\u{E8A5}", |app, _| app.pick_files("Escolha os arquivos para mandar", None, Some(("Vídeos", VIDEOS))));
+        menu.item("Enviar um áudio…", "\u{E8D6}", |app, _| app.pick_files("Escolha os áudios para mandar", Some(("Áudio", SOUNDS)), None));
+        self.open_menu(ctx, menu);
     }
 
     /// Avisa o canal que você está escrevendo (ou parou).
@@ -288,7 +337,7 @@ impl App {
         let (extension, name) = if png { ("png", "Imagem PNG") } else { ("jpg", "Imagem JPEG") };
         let stamp = chrono::Local::now().format("%Y-%m-%d %H-%M-%S");
         let filters = vec![Filter { name: name.into(), patterns: format!("*.{extension}") }];
-        self.pick(FileDialog::Save { title: "Salvar a imagem".into(), name: format!("ScreenFlow {stamp}.{extension}"), filters }, move |app, _, paths| {
+        self.pick(FileDialog::Save { title: "Salvar a imagem".into(), name: format!("ScreenFlow {stamp}.{extension}"), filters, start: None }, move |app, _, paths| {
             let Some(path) = paths.into_iter().next() else { return };
             match std::fs::write(&path, &data) {
                 Ok(()) => app.toasts.push(ToastKind::Success, "Imagem salva."),
@@ -425,6 +474,7 @@ impl App {
 
     /// `other`: o nome de quem escreveu, se não foi você.
     fn delete_message(&mut self, (author, id): (Uuid, u64), cancel: bool, file: bool, other: Option<String>) {
+        let share = self.rooms.active().find_message(author, id).and_then(|m| m.file.as_ref()).map(|file| file.share.clone()).filter(|_| cancel);
         let dialog = if cancel {
             let text = if file {
                 "O arquivo deixa de ser compartilhado e a mensagem some para todo mundo. Quem já baixou fica com a cópia."
@@ -441,6 +491,9 @@ impl App {
         };
         let place = self.rooms.active().id();
         self.confirm(dialog, move |app, _| {
+            if let Some(share) = &share {
+                app.files.stop_sharing(share);
+            }
             let problem = match app.rooms.server(place).and_then(|server| server.room()) {
                 Some(room) => room.delete_message(author, id),
                 None => Some("O servidor ainda não abriu.".into()),
@@ -483,6 +536,7 @@ impl App {
         if let Some(channel) = channel {
             self.rooms.active_mut().select_text(&mut self.store, Some(&channel), true);
             crate::room::view::fill(&self.rooms, &self.store.current, &Clock::local(), &mut self.model);
+            self.fill_files();
         }
         self.model.chat.follow.jump = false;
         self.model.chat.go_to = Some(id.to_owned());
@@ -517,6 +571,10 @@ impl App {
                     log::warn(&format!("O link não abriu: {problem}"));
                 }
             }
+            ChatAction::Attach => self.attach_menu(ctx),
+            ChatAction::Drop(paths) => self.attach_files(direct, paths),
+            ChatAction::RemoveFile(id) => self.remove_file(direct, id),
+            ChatAction::File(share, act) => self.file_action(ctx, &share, act),
             ChatAction::JoinInvite(id) => self.join_invite(&id),
             ChatAction::MessageMenu(id) => self.message_menu(ctx, &id),
             ChatAction::Pins => self.model.chat.info = Some(social::pinned(self.rooms.active(), self.rooms.pins(), &Clock::local())),
@@ -532,15 +590,14 @@ impl App {
         }
     }
 
-    /// Anexa arquivos (soltos na conversa ou colados).
-    pub(super) fn attach_files(&mut self, direct: bool, paths: Vec<std::path::PathBuf>) {
-        if let [path] = &paths[..]
-            && pictures::looks_like_image(Path::new(path))
-        {
-            let path = path.clone();
-            self.attach_picture(direct, move || pictures::load_file(&path));
+    /// Assiste um vídeo que já está neste PC.
+    pub(super) fn play_video(&mut self, path: PathBuf, _name: &str) {
+        if let Err(problem) = self.platform.open(&path.to_string_lossy()) {
+            self.toasts.push(ToastKind::Warning, format!("O Windows não abriu o vídeo: {problem}"));
         }
     }
+
+    pub(super) fn import_stickers(&mut self, _path: PathBuf) {}
 }
 
 // ───────────────────────── Reagir ─────────────────────────

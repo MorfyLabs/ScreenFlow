@@ -4,6 +4,7 @@
 
 pub(crate) use popups::emoji_button;
 
+mod file;
 mod info;
 mod popups;
 mod row;
@@ -31,6 +32,22 @@ const FIELD_PADDING: f32 = 10.0;
 /// A folga do fim em que a conversa ainda conta como parada na última mensagem.
 const END_MARGIN: f32 = 24.0;
 
+/// O que dá para fazer com um arquivo do chat.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FileAct {
+    Download,
+    Pause,
+    Resume,
+    Cancel,
+    Open,
+    /// Assistir o vídeo pela prévia.
+    Play,
+    Show,
+    Stop,
+    Import,
+    Menu,
+}
+
 /// O que foi pedido na conversa.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ChatAction {
@@ -56,6 +73,11 @@ pub enum ChatAction {
     RetryImage(String),
     /// Abrir um endereço no navegador.
     OpenLink(String),
+    /// Arquivos soltos na conversa.
+    Drop(Vec<std::path::PathBuf>),
+    RemoveFile(u64),
+    /// Um botão do cartão de um arquivo.
+    File(String, FileAct),
     JoinInvite(String),
     MessageMenu(String),
     /// O texto da caixa de escrever mudou.
@@ -552,6 +574,10 @@ fn composer(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect, b
         ui.memory_mut(|m| m.request_focus(id));
     }
     // Enter manda; Shift+Enter quebra a linha.
+    let dropped: Vec<std::path::PathBuf> = if open { ui.input_mut(|i| std::mem::take(&mut i.raw.dropped_files)).into_iter().filter_map(|file| (!file.path().as_os_str().is_empty()).then(|| file.path().to_path_buf())).collect() } else { Vec::new() };
+    if !dropped.is_empty() {
+        actions.push(ChatAction::Drop(dropped));
+    }
     let focused = open && ui.memory(|m| m.has_focus(id));
     if focused && chat.reply.is_some() && ui.input(|i| i.key_pressed(Key::Escape)) {
         actions.push(ChatAction::CancelReply);
@@ -591,7 +617,7 @@ fn composer(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect, b
         actions.push(ChatAction::Typed);
     }
 
-    let ready = open && (!text::is_null_or_white_space(Some(&chat.composer)) || chat.attachment.is_some());
+    let ready = open && (!text::is_null_or_white_space(Some(&chat.composer)) || chat.attachment.is_some() || !chat.files.is_empty());
     let clicked = ui
         .add_enabled_ui(ready, |ui| {
             let clicked = widgets::primary_button(ui, theme, gradients, send, "", 14.0).on_hover_text("Enviar (Enter)").clicked();

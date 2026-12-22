@@ -49,9 +49,14 @@ fn show(owner: Option<Handle>, dialog: &FileDialog) -> windows::core::Result<Vec
                 let items = window.GetResults()?;
                 (0..items.GetCount()?).map(|i| path_of(&items.GetItemAt(i)?)).collect()
             }
-            FileDialog::Save { title, name, filters } => {
+            FileDialog::Save { title, name, filters, start } => {
                 let window: IFileSaveDialog = CoCreateInstance(&FileSaveDialog, None, CLSCTX_INPROC_SERVER)?;
                 prepare(&window.cast()?, title, filters)?;
+                if let Some(start) = start
+                    && let Ok(item) = SHCreateItemFromParsingName::<_, _, IShellItem>(&HSTRING::from(start.as_os_str()), None)
+                {
+                    let _ = window.SetFolder(&item);
+                }
                 window.SetFileName(&HSTRING::from(name.as_str()))?;
                 if let Some((_, extension)) = name.rsplit_once('.') {
                     window.SetDefaultExtension(&HSTRING::from(extension))?;

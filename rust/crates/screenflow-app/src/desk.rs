@@ -139,7 +139,7 @@ pub enum FileDialog {
     /// Escolher arquivos que existem (um ou vários).
     Open { title: String, filters: Vec<Filter>, many: bool },
     /// Escolher onde salvar, com o nome sugerido.
-    Save { title: String, name: String, filters: Vec<Filter> },
+    Save { title: String, name: String, filters: Vec<Filter>, start: Option<PathBuf> },
     /// Escolher uma pasta.
     Folder { title: String, start: Option<PathBuf> },
 }

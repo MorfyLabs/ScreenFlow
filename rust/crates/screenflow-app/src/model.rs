@@ -1,6 +1,8 @@
 //! O que as telas mostram (as linhas de `RoomRows.cs`, sem WPF): servidores na coluna da esquerda, conversas diretas e o
 //! seu cartão. Quem preenche é o app (com os serviços) ou os dados de demonstração das fotos.
 
+use screenflow_room::attachments::ChatFile;
+use uuid::Uuid;
 use crate::ui::avatar::{self, Status};
 use screenflow_settings::chat_columns;
 
@@ -264,6 +266,7 @@ pub struct ChatView {
     pub reply: Option<(String, String)>,
     /// Uma imagem pronta para mandar ("1920 × 1080 · 320 KB…").
     pub attachment: Option<String>,
+    pub files: Vec<PendingRow>,
     /// Um castigo por enquete: o que aparece em cima da caixa de escrever.
     pub restriction: Option<Restriction>,
     /// Quem dá para chamar com @.
@@ -468,6 +471,7 @@ pub struct Message {
     pub parts: Vec<TextPart>,
     /// "Convite para entrar em Clube".
     pub invite: Option<String>,
+    pub file: Option<Box<FileCard>>,
     pub reactions: Vec<Reaction>,
     /// Dá para reagir e responder (só nos canais).
     pub can_react: bool,
@@ -475,6 +479,49 @@ pub struct Message {
     pub mentions_me: bool,
     /// Só nas minhas mensagens diretas: a linha "Enviada"/"Entregue" embaixo da última.
     pub delivery: Option<Delivery>,
+}
+
+/// O cartão de um arquivo do chat: o que ele é e como está neste PC.
+#[derive(Clone, Debug, Default)]
+pub struct FileCard {
+    pub file: ChatFile,
+    pub author: Uuid,
+    pub author_name: String,
+    pub mine: bool,
+    pub glyph: &'static str,
+    /// "Vídeo · 1,2 GB · 3:25".
+    pub summary: String,
+    pub duration: String,
+    pub video: bool,
+    pub dangerous: bool,
+    /// Um pacote de figurinhas.
+    pub pack: bool,
+    pub state_text: String,
+    pub state_warning: bool,
+    /// De 0 a 1, enquanto baixa.
+    pub progress: Option<f32>,
+    pub verified: bool,
+    pub can_download: bool,
+    pub can_pause: bool,
+    pub can_resume: bool,
+    pub can_cancel: bool,
+    pub can_open: bool,
+    pub can_show: bool,
+    pub can_stop: bool,
+    pub can_import: bool,
+}
+
+/// Um arquivo anexado, em cima da caixa de escrever.
+#[derive(Clone, Debug, Default)]
+pub struct PendingRow {
+    pub id: u64,
+    pub name: String,
+    pub glyph: &'static str,
+    /// "12,4 MB" / "12,4 MB · conferindo 40%" / o problema.
+    pub status: String,
+    pub warning: bool,
+    pub progress: Option<f32>,
+    pub picture: Option<String>,
 }
 
 /// Um pedaço do texto de uma mensagem.

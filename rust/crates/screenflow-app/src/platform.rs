@@ -16,6 +16,9 @@ use screenflow_update::updater::UpdateError;
 use std::path::Path;
 use std::sync::Arc;
 
+/// Tira um quadro de um vídeo e diz a duração dele em segundos.
+pub type VideoPreview = fn(&Path) -> (Option<image::RgbaImage>, i32);
+
 /// Avisa quando uma tecla desce e quando ela sobe. Ao soltar, para de olhar.
 pub type KeyWatch = Box<dyn Send>;
 
@@ -157,6 +160,11 @@ pub trait Platform {
 
     /// Os arquivos ou a imagem copiados (nada: só texto, ou vazio).
     fn paste(&self) -> Option<Pasted> {
+        None
+    }
+
+    /// Quem tira um quadro e a duração de um vídeo (roda em qualquer thread).
+    fn video_preview(&self) -> Option<VideoPreview> {
         None
     }
 
