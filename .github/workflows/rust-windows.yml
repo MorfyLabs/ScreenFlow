@@ -65,6 +65,22 @@ jobs:
         run: cargo clippy --workspace --all-targets --release -- -D warnings
       - name: Build
         run: cargo build --workspace --release --all-targets
+      # A versão de teste para baixar na página desta execução (Actions > Rust (Windows) > Artifacts): é só descompactar e
+      # abrir o ScreenFlow.exe. Não é uma versão publicada e não mexe na 1.8.5 instalada.
+      - name: Montar a versão de teste
+        shell: pwsh
+        working-directory: .
+        run: |
+          $out = New-Item -ItemType Directory -Force "ScreenFlow-teste"
+          Copy-Item rust/target/release/ScreenFlow.exe, rnnoise/rnnoise.dll, onnxruntime/onnxruntime.dll -Destination $out
+          Copy-Item third_party/ffmpeg/bin -Destination "$out/ffmpeg" -Recurse
+          Copy-Item third_party/ffmpeg/LICENSE.txt -Destination "$out/ffmpeg/" -ErrorAction SilentlyContinue
+      - name: Guardar a versão de teste
+        uses: actions/upload-artifact@v4
+        with:
+          name: ScreenFlow-teste
+          path: ScreenFlow-teste/
+          if-no-files-found: error
       # Os testes que precisam do FFmpeg o acham por esta variável (no app, a pasta "ffmpeg" ao lado do .exe).
       - name: Tests
         timeout-minutes: 30
@@ -89,11 +105,12 @@ jobs:
       # Fase 6: o protótipo da interface (egui com vídeo D3D11, WebView2 e janela por cima), fotografado. É um
       # experimento para escolher o framework, não um teste: não derruba o CI.
       - name: Protótipo da interface (foto)
+        if: github.event_name == 'workflow_dispatch'
         timeout-minutes: 5
         continue-on-error: true
         run: cargo run -p screenflow-ui-spike --release -- --screenshot "${{ github.workspace }}\ui-spike.png"
       - name: Guardar a foto do protótipo
-        if: always()
+        if: always() && github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
         with:
           name: ui-spike
@@ -102,6 +119,7 @@ jobs:
       # Fase 6: as telas da versão em Rust (modo --capturas, desenhadas sem placa de vídeo, com a fonte de ícones do
       # Windows), para comparar com as da 1.8.5. Também vão para o log em JPEG.
       - name: Fotos da versão em Rust
+        if: github.event_name == 'workflow_dispatch'
         timeout-minutes: 10
         continue-on-error: true
         shell: pwsh
@@ -127,6 +145,7 @@ jobs:
       # A referência do visual: as 55 telas da 1.8.5 (WPF) com dados de exemplo (o modo --capturas do app). O artefato
       # fica num servidor que o ambiente de desenvolvimento não alcança: cada foto também vai para o log, em JPEG.
       - name: Fotos da 1.8.5 (referência do visual)
+        if: github.event_name == 'workflow_dispatch'
         timeout-minutes: 15
         continue-on-error: true
         shell: pwsh
@@ -151,7 +170,7 @@ jobs:
             $small.Dispose(); $img.Dispose()
           }
       - name: Guardar as fotos da 1.8.5
-        if: always()
+        if: always() && github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
         with:
           name: capturas-1.8.5
