@@ -1,0 +1,56 @@
+name: ScreenFlow Coordinator
+
+on:
+  push:
+    branches: [feat/screenflow-coordinator-p2p]
+    paths:
+      - "rust/crates/screenflow-coordinator/**"
+      - "rust/crates/screenflow-security/**"
+      - "rust/crates/screenflow-protocol/**"
+      - "rust/Cargo.toml"
+      - "rust/Cargo.lock"
+      - ".github/workflows/coordinator.yml"
+  pull_request:
+    branches: [claude/happy-sagan-ue8otr]
+    paths:
+      - "rust/crates/screenflow-coordinator/**"
+      - "rust/crates/screenflow-security/**"
+      - "rust/crates/screenflow-protocol/**"
+      - "rust/Cargo.toml"
+      - "rust/Cargo.lock"
+      - ".github/workflows/coordinator.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: screenflow-coordinator-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Build and test (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: rust
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Rust stable
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy --component rustfmt
+          rustup default stable
+          rustc --version
+          cargo --version
+
+      - name: Format Rust sources
+        run: rustfmt --edition 2024 crates/screenflow-coordinator/src/*.rs
+
+      - name: Clippy
+        run: cargo clippy -p screenflow-coordinator --all-targets --release -- -D warnings
+
+      - name: Tests
+        run: cargo test -p screenflow-coordinator --release

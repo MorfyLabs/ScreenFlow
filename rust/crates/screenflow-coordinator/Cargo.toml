@@ -1,0 +1,19 @@
+[package]
+name = "screenflow-coordinator"
+description = "Coordenador P2P do ScreenFlow: autenticação, presença, troca de candidatos e sinalização; nunca retransmite mídia"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "screenflow-coordinator"
+path = "src/main.rs"
+
+[dependencies]
+screenflow-security = { path = "../screenflow-security" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+uuid = { version = "1", features = ["v4", "serde"] }
+rand_core = { version = "0.6", features = ["getrandom"] }
+zeroize = "1"
+ctrlc = { version = "3", features = ["termination"] }
