@@ -24,7 +24,7 @@ use screenflow_media::layout;
 use crate::desk::{MediaButton, NowPlaying};
 use screenflow_protocol::control::{AudioApps, ControlGrant, MediaCommand, MediaState, RemoteState, StreamConfig, StreamMode};
 use screenflow_protocol::seek::{self, SeekPhase, SeekRange, SeekTracker};
-use screenflow_session::viewer::{ConnectionState, ViewerEvent, ViewerSession, ViewerStatistics};
+use screenflow_session::viewer::{ConnectionState, VideoStall, ViewerEvent, ViewerSession, ViewerStatistics};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use uuid::Uuid;
@@ -155,6 +155,7 @@ pub struct Player {
     menu_seen: Option<f64>,
     /// Desde quando está controlando (para o aviso de como chamar o menu).
     control_since: Option<f64>,
+    stall: Option<VideoStall>,
     /// Só o controle de jogo está indo.
     pub gamepad_on: bool,
     /// O que é do player (a barra, a câmera, as caixas abertas), onde o clique não vai para o PC do host.
@@ -230,6 +231,7 @@ impl Player {
             control_menu: false,
             menu_seen: None,
             control_since: None,
+            stall: None,
             gamepad_on: false,
             own_areas: Vec::new(),
             view: Rect::NOTHING,
@@ -312,6 +314,7 @@ impl Player {
                 self.config = Some(config);
             }
             ViewerEvent::Statistics(stats) => self.stats = Some(stats),
+            ViewerEvent::VideoStall(stall) => self.stall = stall,
             ViewerEvent::RemoteChanged => self.remote_changed(),
             ViewerEvent::MediaResult(result) => {
                 self.seek.resolve(&result, now_ms());
@@ -586,6 +589,10 @@ impl Player {
                     self.camera_picture(ui, theme, rect, &mut actions);
                 }
                 self.labels(ui, theme, rect, place);
+                // Conectado mas sem imagem: dizer o que está acontecendo, em vez de uma tela preta.
+                if !self.is_party() && (self.screen.is_none() || self.stall.is_some()) {
+                    self.state_card(ui, theme, gradients, rect, &mut actions);
+                }
             } else {
                 self.state_card(ui, theme, gradients, rect, &mut actions);
             }
@@ -809,7 +816,10 @@ impl Player {
     /// Conectando, esperando a aprovação, reconectando, erro ou fim.
     fn state_card(&mut self, ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect, actions: &mut Vec<PlayerAction>) {
         let waiting = self.state == ConnectionState::Reconnecting && self.session.waiting_for_host();
+        let stall = self.stall.filter(|_| self.connected());
         let (title, glyph, fill, ink, busy) = match self.state {
+            ConnectionState::Connected if stall.is_some() => ("O vídeo não está chegando", "\u{E783}", "AmberSoft", "Amber", true),
+            ConnectionState::Connected => ("Esperando o vídeo…", "\u{E71B}", "AccentSoft", "AccentText", true),
             ConnectionState::WaitingApproval => ("Esperando aprovação", "\u{E823}", "VioletSoft", "Violet", true),
             ConnectionState::Reconnecting if waiting => ("Esperando a próxima transmissão", "\u{E823}", "VioletSoft", "Violet", true),
             ConnectionState::Reconnecting => ("Reconectando…", "\u{E72C}", "AmberSoft", "Amber", true),
@@ -829,10 +839,19 @@ impl Player {
             painter.text(pos2(rect.center().x, tile.max.y + 8.0), Align2::CENTER_TOP, title, font(13.0, Weight::SemiBold), solid(theme, "Text"));
             return;
         }
-        let close = matches!(self.state, ConnectionState::Error | ConnectionState::Closed) || waiting;
+        let close = matches!(self.state, ConnectionState::Error | ConnectionState::Closed) || waiting || stall.is_some();
+        let explanation = match stall {
+            Some(VideoStall::NoPackets) => Some(
+                "A conexão está de pé, mas nenhum pacote de vídeo chega aqui. Pode ser o firewall ou o roteador barrando o UDP, ou o servidor numa versão antiga (atualize para a 2.0.1).",
+            ),
+            Some(VideoStall::Incomplete) => Some("Chegam pedaços do vídeo, mas nenhum quadro fecha: a rede está perdendo pacotes demais. Tente uma qualidade menor."),
+            Some(VideoStall::NoImage) => Some("O vídeo chega, mas este PC não consegue mostrar. Atualize o driver de vídeo ou peça para quem transmite usar H.264."),
+            None if self.connected() => Some("Conectado. O primeiro quadro está a caminho."),
+            None => None,
+        };
         let width = (rect.width() - 48.0).min(540.0);
         let wrap = Wrap { width: width - 82.0, font: font(14.5, Weight::Regular), fill: solid(theme, "TextMuted"), center: true, line_height: Some(22.0) };
-        let message = Lines::new(ui, &self.message, wrap);
+        let message = Lines::new(ui, explanation.unwrap_or(&self.message), wrap);
         let height = 70.0 + 68.0 + 20.0 + 32.0 + 8.0 + message.height() + if busy { 26.0 } else { 0.0 } + if close { 24.0 + 42.0 } else { 0.0 };
         let card = Rect::from_center_size(rect.center(), vec2(width, height));
         painter.rect(card, 22.0, color(0xF20B1224), Stroke::new(1.0, color(0x26FFFFFF)), StrokeKind::Inside);
@@ -860,8 +879,14 @@ impl Player {
         if close {
             let button = Rect::from_center_size(pos2(center, y + 24.0 + 21.0), vec2(170.0, 42.0));
             self.own_areas.push(button);
-            if widgets::primary_button(ui, theme, gradients, button, "Fechar o player", 14.0).clicked() {
-                actions.push(PlayerAction::Close);
+            let label = if stall.is_some() { "Tentar de novo" } else { "Fechar o player" };
+            if widgets::primary_button(ui, theme, gradients, button, label, 14.0).clicked() {
+                if stall.is_some() {
+                    self.stall = None;
+                    self.session.reconnect();
+                } else {
+                    actions.push(PlayerAction::Close);
+                }
             }
         }
     }

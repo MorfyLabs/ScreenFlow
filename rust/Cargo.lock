@@ -3064,6 +3064,7 @@ dependencies = [
  "screenflow-protocol",
  "screenflow-room",
  "screenflow-security",
+ "screenflow-server",
  "screenflow-settings",
  "socket2",
  "subtle",

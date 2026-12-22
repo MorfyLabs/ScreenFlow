@@ -9,7 +9,7 @@
 use std::collections::HashMap;
 use std::io;
 use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream, UdpSocket};
-use std::sync::atomic::{AtomicBool, AtomicI32, AtomicI64, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicI64, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock, Weak};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -33,6 +33,7 @@ use screenflow_protocol::seek::RequestDeduper;
 use screenflow_room::{culture, log, text};
 use screenflow_security::cipher::{PacketCipher, TAG_SIZE};
 use screenflow_security::key_exchange::KeyExchange;
+use screenflow_security::path_probe::{self, PathProbeKey};
 use screenflow_security::{session, PROTOCOL_VERSION};
 use uuid::Uuid;
 
@@ -195,7 +196,14 @@ struct Subscriber {
     id: Uuid,
     name: String,
     conn: Arc<Conn>,
-    media_address: SocketAddr,
+    /// Para onde vai a mídia: começa no IP da conexão com a porta que a pessoa informou e passa a ser o endereço de onde
+    /// o sinal de caminho dela chega de verdade (atrás de um NAT a porta muda).
+    media_address: Mutex<SocketAddr>,
+    probe_key: PathProbeKey,
+    /// O número do último sinal aceito (um repetido não muda o endereço).
+    probe_sequence: AtomicU64,
+    /// Estatísticas seguidas dizendo que nada chega.
+    silent_reports: AtomicU32,
     cipher: PacketCipher,
     hello: Hello,
     remote: bool,
@@ -215,6 +223,15 @@ impl Subscriber {
 
     fn send(&self, message: &ControlMessage) {
         self.conn.send(message);
+    }
+
+    fn media_address(&self) -> SocketAddr {
+        *self.media_address.lock().unwrap()
+    }
+
+    /// Os primeiros 8 dígitos do id da sessão, para ligar as linhas do registro.
+    fn tag(&self) -> String {
+        self.id.simple().to_string()[..8].to_string()
     }
 }
 
@@ -1262,12 +1279,16 @@ fn handle_subscriber(
     rand_core::RngCore::fill_bytes(&mut rand_core::OsRng, &mut salt);
     let Ok(udp_port) = u16::try_from(hello.udp_port) else { return Ok(()) };
     let Ok(cipher) = PacketCipher::new(&key[..], &salt) else { return Ok(()) };
+    let probe_key = PathProbeKey::new(&key[..]);
     drop(key);
     let subscriber = Arc::new(Subscriber {
         id: Uuid::new_v4(),
         name: clean_name(&hello.viewer_name, &ip),
         conn: conn.clone(),
-        media_address: SocketAddr::new(remote.ip(), udp_port),
+        media_address: Mutex::new(SocketAddr::new(remote.ip(), udp_port)),
+        probe_key,
+        probe_sequence: AtomicU64::new(0),
+        silent_reports: AtomicU32::new(0),
         cipher,
         remote: hello.supports(modes::FEATURE_REMOTE_CONTROL),
         media_seek: hello.supports(modes::FEATURE_REMOTE_CONTROL) && hello.supports(modes::FEATURE_MEDIA_SEEK),
@@ -1300,10 +1321,11 @@ fn handle_subscriber(
         relayed.request_keyframe(video_track::MAIN, true);
         relayed.request_keyframe(video_track::CAMERA, true);
         log::info(&format!(
-            "Servidor: {} ({ip}) assistindo {}. Total: {}.",
+            "Servidor: {} ({ip}) assistindo {}. Total: {}. Sessão {}.",
             subscriber.name,
             relayed.host_name(),
-            relayed.viewers()
+            relayed.viewers(),
+            subscriber.tag()
         ));
         notify(shared);
         subscriber_loop(shared, &relayed, &subscriber, reader);
@@ -1385,7 +1407,10 @@ fn subscriber_loop(shared: &Shared, relayed: &RelayedStream, subscriber: &Subscr
                 let host_time_us = relayed.upstream().map_or(now, |u| u.clock.lock().unwrap().viewer_to_host_us(now));
                 subscriber.send(&ControlMessage::Pong(Pong { viewer_time_us, host_time_us }));
             }
-            ControlMessage::Stats(stats) => *subscriber.last_stats.lock().unwrap() = Some(stats),
+            ControlMessage::Stats(stats) => {
+                watch_delivery(relayed, subscriber, &stats);
+                *subscriber.last_stats.lock().unwrap() = Some(stats);
+            }
             ControlMessage::Nack(nack) => serve_nack(shared, relayed, subscriber, &nack),
             ControlMessage::KeyframeRequest(request) => relayed.request_keyframe(request.track, false),
             message @ (ControlMessage::QualityRequest(_) | ControlMessage::MediaCommand(_) | ControlMessage::AudioAppsRequest(_)) => {
@@ -1395,6 +1420,59 @@ fn subscriber_loop(shared: &Shared, relayed: &RelayedStream, subscriber: &Subscr
             _ => {}
         }
     }
+}
+
+/// Quem assiste diz que não chega nada e o servidor está mandando: fica no registro, com o endereço usado.
+fn watch_delivery(relayed: &RelayedStream, subscriber: &Subscriber, stats: &Stats) {
+    let sending = relayed.upstream().is_some_and(|u| u.in_kbps() > 100.0);
+    if stats.received_kbps >= 1.0 || !sending {
+        subscriber.silent_reports.store(0, Ordering::SeqCst);
+        return;
+    }
+    if subscriber.silent_reports.fetch_add(1, Ordering::SeqCst) == 4 {
+        let confirmed = subscriber.probe_sequence.load(Ordering::SeqCst) > 0;
+        log::warn(&format!(
+            "Servidor: {} não está recebendo a mídia (sessão {}). Mandando para {}{}.",
+            subscriber.name,
+            subscriber.tag(),
+            subscriber.media_address(),
+            if confirmed { ", endereço confirmado pelo sinal dela" } else { ", porta informada pelo app (sem sinal de caminho: ScreenFlow antigo ou UDP bloqueado)" }
+        ));
+    }
+}
+
+/// O sinal de caminho de quem assiste: confere a assinatura com a chave da sessão de cada pessoa daquele IP e, se for de
+/// alguém, passa a mandar a mídia para o endereço de onde ele veio. `true` se o datagrama era de alguém.
+fn learn_viewer_path(shared: &Shared, from: SocketAddr, packet: &[u8], header: &MediaHeader) -> bool {
+    let (head, tag) = packet.split_at(MediaHeader::SIZE);
+    let streams: Vec<Arc<RelayedStream>> = shared.streams.lock().unwrap().values().cloned().collect();
+    for relayed in streams {
+        for subscriber in relayed.subscribers() {
+            // Só do mesmo IP da conexão autenticada: ninguém aponta a mídia para o endereço de outra pessoa.
+            if subscriber.media_address().ip() != from.ip() || !subscriber.probe_key.verify(head, tag) {
+                continue;
+            }
+            let previous_number = subscriber.probe_sequence.fetch_max(header.packet_number, Ordering::SeqCst);
+            if header.packet_number <= previous_number {
+                return true;
+            }
+            let previous = std::mem::replace(&mut *subscriber.media_address.lock().unwrap(), from);
+            if previous != from {
+                log::info(&format!(
+                    "Servidor: {} recebe a mídia em {from} (o app informou/usava a porta {}). Sessão {}.",
+                    subscriber.name,
+                    previous.port(),
+                    subscriber.tag()
+                ));
+                // O que foi para o endereço errado se perdeu, inclusive o quadro-chave da entrada.
+                let first = previous_number == 0;
+                relayed.request_keyframe(video_track::MAIN, first);
+                relayed.request_keyframe(video_track::CAMERA, first);
+            }
+            return true;
+        }
+    }
+    false
 }
 
 /// Atende um NACK com o que o servidor tem (e o que a paridade recupera). O que o servidor também não tem é pedido a
@@ -1408,7 +1486,7 @@ fn serve_nack(shared: &Shared, relayed: &RelayedStream, subscriber: &Subscriber,
     let indices: Vec<u16> = nack.missing.iter().copied().take(512).collect();
     let lookup = cache.find(nack.frame_id, &indices);
     for packet in lookup.found.iter().take(512) {
-        sender.send(&subscriber.cipher, &subscriber.packet_counter, &packet.header, &packet.payload, subscriber.media_address, true);
+        sender.send(&subscriber.cipher, &subscriber.packet_counter, &packet.header, &packet.payload, subscriber.media_address(), true);
     }
     // O quadro inteiro que o servidor nem viu, ou só os pedaços que faltaram aqui também.
     if lookup.unknown && indices.is_empty() {
@@ -1432,6 +1510,14 @@ fn receive_loop(shared: &Arc<Shared>, socket: &UdpSocket) {
         let packet = &buffer[..length];
         let Some(header) = MediaHeader::read(packet) else { continue };
         let body = length - MediaHeader::SIZE;
+        if header.kind == MediaPacketType::Probe
+            && body == path_probe::TAG_BYTES
+            && header.payload_length as usize == path_probe::TAG_BYTES
+            && header.packet_number > 0
+            && learn_viewer_path(shared, from, packet, &header)
+        {
+            continue;
+        }
         if body < TAG_SIZE || body - TAG_SIZE != header.payload_length as usize {
             continue;
         }
@@ -1496,7 +1582,7 @@ fn forward(shared: &Shared, relayed: &RelayedStream, upstream: &Upstream, header
     let retransmit = header.flags & flags::RETRANSMIT != 0;
     for subscriber in audience.iter() {
         if subscriber.streaming() {
-            sender.send(&subscriber.cipher, &subscriber.packet_counter, header, payload, subscriber.media_address, retransmit);
+            sender.send(&subscriber.cipher, &subscriber.packet_counter, header, payload, subscriber.media_address(), retransmit);
         }
     }
     relayed.count_out(payload.len(), audience.len());
