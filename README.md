@@ -2,7 +2,7 @@
 <div align="center">
   <img src="./.github/assets/screenflow-overview-v3.webp" alt="ScreenFlow para Windows e Android: compartilhe tela, câmera ou música; assista e transmita; controle remoto do PC com permissão; chat, salas, arquivos e voz; atualizações pelo app." width="100%" />
 
-  <p><strong>Compartilhe a tela, a câmera e o som com os amigos, com chat e voz na mesma sala.<br />No PC (Windows) e no celular (Android).</strong></p>
+  <p><strong>Compartilhe a tela, a câmera e o som com os amigos, com chat e voz na mesma sala.<br />Para PC (Windows) e celular (Android).</strong></p>
 
   <p>
     <a href="https://github.com/MorfyLabs/ScreenFlow/releases/latest"><img src="https://img.shields.io/github/v/release/MorfyLabs/ScreenFlow?style=for-the-badge&logo=github&color=16a6a0" alt="Última versão" /></a>
@@ -14,11 +14,11 @@
   </p>
 
   <p>
-    <a href="https://github.com/MorfyLabs/ScreenFlow/releases/latest/download/ScreenFlow-Setup-win-x64.exe"><strong>⬇ Baixar para Windows</strong></a>
-    &nbsp; · &nbsp;
-    <a href="https://github.com/MorfyLabs/ScreenFlow/releases/latest/download/ScreenFlow-Android.apk"><strong>⬇ Baixar para Android</strong></a>
-    &nbsp; · &nbsp;
-    <a href="https://github.com/MorfyLabs/ScreenFlow/releases/latest">Todas as versões</a>
+    <a href="https://github.com/MorfyLabs/ScreenFlow/releases/latest/download/ScreenFlow-Setup-win-x64.exe"><img src="./.github/assets/baixar-windows.svg" alt="Baixar para Windows" width="240" /></a>
+    &nbsp;
+    <a href="https://github.com/MorfyLabs/ScreenFlow/releases/latest/download/ScreenFlow-Android.apk"><img src="./.github/assets/baixar-android.svg" alt="Baixar para Android" width="240" /></a>
+    &nbsp;
+    <a href="https://github.com/MorfyLabs/ScreenFlow/releases"><img src="./.github/assets/todas-as-versoes.svg" alt="Ver todas as versões" width="240" /></a>
   </p>
 </div>
 
