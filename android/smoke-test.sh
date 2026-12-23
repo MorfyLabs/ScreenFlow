@@ -5,8 +5,16 @@ pkg=com.morfy3d.screenflow
 adb install -r ScreenFlow-Android.apk || exit 1
 adb logcat -c
 
+# O emulador às vezes morre sozinho; sem isto o teste ficava esperando até o limite do job.
+device_ok() {
+  if ! timeout 20 adb shell true > /dev/null 2>&1; then
+    echo "FALHA: o emulador morreu ($1). Não é o app: rode o job de novo."; exit 1
+  fi
+}
+
 # Toca no centro do elemento com esse texto ou descrição (se existir na tela).
 tap() {
+  device_ok "antes de tocar em $1"
   adb shell rm -f /sdcard/ui.xml
   adb shell uiautomator dump /sdcard/ui.xml
   bounds=$(adb shell cat /sdcard/ui.xml | tr '>' '\n' | grep -E "(text|content-desc)=\"$1\"" | head -1 | sed -n 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]".*/\1 \2 \3 \4/p')
@@ -36,6 +44,7 @@ tap_thumb() {
 shot() { adb exec-out screencap -p > "smoke-$1.png" || true; }
 missing=0
 alive() {
+  device_ok "$1"
   if ! adb shell pidof $pkg > /dev/null; then
     adb logcat -d > logcat.txt || true
     grep -E "AndroidRuntime|monodroid|mono-rt|DOTNET|FATAL|Exception|screenflow" logcat.txt | tail -150
