@@ -105,6 +105,20 @@ public sealed class ViewerSession : IAsyncDisposable
 
     /// <summary>O primeiro quadro de uma faixa apareceu nesta conexão. Chamado fora da thread da interface.</summary>
     public event Action<int>? FirstFrame;
+
+    /// <summary>O vídeo parou numa etapa (ou, com null, voltou).</summary>
+    public event Action<VideoStall?>? StallChanged;
+
+    public VideoStall? Stall { get; private set; }
+
+    private void SetStall(VideoStall? stall)
+    {
+        if (Stall == stall) return;
+        Stall = stall;
+        if (stall is { } found) Log.Warn($"Sem vídeo ({found}).");
+        else Log.Info("O vídeo voltou a chegar.");
+        StallChanged?.Invoke(stall);
+    }
     public event Action<ViewerStatistics>? StatisticsUpdated;
     public event Action<StreamConfigMessage>? ConfigChanged;
 
@@ -320,6 +334,7 @@ public sealed class ViewerSession : IAsyncDisposable
     private void SetState(ConnectionState state, string message)
     {
         State = state;
+        if (state != ConnectionState.Connected) Stall = null; // conexão nova começa sem aviso
         Log.Info($"Viewer: {state} — {message}");
         StateChanged?.Invoke(state, message);
     }
@@ -649,6 +664,7 @@ public sealed class ViewerSession : IAsyncDisposable
         private ulong _highestPacket;
         private ulong _windowStartPacket;
         private readonly PathProbe _probe;
+        private readonly VideoStallWatch _watch = new(MediaClock.NowUs);
         private long _windowReceived;
         private readonly JitterEstimator _jitter = new();
         private long _lastAudioJitterUs;
@@ -821,6 +837,8 @@ public sealed class ViewerSession : IAsyncDisposable
                 var now = MediaClock.NowUs;
                 _bytes.Add(length, now);
                 CountPacket(header.PacketNumber);
+                _watch.NotePacket(now);
+                if (header.Type is MediaPacketType.Video or MediaPacketType.VideoFec) _watch.NoteVideoPacket(now);
                 var payload = plain.AsSpan(0, header.PayloadLength);
                 MeasureJitter(header, now);
                 switch (header.Type)
@@ -888,6 +906,7 @@ public sealed class ViewerSession : IAsyncDisposable
 
         private void Enqueue(List<AssembledFrame> frames)
         {
+            if (frames.Count > 0) _watch.NoteFrame(MediaClock.NowUs);
             foreach (var frame in frames)
             {
                 if (_owner._playbackPaused)
@@ -967,6 +986,7 @@ public sealed class ViewerSession : IAsyncDisposable
                         failures = 0;
                         if (!shownAny) { shownAny = true; _owner.FirstFrame?.Invoke(VideoTrack.Main); }
                         var now = MediaClock.NowUs;
+                        _watch.NoteImage(now);
                         _decoded.Add(1, now);
                         var viewerTs = _clock.HostToViewerUs(frame.TimestampUs);
                         _lastVideoTimestampViewerUs = viewerTs;
@@ -1125,6 +1145,9 @@ public sealed class ViewerSession : IAsyncDisposable
                 SendProbe();
 
                 var now = MediaClock.NowUs;
+                var stall = _owner._playbackPaused ? null : _watch.Evaluate(now, _config.VideoEnabled); // pausado no celular: sem imagem é de propósito
+                if (stall is not null) RequestKeyframe("sem imagem");
+                _owner.SetStall(stall);
                 var received = Interlocked.Exchange(ref _windowReceived, 0);
                 var expected = (double)(_highestPacket - _windowStartPacket);
                 _windowStartPacket = _highestPacket;

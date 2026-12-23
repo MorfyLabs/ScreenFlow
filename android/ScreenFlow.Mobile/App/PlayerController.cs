@@ -40,6 +40,9 @@ public sealed class PlayerController : IAsyncDisposable
     public string Message { get; private set; } = "";
     public ViewerStatistics? Statistics { get; private set; }
     public bool HasPicture { get; private set; }
+
+    /// <summary>Em que etapa o vídeo parou (null: chegando, ou ainda dentro dos 4 s de paciência).</summary>
+    public VideoStall? Stall { get; private set; }
     public bool HasCamera { get; private set; }
     public RemoteTouch Touch { get; }
     public string Title => _session?.HostName is { Length: > 0 } name ? name : _target.Name;
@@ -81,9 +84,11 @@ public sealed class PlayerController : IAsyncDisposable
             if (state != ConnectionState.Connected) { Statistics = null; Touch.Forget(); WaitingControl = false; }
             else if (!_target.ViaServer && session.HostName.Length > 0) _app.Computers.Remember(_target.Host, _target.Port, session.HostName);
             if (state is ConnectionState.Reconnecting or ConnectionState.Error or ConnectionState.Closed) { HasPicture = false; HasCamera = false; }
+            if (state != ConnectionState.Connected) Stall = null;
             _app.Raise(Topic.Player);
         });
         session.FirstFrame += track => _app.Post(() => { if (track == VideoTrack.Main) HasPicture = true; else HasCamera = true; _app.Raise(Topic.Player); });
+        session.StallChanged += stall => _app.Post(() => { if (_session != session) return; Stall = stall; _app.Raise(Topic.Player); });
         session.StatisticsUpdated += stats => _app.Post(() => { Statistics = stats; _app.Raise(Topic.Player); });
         session.ConfigChanged += _ => _app.Raise(Topic.Player);
         session.RemoteChanged += () => _app.Raise(Topic.Player);

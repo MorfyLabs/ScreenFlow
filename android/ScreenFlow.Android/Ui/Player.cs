@@ -5,6 +5,7 @@ using Android.Widget;
 using ScreenFlow.Core.Control;
 using ScreenFlow.Core.Diagnostics;
 using ScreenFlow.Infrastructure.Media;
+using ScreenFlow.Infrastructure.Session;
 using ConnectionState = ScreenFlow.Infrastructure.Session.ConnectionState;
 using ScreenFlow.Core.Media;
 using ScreenFlow.Core.Protocol;
@@ -132,19 +133,21 @@ public sealed class PlayerPage : Page, IPlayerPrompts
         if (Core.Player != _player) { Host.Pop(); return; }
         var session = _player.Session;
         var connected = _player.State == ConnectionState.Connected;
-        var showCenter = !connected || (!_player.HasPicture && !_player.AudioOnly);
+        var stalled = connected && _player.Stall is not null && !_player.AudioOnly;
+        var showCenter = !connected || (!_player.HasPicture && !_player.AudioOnly) || stalled;
         _status.Text = _player.State switch
         {
             ConnectionState.WaitingApproval => "Aguardando o computador aceitar…",
             ConnectionState.Reconnecting => "Reconectando…\n" + _player.Message,
             ConnectionState.Error or ConnectionState.Closed => _player.Message.Length > 0 ? _player.Message : "Transmissão encerrada.",
             ConnectionState.Connected when _player.AudioOnly => "Festa de música 🎧",
-            ConnectionState.Connected => "Esperando a imagem…",
+            ConnectionState.Connected when stalled => VideoStallWatch.Title(_player.Stall!.Value) + "\n" + VideoStallWatch.Explanation(_player.Stall!.Value),
+            ConnectionState.Connected => "Esperando a imagem…\nConectado. O primeiro quadro está a caminho.",
             _ => _player.Message.Length > 0 ? _player.Message : "Conectando…",
         };
         _center.Visibility = showCenter || _player.AudioOnly ? ViewStates.Visible : ViewStates.Gone;
         while (_center.ChildCount > 1) _center.RemoveViewAt(1);
-        if (_player.State is ConnectionState.Error or ConnectionState.Closed)
+        if (_player.State is ConnectionState.Error or ConnectionState.Closed || stalled)
             _center.AddView(K2.Button("Tentar de novo", () => _ = Retry(), ButtonKind.Primary, Resource.Drawable.ic_refresh), new LinearLayout.LayoutParams(-2, -2) { TopMargin = K2.Dp(14), Gravity = GravityFlags.CenterHorizontal });
 
         _camera.Visibility = _player.HasCamera && Core.Settings.ShowCamera ? ViewStates.Visible : ViewStates.Gone;
