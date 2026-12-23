@@ -320,7 +320,6 @@ public sealed class PlayerPage : Page, IPlayerPrompts
         // O volume do app que toca no PC (o mesmo controle do player do PC), só se o host deixa.
         if (session.RemoteState.CanControlMedia && session.Media is { Available: true, Volume: { } hostVolume })
         {
-            column.AddView(K2.Gap(12));
             K2.Slider(column, "Volume do app no PC (vale para todos)", 0, 1, hostVolume, v => $"{v:P0}", v => _ = session.SendMediaCommandAsync(MediaCommandMessage.SetVolume, v));
         }
         column.AddView(K2.Even(K2.Button(session.Volume > 0 ? "Silenciar" : "Ligar som", () => { _player.SetVolume(session.Volume > 0 ? 0 : 1); Refresh(); sheet.Dismiss(); }, ButtonKind.Secondary),
