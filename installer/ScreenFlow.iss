@@ -270,7 +270,7 @@ begin
     'Com um servidor, todo mundo entra num PC só (o seu PC servidor no Tailscale, por exemplo): o chat, a voz e as transmissões passam por ele. ' +
     'Dá para mudar depois em Configurações > Servidor.',
     True, False);
-  ServerPage.Add('Agora não (direto entre os PCs, como sempre, ou do jeito que já estiver configurado)');
+  ServerPage.Add('Padrão (o que já está configurado; num PC novo, o servidor que vem com o instalador)');
   ServerPage.Add('Entrar num servidor ScreenFlow');
   ServerPage.Add('Este PC é o servidor (ele precisa ficar ligado; os outros entram com o endereço dele)');
   ServerPage.SelectedValueIndex := 0;

@@ -6,6 +6,7 @@ mod chat;
 mod files;
 mod forward;
 mod transcribe;
+mod default_server;
 pub mod terms;
 mod gifs;
 mod live_preview;
@@ -229,6 +230,8 @@ impl App {
     pub fn new(ctx: &egui::Context, setup: Setup) -> Self {
         let mut store = SettingsStore::open(&setup.data.join("settings.json"));
         let startup = setup.startup;
+        // Antes do pedido do instalador: o que a pessoa escolher nele vale mais.
+        default_server::connect_new_install(&mut store);
         if startup.options.apply(&mut store.current) {
             let role = store.current.server_role;
             match store.save() {

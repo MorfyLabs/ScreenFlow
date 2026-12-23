@@ -20,6 +20,12 @@ cargo build --locked --release -p screenflow-server
 
 Portas: **47810/TCP**, **47811/UDP** e **47812/UDP**.
 
+## Instalador que já vem conectado
+
+No GitHub, em Settings › Secrets and variables › Actions, crie `SCREENFLOW_SERVIDOR` (endereço) e `SCREENFLOW_SENHA`.
+O instalador gerado no release liga uma instalação nova a esse servidor. **Quem baixar o instalador consegue extrair os
+dois** (vão só embaralhados) e entrar no servidor. Para tirar o acesso, troque a senha no servidor.
+
 ## Entrar
 
 Configurações › Servidor ScreenFlow › **Entrar num servidor**, com o endereço e a senha. A senha vale para todos; não

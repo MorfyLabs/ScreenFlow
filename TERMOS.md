@@ -47,7 +47,7 @@ O ScreenFlow não depende de um servidor central e não envia estatísticas de u
 
 a) As outras pessoas com quem você está conectado. Elas recebem o que você transmite ou manda (tela, câmera, som, voz, mensagens, arquivos, figurinhas), seu nome, foto, status e o seu endereço de rede (IP). Com "Mostrar o que estou usando" ligado, veem também o nome do programa que está em tela cheia. Numa rede compartilhada (como a do Radmin VPN), outras pessoas da mesma rede podem ver que você está online.
 
-b) O servidor ScreenFlow que você escolher usar, se usar um. Ele repassa mídia e mensagens e pode guardar o histórico dos canais. Quem administra o servidor tem acesso ao que passa e fica nele. Escolha um servidor de confiança. Se a sua cópia já veio configurada com um servidor, ele é de quem entregou essa cópia a você.
+b) O servidor ScreenFlow em uso. A versão oficial, instalada num PC novo, já vem conectada a um servidor da MorfyLabs; você pode trocar ou desligar em Configurações › Servidor ScreenFlow. Ele repassa mídia e mensagens e pode guardar o histórico dos canais. Quem administra o servidor tem acesso ao que passa e fica nele. Escolha um servidor de confiança. Se a sua cópia já veio configurada com um servidor, ele é de quem entregou essa cópia a você.
 
 c) Serviços de terceiros, só para a função correspondente:
 - GitHub: procurar e baixar atualizações e o reconhecimento de fala.
