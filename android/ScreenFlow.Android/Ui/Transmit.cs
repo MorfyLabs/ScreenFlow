@@ -142,6 +142,25 @@ public sealed class TransmitPage : ScrollPage
             sources.Add(K.Button(soundMuted ? "Ligar som" : "Silenciar som", live.ToggleAppSound, ButtonKind.Secondary, soundMuted ? Resource.Drawable.ic_volume_off : Resource.Drawable.ic_volume));
         if (sources.Count > 0) column.AddView(K.Even([.. sources]), K.Gap(8));
 
+        if (live.Setup?.Mode == StreamMode.Screen)
+        {
+            var ready = RemoteTouchService.Instance is not null;
+            if (live.ControllerName is { } controller)
+            {
+                var controlled = K.Card(column);
+                controlled.AddView(K.Bold($"{controller} está controlando o celular"));
+                controlled.AddView(K.Button("Cortar controle", live.CutControl, ButtonKind.Danger), K.Gap(8));
+            }
+            else K.Item(column, null, "Controle pelo PC", ready ? "Pronto. Quando pedirem no PC, você decide aqui." : "Desligado. Toque para ligar na Acessibilidade.",
+                click: ready ? null : () => RemoteTouchService.OpenSettings(Host));
+            foreach (var request in live.ControlRequests)
+            {
+                var card = K.Card(column);
+                card.AddView(K.Bold($"{request.Name} quer controlar o celular"));
+                card.AddView(K.Even(K.Button("Permitir", () => _ = Host.AllowControl(request.ViewerId)), K.Button("Recusar", () => live.AnswerControl(request.ViewerId, false), ButtonKind.Secondary)), K.Gap(8));
+            }
+        }
+
         foreach (var pending in live.Approvals.ToList())
         {
             var card = K.Card(column);

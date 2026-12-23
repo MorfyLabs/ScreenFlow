@@ -1,5 +1,6 @@
 using System.Net;
 using ScreenFlow.Core;
+using ScreenFlow.Core.Control;
 using ScreenFlow.Core.Diagnostics;
 using ScreenFlow.Core.Media;
 using ScreenFlow.Core.Network;
@@ -54,6 +55,17 @@ public sealed class LiveCenter
     /// <summary>A transmissão acabou (o motivo, quando não foi a pessoa que parou).</summary>
     public event Action<string?>? Stopped;
 
+    /// <summary>Quem executa os toques de quem controla (o aparelho instala; sem isto ninguém controla).</summary>
+    public IRemoteTouch? Touch { get; set; }
+
+    /// <summary>Alguém pediu para controlar o celular: responda com <see cref="AnswerControl"/>.</summary>
+    public event Action<RemoteControlRequest>? ControlRequested;
+
+    public IReadOnlyList<RemoteControlRequest> ControlRequests => _session?.ControlRequests ?? [];
+    public string? ControllerName => _session?.ControllerName;
+    public void AnswerControl(Guid id, bool allow) => _session?.AnswerControl(id, allow);
+    public void CutControl() => _session?.CutControl();
+
     public static Resolution ResolutionOf(string label) => label switch { "480p" => new Resolution("480p", 854, 480), "1080p" => Resolution.P1080, _ => Resolution.P720 };
 
     public async Task<string?> StartAsync(LiveSetup setup)
@@ -77,7 +89,9 @@ public sealed class LiveCenter
                 Mixed(setup.Audio), setup.Camera, server, AnnounceTo, others,
                 setup.Room?.Space?.Secret is { } secret ? StreamAccess.ServerAccess(secret, _app.Self) : null,
                 setup.Room is { } room ? (member, key) => CheckMember(room, member, key) : null);
-            var session = new HostSession(options) { ApprovalHandler = ApproveAsync, Identity = _app.Signer };
+            var session = new HostSession(options) { ApprovalHandler = ApproveAsync, Identity = _app.Signer, Touch = Touch };
+            session.ControlRequested += request => _app.Post(() => ControlRequested?.Invoke(request));
+            session.ControlChanged += () => _app.Post(() => _app.Raise(Topic.Live));
             session.StatusChanged += text => _app.Post(() => { Status = text; _app.Raise(Topic.Live); });
             session.ViewersChanged += () => _app.Post(() => _app.Announce());
             session.StatisticsUpdated += stats => _app.Post(() => { Statistics = stats; _app.Raise(Topic.Live); });

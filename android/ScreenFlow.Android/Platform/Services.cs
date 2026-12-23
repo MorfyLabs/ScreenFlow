@@ -21,8 +21,8 @@ public sealed record LiveRequest(StreamMode Mode, bool Front, ChatRoom? Room, Re
     ForegroundServiceType = ForegroundService.TypeMediaProjection | ForegroundService.TypeCamera | ForegroundService.TypeMicrophone)]
 public sealed class LiveService : Service
 {
-    private const int Id = 10, EndedId = 12;
-    private const string Pause = "pausar", Stop = "parar", Microphone = "microfone", AppSound = "som";
+    private const int Id = 10, EndedId = 12, AskId = 13;
+    private const string Pause = "pausar", Stop = "parar", Microphone = "microfone", AppSound = "som", Allow = "permitir", Deny = "recusar", Cut = "cortar", Viewer = "quem";
     private static LiveRequest? _request;
     private string _shown = "";
     private Action<Topic>? _watch;
@@ -47,6 +47,11 @@ public sealed class LiveService : Service
             case Microphone: core.Live.ToggleMicrophone(); Notify(); return StartCommandResult.NotSticky;
             case AppSound: core.Live.ToggleAppSound(); Notify(); return StartCommandResult.NotSticky;
             case Stop: _ = core.Live.StopAsync(); if (!_starting) Finish(); return StartCommandResult.NotSticky;
+            case Allow or Deny:
+                if (Guid.TryParse(intent.GetStringExtra(Viewer), out var viewer)) core.Live.AnswerControl(viewer, intent.Action == Allow);
+                Manager.Cancel(AskId);
+                return StartCommandResult.NotSticky;
+            case Cut: core.Live.CutControl(); Notify(); return StartCommandResult.NotSticky;
         }
         if (_request is not { } request) { if (!core.Live.IsLive) Finish(); return StartCommandResult.NotSticky; }
         _request = null;
@@ -109,6 +114,8 @@ public sealed class LiveService : Service
             // O aviso acompanha quem assiste, a pausa e os botões (também quando mudam pela tela do app).
             _watch = topic => { if ((topic & Topic.Live) != 0 && core.Live.IsLive) Refresh(); };
             core.Changed += _watch;
+            core.Live.ControlRequested -= AskControl;
+            core.Live.ControlRequested += AskControl;
             Notify();
         }
         catch (Exception exception)
@@ -133,6 +140,8 @@ public sealed class LiveService : Service
     {
         if (_watch is not null) ScreenFlowApp.Instance.Core.Changed -= _watch;
         _watch = null;
+        ScreenFlowApp.Instance.Core.Live.ControlRequested -= AskControl;
+        Manager.Cancel(AskId);
         if (_wake is { IsHeld: true }) _wake.Release();
         if (_wifi is { IsHeld: true }) _wifi.Release();
         _wake = null;
@@ -153,7 +162,7 @@ public sealed class LiveService : Service
     private static LiveNotice Describe()
     {
         var live = ScreenFlowApp.Instance.Core.Live;
-        return LiveNotice.Describe(live.Paused, live.Session?.WatchingCount ?? 0, live.Session?.Summary ?? "preparando…", live.MicrophoneMuted, live.AppSoundMuted);
+        return LiveNotice.Describe(live.Paused, live.Session?.WatchingCount ?? 0, live.Session?.Summary ?? "preparando…", live.MicrophoneMuted, live.AppSoundMuted, live.ControllerName);
     }
 
     private PendingIntent Open(string action, int code)
@@ -170,6 +179,7 @@ public sealed class LiveService : Service
         builder.SetStyle(new Android.App.Notification.DecoratedCustomViewStyle());
         builder.SetCustomContentView(Panel(Resource.Layout.notification_live_small, notice));
         builder.SetCustomBigContentView(Panel(Resource.Layout.notification_live, notice));
+        if (notice.Controlled) builder.AddAction(Choice("Cortar controle", PendingIntent.GetService(this, 8, new Intent(this, typeof(LiveService)).SetAction(Cut), PendingIntentFlags.Immutable)!));
         return builder.Build()!;
     }
 
@@ -214,6 +224,24 @@ public sealed class LiveService : Service
     private void Refresh()
     {
         if (Describe().Signature != _shown) Notify();
+        if (ScreenFlowApp.Instance.Core.Live.ControlRequests.Count == 0) Manager.Cancel(AskId);
+    }
+
+    private Android.App.Notification.Action Choice(string title, PendingIntent intent)
+        => new Android.App.Notification.Action.Builder(Android.Graphics.Drawables.Icon.CreateWithResource(this, Resource.Drawable.ic_stat), title, intent).Build()!;
+
+    /// <summary>A pessoa costuma estar em outro app quando o pedido chega: o aviso aparece por cima, com os botões.</summary>
+    private void AskControl(ScreenFlow.Core.Control.RemoteControlRequest request)
+    {
+        PendingIntent Answer(string action, int code) => PendingIntent.GetService(this, code,
+            new Intent(this, typeof(LiveService)).SetAction(action).PutExtra(Viewer, request.ViewerId.ToString()), PendingIntentFlags.Immutable | PendingIntentFlags.UpdateCurrent)!;
+        // Sem a Acessibilidade ligada, "Permitir" abre o app, que explica como ligar.
+        var allow = RemoteTouchService.Instance is null ? Open("controle", 7) : Answer(Allow, 9);
+        Manager.Notify(AskId, new Android.App.Notification.Builder(this, Notifier.Control)
+            .SetSmallIcon(Resource.Drawable.ic_stat)!.SetContentTitle($"{request.Name} quer controlar o celular")!
+            .SetContentText("Tocar, arrastar e escrever nesta tela. Só permita se você conhece.")!
+            .SetAutoCancel(true)!.SetTimeoutAfter(120_000)!.SetContentIntent(Open("controle", 7))!
+            .AddAction(Choice("Permitir", allow))!.AddAction(Choice("Recusar", Answer(Deny, 10)))!.Build());
     }
 
     /// <summary>Depois de parar, um aviso comum deixa começar de novo (o Android pede a permissão de captura outra vez).</summary>

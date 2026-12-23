@@ -43,6 +43,7 @@ public sealed class MainActivity : Activity
         Core.Said += Toast_;
         Core.Calls.IncomingCall += OnIncomingCall;
         Core.Live.ApprovalRequested += OnApproval;
+        Core.Live.ControlRequested += OnControlRequest;
         Push(new HomePage(), rebuild: false);
         Rebuild();
         if (Core.Player is not null) Push(new PlayerPage());
@@ -112,6 +113,7 @@ public sealed class MainActivity : Activity
         Core.Said -= Toast_;
         Core.Calls.IncomingCall -= OnIncomingCall;
         Core.Live.ApprovalRequested -= OnApproval;
+        Core.Live.ControlRequested -= OnControlRequest;
         base.OnDestroy();
     }
 
@@ -131,6 +133,11 @@ public sealed class MainActivity : Activity
         intent.RemoveExtra(Notifier.ExtraId);
         if (action == "transmitir") { Push(new TransmitPage()); return; }
         if (action == "transmitir-agora") { Push(new TransmitPage(startNow: true)); return; }
+        if (action == "controle")
+        {
+            if (Core.Live.ControlRequests.FirstOrDefault() is { } waiting) AskControl(waiting);
+            return;
+        }
         if (action == "atender") { _ = AnswerCallAsync(); return; }
         if (id is null || Core.Notices.Center.Snapshot().FirstOrDefault(n => n.Id == id) is not { } record) return;
         Core.Notices.Center.MarkRead(id);
@@ -459,6 +466,28 @@ public sealed class MainActivity : Activity
         if (!_resumed) return;
         var allow = await Kit.Confirm("Deixar assistir?", $"{pending.Name} ({pending.Address}) quer ver a sua transmissão.", "Deixar", "Recusar");
         Core.Live.Answer(pending.Id, allow);
+    }
+
+    private void OnControlRequest(ScreenFlow.Core.Control.RemoteControlRequest request)
+    {
+        if (_resumed) AskControl(request);
+    }
+
+    private async void AskControl(ScreenFlow.Core.Control.RemoteControlRequest request)
+    {
+        if (await Kit.Confirm("Controlar o celular?", $"{request.Name} quer tocar, arrastar e escrever nesta tela. Só permita se você conhece a pessoa.", "Permitir", "Recusar"))
+            await AllowControl(request.ViewerId);
+        else Core.Live.AnswerControl(request.ViewerId, false);
+    }
+
+    /// <summary>O Android só deixa um app tocar na tela com a Acessibilidade ligada por quem usa o aparelho.</summary>
+    public async Task AllowControl(Guid viewer)
+    {
+        if (RemoteTouchService.Instance is not null) { Core.Live.AnswerControl(viewer, true); return; }
+        if (await Kit.Confirm("Falta ligar o controle",
+            "Nos ajustes de Acessibilidade, ative \"ScreenFlow: controlar o celular pelo PC\". Se aparecer \"configuração restrita\", abra Ajustes → Apps → ScreenFlow → ⋮ → Permitir configurações restritas. Depois volte e toque em Permitir.",
+            "Abrir ajustes", "Agora não"))
+            RemoteTouchService.OpenSettings(this);
     }
 
     public async void Watch(WatchTarget target)

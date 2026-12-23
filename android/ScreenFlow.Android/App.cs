@@ -48,6 +48,7 @@ public sealed class ScreenFlowApp(IntPtr handle, JniHandleOwnership ownership) :
         var fresh = !File.Exists(Path.Combine(folder, "settings.json"));
         Core = new AppCore(folder, action => _main.Post(action));
         if (fresh) Migrate();
+        Core.Live.Touch = new PhoneTouch();
         ApplyPresetLogin();
         Notifier.CreateChannels(this);
         Core.Notices.Show += notice => Notifier.Show(this, notice);

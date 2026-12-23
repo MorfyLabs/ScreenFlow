@@ -396,7 +396,7 @@ public class AppTests
         finally { server.Kill(); await server.WaitForExitAsync(); }
     }
 
-    private sealed class Prompts : IPlayerPrompts
+    internal sealed class Prompts : IPlayerPrompts
     {
         public Task<string?> AskPinAsync(string computer, bool wrong, bool serverPassword) => Task.FromResult<string?>(null);
         public Task<bool> ConfirmIdentityAsync(HostIdentityCheck check) => Task.FromResult(false);

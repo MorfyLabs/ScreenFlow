@@ -1,3 +1,4 @@
+using ScreenFlow.Core.Control;
 using ScreenFlow.Core.Media;
 using ScreenFlow.Infrastructure.Room;
 
@@ -25,6 +26,16 @@ public static class AudioDevices
 public readonly record struct AudioPacket(byte[] Data, long TimestampUs);
 
 /// <summary>De onde vem o som transmitido (o som do aparelho, o microfone, ou os dois).</summary>
+/// <summary>Toques neste aparelho a pedido de quem assiste.</summary>
+public interface IRemoteTouch
+{
+    /// <summary>Executa entrada já liberada. A posição vem de 0 a 65535 sobre o vídeo de <paramref name="videoWidth"/> x <paramref name="videoHeight"/>.</summary>
+    void Apply(IReadOnlyList<RemoteInputEvent> events, int videoWidth, int videoHeight);
+
+    /// <summary>Esquece o que estava no meio (o dedo ainda encostado, o Shift apertado).</summary>
+    void Reset();
+}
+
 /// <summary>Uma captura em que dá para calar o microfone e o som dos apps separadamente, sem parar a transmissão.</summary>
 public interface ILiveMix
 {

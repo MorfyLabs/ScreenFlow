@@ -43,6 +43,9 @@ public static class StreamModes
     /// <summary>O viewer entende o controle remoto do PC (1.6.0): recebe a liberação do host e manda entrada selada.</summary>
     public const string FeatureRemoteInput = "remote-input";
 
+    /// <summary>(2.0.3) O controle remoto passa pelo servidor: quem transmite anuncia ao publicar, quem assiste no Hello.</summary>
+    public const string FeatureRelayControl = "relay-control";
+
     public static IReadOnlyList<string> ViewerFeatures { get; } = [FeatureAudioOnly, FeatureCamera, FeatureCameraOverlay, FeatureSpreadFec, FeatureRemoteControl, FeatureMediaSeek, FeatureFollowHost, FeatureRemoteInput];
 
     /// <summary>Recursos anunciados pelo host na boas-vindas. Viewers antigos ignoram a lista.</summary>
