@@ -123,7 +123,14 @@ rustup toolchain install stable --profile minimal -c clippy >/dev/null 2>&1 || t
 export RUSTUP_TOOLCHAIN="${RUSTUP_TOOLCHAIN:-stable}"
 
 log "Testes do servidor"
-cargo test --release --locked -q -p screenflow-server -p screenflow-security -p screenflow-protocol -p screenflow-room -p screenflow-net
+TESTS=(cargo test --release --locked -q -p screenflow-server -p screenflow-security -p screenflow-protocol -p screenflow-room -p screenflow-net)
+# Um teste compara com o nome da máquina onde os dados dele foram gravados ("vm"). Os testes rodam com esse nome
+# só dentro deles (namespace próprio): o nome da VPS não muda e nenhum teste é pulado.
+if command -v unshare >/dev/null && unshare --uts true 2>/dev/null; then
+  unshare --uts sh -c 'hostname vm && exec "$@"' testes "${TESTS[@]}"
+else
+  "${TESTS[@]}"
+fi
 log "Clippy"
 if cargo clippy --version >/dev/null 2>&1; then
   cargo clippy --release --locked -q -p screenflow-server --all-targets -- -D warnings
