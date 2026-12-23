@@ -51,7 +51,33 @@ public sealed class PlayerController : IAsyncDisposable
     public bool WaitingControl { get; private set; }
     public bool Controlling => _session?.ControlScope.HasFlag(RemoteControlScope.Mouse) == true || _session?.ControlScope.HasFlag(RemoteControlScope.Keyboard) == true;
     /// <summary>Só na conexão direta: pelo servidor o pedido não chega ao computador.</summary>
-    public bool CanControl => !_target.ViaServer && _session?.ControlAvailable == true;
+    public bool CanControl => ControlBlock is null;
+
+    /// <summary>
+    /// Por que não dá para controlar o PC agora (null: dá). O controle remoto usa o mesmo protocolo do app do PC e só existe
+    /// na conexão direta (Tailscale, Radmin ou rede local): pelo servidor ele não existe, nem no PC.
+    /// </summary>
+    public string? ControlBlock => ControlBlockFor(_target.ViaServer, _session?.IsSelfView == true, _session?.ControlAvailable == true, State == ConnectionState.Connected);
+
+    public static string? ControlBlockFor(bool viaServer, bool selfView, bool hostSupports, bool connected)
+        => viaServer ? "O controle remoto só funciona na conexão direta (Tailscale, Radmin ou rede local). Pelo servidor ele não existe: os comandos não passam por ele."
+        : selfView ? "Você está vendo a própria tela: não há o que controlar."
+        : !connected ? "Espere conectar para pedir o controle."
+        : !hostSupports ? "Este computador não oferece controle remoto (atualize o ScreenFlow nele)."
+        : null;
+
+    /// <summary>O que o computador respondeu ao pedido, em português (o protocolo manda um código curto).</summary>
+    public static string? ControlNoteText(string? note) => note switch
+    {
+        null or "" => null,
+        ControlGrantMessage.NoteDenied => "A pessoa do computador recusou o controle.",
+        ControlGrantMessage.NoteNotAllowed => "Seu cargo ou este aparelho não pode pedir controle remoto neste computador.",
+        ControlGrantMessage.NoteNoGamepadDriver => "Mouse e teclado liberados. O controle de jogo precisa do driver no PC.",
+        var other => other,
+    };
+
+    /// <summary>Quanto tempo o pedido espera a pessoa do computador responder antes de avisar que não houve resposta.</summary>
+    public static TimeSpan ControlAnswerPatience { get; set; } = TimeSpan.FromSeconds(45);
     public string? Fingerprint => _session?.HostFingerprint;
 
     /// <summary>O controle foi dado, tirado ou recusado.</summary>
@@ -96,7 +122,7 @@ public sealed class PlayerController : IAsyncDisposable
         {
             WaitingControl = false;
             if (scope == RemoteControlScope.None) Touch.Forget();
-            ControlNote = message;
+            ControlNote = ControlNoteText(message);
             ControlChanged?.Invoke();
             _app.Raise(Topic.Player);
         });
@@ -115,14 +141,34 @@ public sealed class PlayerController : IAsyncDisposable
     public async Task<string?> RequestControlAsync()
     {
         if (_session is not { } session) return "O player não está conectado.";
-        if (!CanControl) return _target.ViaServer ? "O controle remoto só funciona na conexão direta, sem o servidor no meio." : "Este computador não oferece controle remoto agora.";
+        if (ControlBlock is { } block) return block;
         WaitingControl = true;
         ControlNote = "Esperando a pessoa do computador aceitar…";
         _app.Raise(Topic.Player);
-        if (await session.RequestControlAsync(RemoteControlScope.Mouse | RemoteControlScope.Keyboard)) return null;
+        if (await session.RequestControlAsync(RemoteControlScope.Mouse | RemoteControlScope.Keyboard))
+        {
+            _ = AnswerTimeoutAsync(session);
+            return null;
+        }
         WaitingControl = false;
+        ControlNote = null;
         _app.Raise(Topic.Player);
         return "O pedido não saiu. Tente de novo.";
+    }
+
+    /// <summary>Sem resposta do computador: o pedido não fica "Pedindo…" para sempre.</summary>
+    private async Task AnswerTimeoutAsync(ViewerSession session)
+    {
+        try { await Task.Delay(ControlAnswerPatience); }
+        catch (OperationCanceledException) { return; }
+        _app.Post(() =>
+        {
+            if (_session != session || !WaitingControl) return;
+            WaitingControl = false;
+            ControlNote = "O computador não respondeu. Peça para a pessoa aceitar o controle no PC e toque em Controlar de novo.";
+            ControlChanged?.Invoke();
+            _app.Raise(Topic.Player);
+        });
     }
 
     public async Task ReleaseControlAsync()

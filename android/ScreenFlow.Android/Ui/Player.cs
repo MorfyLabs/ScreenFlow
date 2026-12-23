@@ -25,7 +25,7 @@ public sealed class PlayerPage : Page, IPlayerPrompts
     private LinearLayout _bar = null!, _footer = null!, _center = null!;
     private TextView _status = null!, _metrics = null!, _title = null!, _pointer = null!;
     private EditText _keys = null!;
-    private bool _controls = true, _landscapeLocked, _resetting;
+    private bool _controls = true, _landscapeLocked, _resetting, _serverNoticeShown;
     private readonly List<ushort> _modifiers = [];
     private TouchSurface _touch = null!;
 
@@ -133,6 +133,11 @@ public sealed class PlayerPage : Page, IPlayerPrompts
         if (Core.Player != _player) { Host.Pop(); return; }
         var session = _player.Session;
         var connected = _player.State == ConnectionState.Connected;
+        if (connected && !_serverNoticeShown && _player.Target.ViaServer)
+        {
+            _serverNoticeShown = true;
+            Host.Toast("Conectado pelo servidor: só dá para assistir. Para controlar o PC, use a conexão direta (Tailscale, Radmin ou rede local).");
+        }
         var stalled = connected && _player.Stall is not null && !_player.AudioOnly;
         var showCenter = !connected || (!_player.HasPicture && !_player.AudioOnly) || stalled;
         _status.Text = _player.State switch
@@ -162,7 +167,7 @@ public sealed class PlayerPage : Page, IPlayerPrompts
         _title = K2.Bold(_player.Title, 15, 0xFFFFFFFF);
         _title.SetMaxLines(1);
         texts.AddView(_title);
-        texts.AddView(K2.Text(_player.Controlling ? "Você está controlando este PC" : _player.WaitingControl ? "Pedido de controle enviado…" : _player.ControlNote ?? "Somente assistindo",
+        texts.AddView(K2.Text(_player.Controlling ? "Você está controlando este PC" : _player.WaitingControl ? "Pedido de controle enviado…" : _player.ControlNote ?? (_player.ControlBlock is not null && connected ? "Somente assistindo · sem controle nesta conexão" : "Somente assistindo"),
             11, _player.Controlling ? K2.P.Accent : 0xFFB0B4C4));
         _bar.AddView(texts, Kit.Weight());
         _bar.AddView(K2.IconButton(Resource.Drawable.ic_chart, "Mostrar métricas", () => { Core.Settings.ShowMetrics = !Core.Settings.ShowMetrics; Core.Save(); Refresh(); }, Core.Settings.ShowMetrics ? K2.P.Accent : 0xFFFFFFFF));
@@ -264,7 +269,7 @@ public sealed class PlayerPage : Page, IPlayerPrompts
             });
             Add(Resource.Drawable.ic_close, "Soltar", () => _ = _player.ReleaseControlAsync(), true);
         }
-        else if (_player.CanControl) Add(Resource.Drawable.ic_mouse, _player.WaitingControl ? "Pedindo…" : "Controlar", () => _ = RequestControl());
+        else Add(Resource.Drawable.ic_mouse, _player.WaitingControl ? "Pedindo…" : "Controlar", () => _ = RequestControl());
         Add(Resource.Drawable.ic_fullscreen, _view.Fill ? "Ajustar" : "Preencher", () => { Core.Settings.FillScreen = !_view.Fill; Core.Save(); _view.SetFill(Core.Settings.FillScreen); Refresh(); });
         _footer.AddView(actions, K2.Gap(4));
     }
@@ -274,6 +279,7 @@ public sealed class PlayerPage : Page, IPlayerPrompts
 
     private async Task RequestControl()
     {
+        if (_player.WaitingControl) return;
         if (await _player.RequestControlAsync() is { } problem) _k.Say("Controle remoto", problem);
         Refresh();
     }
