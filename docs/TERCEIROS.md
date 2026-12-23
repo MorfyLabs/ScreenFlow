@@ -7,6 +7,8 @@
 | ONNX Runtime 1.29.0 | Roda o recorte de pessoa na CPU | MIT |
 | MediaPipe Selfie Segmentation (ONNX) | Separa a pessoa do fundo da câmera | Apache-2.0 (Google) |
 | Inter | Fonte da interface | SIL Open Font License 1.1 (`licenses/Inter-OFL.txt`) |
+| sherpa-onnx | Motor da transcrição de voz | Apache-2.0 (`licenses/sherpa-onnx-LICENSE.txt`) |
+| Parakeet TDT 0.6b v3 (NVIDIA) | Modelo de fala, baixado na primeira transcrição | CC-BY-4.0 |
 
 O recorte e o filtro de ruído rodam no PC; nada disso envia dados para fora. As bibliotecas Rust estão em
 `rust/Cargo.lock`, cada uma com a própria licença.

@@ -1,5 +1,8 @@
-## ScreenFlow 2.0.5
+## ScreenFlow 2.1.0
 
+- Instalação em PC novo já vem conectada ao servidor. Quem já usa o app fica como está.
+- **Instalador novo**, escuro, com a logo e as cores do app.
+- **Termos de uso e privacidade** (TERMOS.md): aparecem na instalação e, depois de atualizar, na primeira abertura. O ScreenFlow agora tem licença (LICENSE): uso grátis, código fechado.
 - Controle remoto: **Sempre permitir**. Na janela "Controle remoto do seu PC", marque quem pode controlar sem você confirmar. A pessoa é reconhecida pela chave dela, não pelo nome. Vale enquanto você transmite; cortar ou Ctrl+Alt+F12 param, e a lista tem "Remover". A tela de permissão do Windows (UAC) continua sem poder ser controlada.
 - **O ScreenFlow passa a abrir como administrador.** O Windows pede permissão a cada abertura (também ao ligar o PC, se ele abre junto). Arrastar arquivos do Explorer para o chat deixa de funcionar; use o botão de anexar. Dá para desligar em Configurações, na mesma aba do "Abrir junto com o Windows".
 - Chat: clicar na citação de uma resposta leva até a mensagem original.

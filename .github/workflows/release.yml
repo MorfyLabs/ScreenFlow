@@ -79,7 +79,13 @@ jobs:
         env:
           CARGO_PROFILE_RELEASE_LTO: thin
           CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "1"
-        run: cargo build -p screenflow-app -p screenflow-transcribe --release
+          # O servidor com que uma instalação nova já vem conectada. Só aqui: os testes e a versão de teste não levam.
+          SCREENFLOW_SERVIDOR: ${{ secrets.SCREENFLOW_SERVIDOR }}
+          SCREENFLOW_SENHA: ${{ secrets.SCREENFLOW_SENHA }}
+        shell: pwsh
+        run: |
+          if (-not $env:SCREENFLOW_SERVIDOR) { Write-Host "::warning::Sem o segredo SCREENFLOW_SERVIDOR: este instalador NÃO vem conectado a um servidor." }
+          cargo build -p screenflow-app -p screenflow-transcribe --release
       - name: Pack
         if: steps.version.outputs.skip != 'true'
         shell: pwsh

@@ -217,6 +217,8 @@ pub struct AppSettings {
     pub trusted_controllers: Vec<String>,
     /// Abrir o ScreenFlow como administrador (o Windows pede permissão a cada abertura).
     pub run_as_admin: bool,
+    /// A versão dos termos de uso que a pessoa aceitou (0: nenhuma).
+    pub accepted_terms: i32,
     pub max_viewers: i32,
     pub viewer_controls: bool,
     /// Upload do host em Mbps (medido ou digitado). 0 = desconhecido.
@@ -390,6 +392,7 @@ impl AppSettings {
             approve_each_viewer: false,
             trusted_controllers: Vec::new(),
             run_as_admin: true,
+            accepted_terms: 0,
             max_viewers: 20,
             viewer_controls: true,
             upload_mbps: 0.0,
@@ -783,6 +786,7 @@ impl AppSettings {
             "ApproveEachViewer" => self.approve_each_viewer = boolean(v)?,
             "TrustedControllers" => self.trusted_controllers = list(v, string)?.into_iter().flatten().collect(),
             "RunAsAdmin" => self.run_as_admin = boolean(v)?,
+            "AcceptedTerms" => self.accepted_terms = int(v)?,
             "MaxViewers" => self.max_viewers = int(v)?,
             "ViewerControls" => self.viewer_controls = boolean(v)?,
             "UploadMbps" => self.upload_mbps = double(v)?,
@@ -959,6 +963,9 @@ impl AppSettings {
         // Só quando saem do padrão: o arquivo continua igual ao da 1.8.5 para quem não mexeu.
         if !self.trusted_controllers.is_empty() {
             w.strings("TrustedControllers", &self.trusted_controllers);
+        }
+        if self.accepted_terms != 0 {
+            w.raw("AcceptedTerms", &self.accepted_terms.to_string());
         }
         if !self.run_as_admin {
             w.bool("RunAsAdmin", false);

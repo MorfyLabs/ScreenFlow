@@ -6,6 +6,8 @@ mod chat;
 mod files;
 mod forward;
 mod transcribe;
+mod default_server;
+pub mod terms;
 mod gifs;
 mod live_preview;
 mod viewer;
@@ -228,6 +230,8 @@ impl App {
     pub fn new(ctx: &egui::Context, setup: Setup) -> Self {
         let mut store = SettingsStore::open(&setup.data.join("settings.json"));
         let startup = setup.startup;
+        // Antes do pedido do instalador: o que a pessoa escolher nele vale mais.
+        default_server::connect_new_install(&mut store);
         if startup.options.apply(&mut store.current) {
             let role = store.current.server_role;
             match store.save() {
@@ -276,6 +280,13 @@ impl App {
             let voices = voice_notes::VoiceNotes::open(&setup.data, &key);
             (files::Files::open(&setup.data, key, store.current.file_port, direct.routes().clone(), &jobs.post()), voices)
         };
+        let accepted = terms::accepted_in_installer(&setup.data);
+        if accepted > store.current.accepted_terms {
+            store.current.accepted_terms = accepted;
+            if let Err(error) = store.save() {
+                log::warn(&format!("Não deu para gravar o aceite dos termos: {error}"));
+            }
+        }
         let engine = (setup.network == Network::Real).then(|| Arc::new(transcribe::Helper::new(&setup.data)) as Arc<dyn transcribe::Speech>);
         let store_color = store.current.color_theme.clone();
         let mut app = App {
@@ -462,6 +473,7 @@ impl App {
         self.show_windows(ui, &ctx);
         self.show_menu(ui, &ctx);
         self.show_asks(ui, &ctx);
+        self.show_terms(ui, &ctx);
         self.show_toasts(ui, &ctx);
         self.place_embed(&ctx);
         for action in std::mem::take(&mut self.shell.actions) {
@@ -653,6 +665,7 @@ impl App {
                 self.save("a escolha de procurar sozinho");
             }
             UpdatesAction::OpenReleases => self.open_link(screenflow_update::RELEASES_PAGE),
+            UpdatesAction::OpenTerms => self.open_link(terms::TERMS_URL),
         }
     }
 
@@ -1086,6 +1099,7 @@ mod tests {
             let folder = std::env::temp_dir().join(format!("screenflow-app-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::SeqCst)));
             let _ = std::fs::remove_dir_all(&folder);
             let mut store = SettingsStore::open(&folder.join("settings.json"));
+            store.current.accepted_terms = terms::TERMS_VERSION;
             prepare(&mut store);
             store.save().unwrap();
             let ctx = egui::Context::default();
@@ -1753,6 +1767,22 @@ mod tests {
         ana.until("o motor começar", |b| matches!(voice_of(b).and_then(|card| card.transcript), Some(Transcript::Working(_))));
         ana.app.transcripts.cancel();
         ana.until("sumir da mensagem", |b| voice_of(b).is_some_and(|card| card.transcript.is_none()));
+    }
+
+    #[test]
+    fn the_terms_are_asked_once_and_the_installer_acceptance_counts() {
+        let mut bench = Bench::new(false, |store| store.current.accepted_terms = 0);
+        for _ in 0..3 {
+            bench.frame(vec![]);
+        }
+        let accept = bench.find("Li e aceito");
+        bench.click(accept);
+        assert_eq!(bench.app.store.current.accepted_terms, terms::TERMS_VERSION);
+        assert_eq!(bench.saved().current.accepted_terms, terms::TERMS_VERSION);
+        let folder = bench.folder.clone();
+        std::fs::write(folder.join("termos.txt"), "1").unwrap();
+        assert_eq!(terms::accepted_in_installer(&folder), 1);
+        assert_eq!(terms::accepted_in_installer(&folder), 0, "o aviso do instalador é apagado");
     }
 
     #[test]

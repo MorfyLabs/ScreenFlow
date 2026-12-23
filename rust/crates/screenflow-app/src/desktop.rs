@@ -35,8 +35,8 @@ pub fn run(args: &[String]) -> i32 {
     // gravados nem abertos (e os que a 1.8.5 guardou somem no primeiro salvamento).
     screenflow_security::secret::register(Some(Arc::new(screenflow_security::secret::Dpapi)));
     // Antes de conferir se já há outra cópia aberta: uma cópia sem permissão não alcança a que tem.
-    let wanted = screenflow_settings::settings::SettingsStore::open(&data.join("settings.json")).current.run_as_admin;
-    if screenflow_update::elevation::should_elevate(wanted, screenflow_update::elevation::is_limited_admin()) {
+    let settings = screenflow_settings::settings::SettingsStore::open(&data.join("settings.json")).current;
+    if screenflow_update::elevation::should_elevate(settings.run_as_admin, screenflow_update::elevation::is_limited_admin()) {
         log::info("Pedindo a permissão de administrador para abrir.");
         log::flush();
         if screenflow_update::elevation::relaunch(args) {
@@ -53,7 +53,8 @@ pub fn run(args: &[String]) -> i32 {
     };
     let startup = Startup {
         options: StartupOptions::parse(args).merge(&installer_requests(&data)),
-        in_tray: windows_startup::starts_in_tray(args),
+        // Com termos por aceitar, a janela aparece mesmo quando ele abre junto com o Windows.
+        in_tray: windows_startup::starts_in_tray(args) && settings.accepted_terms >= crate::app::terms::TERMS_VERSION,
     };
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| open(startup)));
     let problem = match result {
