@@ -148,10 +148,12 @@ public sealed class TrackOutput : IDisposable
 /// O som transmitido: o dos apps (AudioPlaybackCapture, Android 10+, só dos apps que deixam) e, se pedido, o microfone
 /// junto. 48 kHz estéreo.
 /// </summary>
-public sealed class PhoneAudioSource : IAudioSource
+public sealed class PhoneAudioSource : IAudioSource, ILiveMix
 {
     private const int Block = 480; // 10 ms
     private readonly List<AudioRecord> _records = [];
+    private AudioRecord? _microphone, _apps;
+    private volatile bool _microphoneMuted, _appsMuted;
     private readonly OpusFramer _framer;
     private Thread? _thread;
     private volatile bool _stop;
@@ -167,11 +169,13 @@ public sealed class PhoneAudioSource : IAudioSource
                 .AddMatchingUsage(AudioUsageKind.Media).AddMatchingUsage(AudioUsageKind.Game).AddMatchingUsage(AudioUsageKind.Unknown).Build();
             var format = new AudioFormat.Builder().SetSampleRate(48_000)!.SetChannelMask(ChannelOut.Stereo)!.SetEncoding(Encoding.PcmFloat)!.Build()!;
             _records.Add(Records.Check(new AudioRecord.Builder().SetAudioPlaybackCaptureConfig(capture)!.SetAudioFormat(format)!.SetBufferSizeInBytes(Block * 8 * 8)!.Build()!));
+            _apps = _records[^1];
             parts.Add("som dos apps");
         }
         if (microphone)
         {
             _records.Add(Records.Microphone(ChannelIn.Stereo, AudioSource.Mic));
+            _microphone = _records[^1];
             parts.Add("microfone");
         }
         if (_records.Count == 0) throw new InvalidOperationException("Nenhuma fonte de som: o som dos apps precisa do Android 10 ou mais novo.");
@@ -181,6 +185,10 @@ public sealed class PhoneAudioSource : IAudioSource
 
     public AudioProfile Profile { get; }
     public AudioMeter Meter { get; } = new();
+    public bool HasMicrophone => _microphone is not null;
+    public bool HasAppSound => _apps is not null;
+    public bool MicrophoneMuted { get => _microphoneMuted; set => _microphoneMuted = value; }
+    public bool AppSoundMuted { get => _appsMuted; set => _appsMuted = value; }
     public bool Paused { get => _framer.Paused; set => _framer.Paused = value; }
     public string Description { get; }
     public event Action<AudioPacket>? PacketReady;
@@ -198,6 +206,8 @@ public sealed class PhoneAudioSource : IAudioSource
                 foreach (var record in _records)
                 {
                     if (!Records.Fill(record, part)) return;
+                    // Mudo: continua lendo (mantém o ritmo), só não mistura.
+                    if (record == _microphone ? _microphoneMuted : _appsMuted) continue;
                     for (var i = 0; i < mix.Length; i++) mix[i] += part[i];
                 }
                 for (var i = 0; i < mix.Length; i++) mix[i] = Math.Clamp(mix[i], -1, 1);

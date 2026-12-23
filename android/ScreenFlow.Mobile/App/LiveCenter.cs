@@ -30,6 +30,8 @@ public sealed class LiveCenter
     private readonly List<PendingApproval> _approvals = [];
     private HostSession? _session;
     private LiveSetup? _setup;
+    private volatile ILiveMix? _mix;
+    private bool _micMuted, _appSoundMuted;
     private IPAddress? _address;
     private IReadOnlyList<IPAddress> _others = [];
     private bool _busy;
@@ -72,7 +74,7 @@ public sealed class LiveCenter
             var options = new HostOptions(settings.DeviceName, main.Address, main.Broadcast, settings.MediaPort, settings.ControlPort, settings.DiscoveryPort,
                 settings.Secrets.Pin, settings.ApproveEachViewer, settings.MaxViewers, setup.Video, resolution, settings.SendFps, settings.SendBitrateKbps,
                 settings.PreferHevc ? VideoCodec.Hevc : null, null, setup.Encoders, setup.Audio is not null, 128, settings.Adaptive, 10, 0, setup.Mode, settings.MusicBitrateKbps,
-                setup.Audio, setup.Camera, server, AnnounceTo, others,
+                Mixed(setup.Audio), setup.Camera, server, AnnounceTo, others,
                 setup.Room?.Space?.Secret is { } secret ? StreamAccess.ServerAccess(secret, _app.Self) : null,
                 setup.Room is { } room ? (member, key) => CheckMember(room, member, key) : null);
             var session = new HostSession(options) { ApprovalHandler = ApproveAsync, Identity = _app.Signer };
@@ -137,6 +139,44 @@ public sealed class LiveCenter
     public void Answer(Guid id, bool allow) => _approvals.FirstOrDefault(a => a.Id == id)?.Answer.TrySetResult(allow);
     public void Kick(Guid viewer) => _session?.Kick(viewer);
 
+    /// <summary>null quando a transmissão não captura o microfone (ou o som dos apps).</summary>
+    public bool? MicrophoneMuted => _mix is { HasMicrophone: true } ? _micMuted : null;
+    public bool? AppSoundMuted => _mix is { HasAppSound: true } ? _appSoundMuted : null;
+
+    public void ToggleMicrophone()
+    {
+        _micMuted = !_micMuted;
+        if (_mix is { } mix) mix.MicrophoneMuted = _micMuted;
+        _app.Raise(Topic.Live);
+    }
+
+    public void ToggleAppSound()
+    {
+        _appSoundMuted = !_appSoundMuted;
+        if (_mix is { } mix) mix.AppSoundMuted = _appSoundMuted;
+        _app.Raise(Topic.Live);
+    }
+
+    /// <summary>A transmissão recria a captura quando precisa: cada uma nasce com o que a pessoa deixou mudo.</summary>
+    private Func<AudioProfile, IAudioSource>? Mixed(Func<AudioProfile, IAudioSource>? capture)
+    {
+        _mix = null;
+        _micMuted = _appSoundMuted = false;
+        if (capture is null) return null;
+        return profile =>
+        {
+            var source = capture(profile);
+            if (source is ILiveMix mix)
+            {
+                mix.MicrophoneMuted = _micMuted;
+                mix.AppSoundMuted = _appSoundMuted;
+                _mix = mix;
+                _app.Post(() => _app.Raise(Topic.Live));
+            }
+            return source;
+        };
+    }
+
     public void SetPaused(bool paused)
     {
         if (_session is not { } session) return;
@@ -156,6 +196,7 @@ public sealed class LiveCenter
         var setup = _setup;
         _session = null;
         _setup = null;
+        _mix = null;
         _address = null;
         Statistics = null;
         Status = "";

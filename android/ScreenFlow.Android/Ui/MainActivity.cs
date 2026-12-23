@@ -130,6 +130,7 @@ public sealed class MainActivity : Activity
         intent.RemoveExtra(Notifier.ExtraAction);
         intent.RemoveExtra(Notifier.ExtraId);
         if (action == "transmitir") { Push(new TransmitPage()); return; }
+        if (action == "transmitir-agora") { Push(new TransmitPage(startNow: true)); return; }
         if (action == "atender") { _ = AnswerCallAsync(); return; }
         if (id is null || Core.Notices.Center.Snapshot().FirstOrDefault(n => n.Id == id) is not { } record) return;
         Core.Notices.Center.MarkRead(id);

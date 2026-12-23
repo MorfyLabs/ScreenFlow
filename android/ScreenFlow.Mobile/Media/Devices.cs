@@ -25,6 +25,15 @@ public static class AudioDevices
 public readonly record struct AudioPacket(byte[] Data, long TimestampUs);
 
 /// <summary>De onde vem o som transmitido (o som do aparelho, o microfone, ou os dois).</summary>
+/// <summary>Uma captura em que dá para calar o microfone e o som dos apps separadamente, sem parar a transmissão.</summary>
+public interface ILiveMix
+{
+    bool HasMicrophone { get; }
+    bool HasAppSound { get; }
+    bool MicrophoneMuted { get; set; }
+    bool AppSoundMuted { get; set; }
+}
+
 public interface IAudioSource : IDisposable
 {
     AudioProfile Profile { get; }
