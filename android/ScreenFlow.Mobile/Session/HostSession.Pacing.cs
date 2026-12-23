@@ -37,10 +37,10 @@ public sealed partial class HostSession
         var watching = Math.Max(1, viewers.Count);
         var perViewerKbps = (HasVideo ? _target.BitrateKbps : 0) + (HasCameraOverlay ? Volatile.Read(ref _cameraKbps) : 0) + _audioProfile.BitrateKbps * 2;
         var average = watching * perViewerKbps * 1.25 / 1000.0;
-        // Alguém pela internet (o servidor, a VPN de fora): envio sem rajadas. Só na rede de casa o quadro sai de uma vez.
+        // Alguém pela internet (o servidor, a VPN de fora): o quadro-chave sai espalhado. Na rede de casa, de uma vez.
         var internet = viewers.Any(v => v.IsServer || !LocalNetworks.IsPrivate(v.MediaEndpoint.Address.IsIPv4MappedToIPv6 ? v.MediaEndpoint.Address.MapToIPv4() : v.MediaEndpoint.Address));
         if (_pacer is { } pacer) pacer.Internet = internet;
-        return internet ? SendPacing.InternetRateBytesPerSecond(average, _options.UploadMbps) : SendPacing.RateBytesPerSecond(average, _options.UploadMbps);
+        return SendPacing.RateBytesPerSecond(average, _options.UploadMbps);
     }
 
     /// <summary>
@@ -78,7 +78,7 @@ public sealed partial class HostSession
             {
                 lock (_gate)
                 {
-                    _queue.QueueDelay = value ? SendPacing.InternetQueueDelay : SendPacing.MaxQueueDelay;
+                    _queue.Spread = value ? SendPacing.LargeFrameDelay : TimeSpan.Zero;
                     _queue.Boost = value ? 1.5 : PacedQueue<Item>.UrgentBoost;
                 }
             }
