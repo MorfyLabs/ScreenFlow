@@ -67,6 +67,12 @@ jobs:
       - name: Dependências do Android SDK
         run: dotnet build android/ScreenFlow.Android/ScreenFlow.Android.csproj -t:InstallAndroidDependencies -f net10.0-android -p:AndroidSdkDirectory="$ANDROID_SDK_ROOT" -p:AcceptAndroidSDKLicenses=True
 
+      # O login da VPS que já vem no app, cifrado dentro do APK. Em PR vai um de mentira, só para o emulador passar por aqui.
+      - name: Login de fábrica
+        env:
+          ANDROID_VPS_LOGIN: ${{ github.event_name == 'pull_request' && '192.0.2.1:47810 teste' || secrets.ANDROID_VPS_LOGIN }}
+        run: dotnet run android/tools/seal-login.cs -- android/ScreenFlow.Android/Assets/login.bin
+
       - name: APK
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -103,7 +109,8 @@ jobs:
   smoke:
     needs: apk
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # Normalmente leva uns 6 minutos; quando o emulador morre, ele ficava esperando até o limite.
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -119,6 +126,7 @@ jobs:
           api-level: 34
           arch: x86_64
           target: google_apis
+          ram-size: 4096M
           disable-animations: true
           script: sh android/smoke-test.sh
       - uses: actions/upload-artifact@v4

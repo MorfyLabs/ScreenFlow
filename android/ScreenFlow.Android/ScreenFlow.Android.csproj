@@ -26,6 +26,9 @@
     <!-- As mesmas fontes do app do PC (licença OFL junto). -->
     <AndroidAsset Include="..\..\rust\crates\screenflow-app\assets\fonts\*.otf" Link="Assets\fonts\%(Filename)%(Extension)" />
     <AndroidAsset Include="..\..\rust\crates\screenflow-app\assets\fonts\OFL.txt" Link="Assets\fonts\OFL.txt" />
+    <!-- O login de fábrica (cifrado), gerado só no CI por tools/seal-login.cs; não vai para o repositório. -->
+    <AndroidAsset Remove="Assets\login.bin" />
+    <AndroidAsset Include="Assets\login.bin" Condition="Exists('Assets\login.bin')" />
     <!-- A mesma lista de emojis do chat do PC. -->
     <AndroidAsset Include="..\..\rust\crates\screenflow-app\assets\emoji.txt" Link="Assets\emoji.txt" />
   </ItemGroup>

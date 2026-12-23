@@ -87,6 +87,8 @@ public sealed class MobileSettings
     public int FilePort { get; set; } = AppInfo.DefaultFilePort;
     public List<SavedComputer> Computers { get; set; } = [];
     public string? ServerAddress { get; set; }
+    /// <summary>Qual login de fábrica (<see cref="PresetLogin"/>) já foi aplicado.</summary>
+    public string? PresetLoginMark { get; set; }
     public bool TransmitViaServer { get; set; } = true;
     public Dictionary<string, TrustedHostKey> TrustedHosts { get; set; } = [];
 

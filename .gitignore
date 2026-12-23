@@ -8,3 +8,5 @@ TestResults/
 artifacts/
 third_party/
 target/
+# login de fábrica do APK (gerado no CI a partir de um secret)
+android/ScreenFlow.Android/Assets/login.bin
