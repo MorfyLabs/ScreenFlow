@@ -1,4 +1,4 @@
-## ScreenFlow 2.0.5
+## ScreenFlow 2.1.0
 
 - Instalação em PC novo já vem conectada ao servidor. Quem já usa o app fica como está.
 - **Instalador novo**, escuro, com a logo e as cores do app.
