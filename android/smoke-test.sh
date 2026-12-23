@@ -91,13 +91,39 @@ sleep 4
 adb shell monkey -p $pkg -c android.intent.category.LAUNCHER 1 > /dev/null 2>&1 || { echo "FALHA: sem atalho na gaveta"; exit 1; }
 sleep 5
 alive "ao voltar"
+# Transmitir a tela e usar o aviso com botões (permissões dadas por fora para não depender dos diálogos do Android).
+adb shell pm grant $pkg android.permission.POST_NOTIFICATIONS > /dev/null 2>&1 || true
+adb shell pm grant $pkg android.permission.RECORD_AUDIO > /dev/null 2>&1 || true
+adb shell appops set $pkg PROJECT_MEDIA allow > /dev/null 2>&1 || true
+tap "Início" optional
+tap "Transmitir" optional
+tap "Começar a transmitir" optional
+tap "(Start now|Start|Iniciar agora)" optional
+sleep 5
+alive "ao começar a transmitir"
+shot transmitindo
+adb shell cmd statusbar expand-notifications
+sleep 3
+shot aviso
+tap "(Microfone|Mic mudo)" optional
+alive "ao usar o microfone do aviso"
+shot aviso-mudo
+tap "(Pausar|Continuar)" optional
+alive "ao pausar pelo aviso"
+shot aviso-pausado
+tap "Parar" optional
+sleep 2
+alive "ao parar pelo aviso"
+shot aviso-encerrado
+adb shell cmd statusbar collapse
+sleep 2
 # Um convite de fora pede confirmação em vez de conectar sozinho.
 adb shell am start -W -a android.intent.action.VIEW -d "screenflow://assistir/192.168.250.250:47801" $pkg
 sleep 4
 alive "ao abrir um link"
 shot link
 adb logcat -d > logcat.txt || true
-if grep -E "FATAL EXCEPTION|Unhandled Exception" logcat.txt; then echo "FALHA: exceção no log"; exit 1; fi
+if grep -E "FATAL EXCEPTION|Unhandled Exception|Bad notification|Couldn't inflate|RemoteViews\$ActionException" logcat.txt; then echo "FALHA: exceção no log"; exit 1; fi
 if [ "$missing" -gt 0 ]; then
   # As fotos vão no log (base64) para dar para ver a tela sem baixar o artefato.
   for f in smoke-0-boas-vindas.png smoke-aba-Mais.png; do
