@@ -1,6 +1,6 @@
 
 <div align="center">
-  <img src="./.github/assets/screenflow-overview-v2.webp" alt="ScreenFlow para Windows e Android: compartilhe tela, câmera ou música; assista e transmita; controle remoto do PC com permissão; chat, salas, arquivos e voz; atualizações pelo app." width="100%" />
+  <img src="./.github/assets/screenflow-overview-v3.webp" alt="ScreenFlow para Windows e Android: compartilhe tela, câmera ou música; assista e transmita; controle remoto do PC com permissão; chat, salas, arquivos e voz; atualizações pelo app." width="100%" />
 
   <p><strong>Compartilhe a tela, a câmera e o som com os amigos, com chat e voz na mesma sala.<br />No PC (Windows) e no celular (Android).</strong></p>
 
