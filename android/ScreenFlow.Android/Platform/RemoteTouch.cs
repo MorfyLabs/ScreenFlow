@@ -94,7 +94,11 @@ public sealed class RemoteTouchService : AccessibilityService
     public void Run(IReadOnlyList<TouchAction> actions) => _main.Post(() =>
     {
         foreach (var action in actions)
-            if (_queue.Count < MaxQueued) _queue.Enqueue(action);
+        {
+            // Rolagens não se acumulam: uma esperando basta, senão a tela continua rolando depois que a pessoa parou.
+            var waitingScroll = action is TouchAction.Stroke { Scroll: true } && _queue.Any(q => q is TouchAction.Stroke { Scroll: true });
+            if (!waitingScroll && _queue.Count < MaxQueued) _queue.Enqueue(action);
+        }
         Next();
     });
 
@@ -107,7 +111,6 @@ public sealed class RemoteTouchService : AccessibilityService
         {
             try { Do(action); }
             catch (Exception exception) { _busy = false; Log.Warn($"Controle do celular: {exception.Message}"); }
-            catch (Java.Lang.Exception exception) { _busy = false; Log.Warn($"Controle do celular: {exception.Message}"); }
         }
     }
 

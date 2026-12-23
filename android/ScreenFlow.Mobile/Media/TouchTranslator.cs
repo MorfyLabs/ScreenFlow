@@ -5,7 +5,7 @@ namespace ScreenFlow.Infrastructure.Media;
 /// <summary>O que o mouse e o teclado de quem controla viram num celular. Pontos em pixels da tela.</summary>
 public abstract record TouchAction
 {
-    public sealed record Stroke(IReadOnlyList<(float X, float Y)> Points, int DurationMs) : TouchAction;
+    public sealed record Stroke(IReadOnlyList<(float X, float Y)> Points, int DurationMs, bool Scroll = false) : TouchAction;
     public sealed record Back : TouchAction;
     public sealed record Home : TouchAction;
     public sealed record Recents : TouchAction;
@@ -104,7 +104,7 @@ public sealed class TouchTranslator(Func<long> clockMs)
         var (x, y) = (_x > 0 || _y > 0 ? _x : width / 2f, _x > 0 || _y > 0 ? _y : height / 2f);
         float dx = fractionX * width, dy = fractionY * height;
         (float, float) Point(float px, float py) => (Math.Clamp(px, 1, width - 2), Math.Clamp(py, 1, height - 2));
-        return new TouchAction.Stroke([Point(x - dx / 2, y - dy / 2), Point(x + dx / 2, y + dy / 2)], ScrollMs);
+        return new TouchAction.Stroke([Point(x - dx / 2, y - dy / 2), Point(x + dx / 2, y + dy / 2)], ScrollMs, Scroll: true);
     }
 
     private TouchAction? Key(RemoteInputEvent e)

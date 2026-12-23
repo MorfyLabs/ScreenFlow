@@ -59,6 +59,18 @@ public sealed partial class HostSession
     /// <summary>Um pedido de controle (direto ou pelo canal do servidor).</summary>
     private void RequestControl(Guid id, string name, RemoteControlScope asked, string? address, bool verified)
     {
+        if (asked == RemoteControlScope.None)
+        {
+            // "Soltar o controle" de quem assiste: nada de pedido novo.
+            ForgetControl(id);
+            SendControl(id, Grant(RemoteControlScope.None));
+            return;
+        }
+        if ((asked & (RemoteControlScope.Mouse | RemoteControlScope.Keyboard)) == 0)
+        {
+            SendControl(id, new ControlGrantMessage(0, ControlGrantMessage.NoteNotAllowed));
+            return;
+        }
         RemoteControlRequest? announce = null;
         lock (_controlGate)
         {

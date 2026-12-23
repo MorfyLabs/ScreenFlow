@@ -96,14 +96,17 @@ adb shell settings put secure enabled_accessibility_services $pkg/com.morfy3d.sc
 adb shell settings put secure accessibility_enabled 1
 sleep 4
 alive "ao ligar o serviço de acessibilidade"
-adb shell dumpsys accessibility | grep -q "RemoteTouchService\|controlar o celular pelo PC" || { echo "FALHA: o serviço de toque não ligou"; adb shell dumpsys accessibility | head -40; exit 1; }
+# Só a lista dos serviços ligados de fato ("Bound services") vale: a dos habilitados repete o que acabamos de escrever.
+adb shell dumpsys accessibility > acessibilidade.txt
+grep -E "Bound services|Enabled services|Binding services|Crashed services" acessibilidade.txt
+grep "Bound services" acessibilidade.txt | grep -q "controlar o celular pelo PC\|RemoteTouchService" || { echo "FALHA: o serviço de toque não ligou"; head -60 acessibilidade.txt; exit 1; }
 # Transmitir a tela e usar o aviso com botões (permissões dadas por fora para não depender dos diálogos do Android).
 adb shell pm grant $pkg android.permission.POST_NOTIFICATIONS > /dev/null 2>&1 || true
 adb shell pm grant $pkg android.permission.RECORD_AUDIO > /dev/null 2>&1 || true
 adb shell appops set $pkg PROJECT_MEDIA allow > /dev/null 2>&1 || true
 tap "Início" optional
 tap "Transmitir" optional
-tap "Começar a transmitir" optional
+tap "Começar a transmitir"
 tap "(Start now|Start|Iniciar agora)" optional
 sleep 5
 alive "ao começar a transmitir"
@@ -117,7 +120,7 @@ shot aviso-mudo
 tap "(Pausar|Continuar)" optional
 alive "ao pausar pelo aviso"
 shot aviso-pausado
-tap "Parar" optional
+tap "Parar"
 sleep 2
 alive "ao parar pelo aviso"
 shot aviso-encerrado

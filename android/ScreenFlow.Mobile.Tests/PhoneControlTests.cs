@@ -55,6 +55,16 @@ public class PhoneControlTests
         await b.Until(_ => !player.Controlling, "o corte chegar");
         Assert.Null(a.Do(() => a.Core.Live.ControllerName));
         Assert.True(touch.Resets > 0);
+
+        // Quem assiste solta: o celular deixa de ser controlado e não aparece um pedido novo.
+        Assert.Null(await b.DoAsync(() => player.RequestControlAsync()));
+        await a.Until(_ => requests.Count == 2, "o segundo pedido");
+        a.Do(() => a.Core.Live.AnswerControl(requests.Last().ViewerId, true));
+        await b.Until(_ => player.Controlling, "o controle voltar");
+        await b.DoAsync(player.ReleaseControlAsync);
+        await a.Until(c => c.Live.ControllerName is null, "o controle ser solto");
+        await b.Until(_ => !player.Controlling, "quem assiste saber");
+        Assert.Equal(2, requests.Count);
     }
 
     [ServerFact]
@@ -95,6 +105,15 @@ public class PhoneControlTests
             Assert.True(b.Do(() => player.Controlling));
             Assert.NotNull(a.Do(() => a.Core.Live.ControllerName));
 
+            await b.DoAsync(player.ReleaseControlAsync);
+            await a.Until(c => c.Live.ControllerName is null, "o controle ser solto pelo servidor");
+            await b.Until(_ => !player.Controlling, "quem assiste saber");
+            Assert.Single(requests);
+
+            Assert.Null(await b.DoAsync(() => player.RequestControlAsync()));
+            await a.Until(_ => requests.Count == 2, "o segundo pedido pelo servidor");
+            a.Do(() => a.Core.Live.AnswerControl(requests.Last().ViewerId, true));
+            await b.Until(_ => player.Controlling, "o controle voltar");
             a.Do(a.Core.Live.CutControl);
             await b.Until(_ => !player.Controlling, "o corte chegar pelo servidor");
         }
