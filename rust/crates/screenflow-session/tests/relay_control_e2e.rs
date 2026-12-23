@@ -246,6 +246,7 @@ fn keyboard_mouse_and_gamepad_reach_the_host_only_as_granted() {
     let (host_key, friend_key, stranger_key) = (Arc::new(SpaceSigner::create()), Arc::new(SpaceSigner::create()), Arc::new(SpaceSigner::create()));
     let friend_id = Uuid::new_v4();
     let host = publisher(&relay, stream_id, host_key.clone(), Some((friend_key.public_key().to_vec(), friend_id)));
+    let friend_public = friend_key.public_key().to_vec();
     let friend = watch(&relay, stream_id, "Nome que a pessoa diz", friend_key, Some(host_key.public_key().to_vec()));
     let stranger = watch(&relay, stream_id, "Desconhecido", stranger_key, None);
 
@@ -256,6 +257,12 @@ fn keyboard_mouse_and_gamepad_reach_the_host_only_as_granted() {
     let (id, name, verified) = host.requests()[0].clone();
     assert_eq!((name.as_str(), verified), ("Bia", true), "o nome é o que este PC conhece, não o que a pessoa diz");
     assert!(host.session.relayed_viewers().iter().any(|v| v.id == id && v.member == Some(friend_id)));
+    // O pedido leva a chave conferida: é ela que o "sempre permitir" guarda.
+    let asked = host.events.lock().unwrap().iter().find_map(|e| match e {
+        HostEvent::ControlRequested(r) => r.key.clone(),
+        _ => None,
+    });
+    assert_eq!(asked, Some(friend_public));
 
     // Só o mouse.
     host.session.grant_control(id, RemoteControlScope::MOUSE, None).unwrap();

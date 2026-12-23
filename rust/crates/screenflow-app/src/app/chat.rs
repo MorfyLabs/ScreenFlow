@@ -613,7 +613,16 @@ impl App {
     }
 
     fn go_to(&mut self, id: &str) {
-        let Some(message) = self.channel_message_at(id) else { return };
+        const GONE: &str = "Essa mensagem não está mais aqui.";
+        if self.in_direct() {
+            if !self.model.direct_chat.messages.iter().any(|message| message.id == id) {
+                return self.toasts.push(ToastKind::Warning, GONE);
+            }
+            self.model.direct_chat.follow.jump = false;
+            self.model.direct_chat.go_to = Some(id.to_owned());
+            return;
+        }
+        let Some(message) = self.channel_message_at(id) else { return self.toasts.push(ToastKind::Warning, GONE) };
         let server = self.rooms.active();
         let channel = server.text_of(message).filter(|row| !server.is_current(row)).map(|row| row.channel.name.clone());
         if let Some(channel) = channel {

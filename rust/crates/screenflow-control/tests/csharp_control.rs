@@ -138,6 +138,7 @@ fn check_requests(fields: &[&str], failures: &mut Vec<String>) {
                     at: t,
                     address: opt(op[4]),
                     identity_verified: op[5] == "True",
+                    key: None,
                 };
                 format!("{}:{}", op[..6].join(":"), outcome(req.submit(request)))
             }

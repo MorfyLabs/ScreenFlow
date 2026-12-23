@@ -216,8 +216,12 @@ pub(super) fn show(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: 
     if let Some(file) = &file {
         height += 2.0 + file.height() + 6.0;
     }
+    let transcript = message.voice.as_ref().and_then(|card| voice::transcript(ui, theme, width, card));
     if message.voice.is_some() {
         height += 2.0 + voice::HEIGHT + 6.0;
+    }
+    if let Some(text) = &transcript {
+        height += text.size().y + 4.0;
     }
     if let Some(card) = &message.sticker {
         height += 2.0 + sticker::size(card).y + 6.0;
@@ -257,7 +261,9 @@ pub(super) fn show(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: 
         y += FORWARDED;
     }
     if let Some((author, snippet, h)) = reply {
-        quote(ui, theme, Rect::from_min_size(pos2(left, y), vec2(width.min(460.0), h - 4.0)), author, snippet);
+        if quote(ui, theme, Rect::from_min_size(pos2(left, y), vec2(width.min(460.0), h - 4.0)), author, snippet) {
+            actions.push(ChatAction::GoTo(message.reply_to.clone()));
+        }
         y += h;
     }
     if let Some(body) = body {
@@ -297,6 +303,11 @@ pub(super) fn show(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: 
     if let Some(card) = &message.voice {
         voice::show(ui, theme, gradients, pos2(left, y + 2.0), width, card, actions);
         y += 2.0 + voice::HEIGHT + 6.0;
+    }
+    if let Some(text) = transcript {
+        let h = text.size().y;
+        ui.painter().galley(pos2(left + 2.0, y - 2.0), text, solid(theme, "Text"));
+        y += h + 4.0;
     }
     if let Some(card) = &message.sticker {
         let size = sticker::size(card);
@@ -368,7 +379,7 @@ fn header(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, at: Pos2, messa
 }
 
 /// A mensagem respondida, com o traço do lado. `room` é o maior espaço que ela pode ocupar.
-fn quote(ui: &mut Ui, theme: &Theme, room: Rect, author: &str, snippet: &str) {
+fn quote(ui: &mut Ui, theme: &Theme, room: Rect, author: &str, snippet: &str) -> bool {
     let (author_font, snippet_font) = (font(12.5, Weight::SemiBold), font(12.0, Weight::Regular));
     let w = (widgets::text_width(ui, author, author_font.clone()).max(widgets::text_width(ui, snippet, snippet_font.clone())) + 22.0).min(room.width());
     let quote = Rect::from_min_size(room.min, vec2(w, room.height()));
@@ -376,7 +387,7 @@ fn quote(ui: &mut Ui, theme: &Theme, room: Rect, author: &str, snippet: &str) {
     ui.painter().rect_filled(Rect::from_min_size(quote.min, vec2(3.0, quote.height())), egui::CornerRadius { nw: 6, sw: 6, ne: 0, se: 0 }, solid(theme, "AccentBorder"));
     widgets::text_trimmed(ui, quote.min + vec2(10.0, 5.0), author, author_font, solid(theme, "AccentText"), w - 22.0);
     widgets::text_trimmed(ui, quote.min + vec2(10.0, 22.0), snippet, snippet_font, solid(theme, "TextSubtle"), w - 22.0);
-    widgets::hit(ui, quote).on_hover_text("Em resposta a esta mensagem");
+    widgets::hit(ui, quote).on_hover_text("Ir até a mensagem respondida").clicked()
 }
 
 /// O tamanho do cartão de um link, ou do player com a barra dele.

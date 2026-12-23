@@ -652,6 +652,7 @@ pub fn message_rows(messages: &[RoomChatMessage], me: Uuid, name: &str, clock: &
                     let snippet = if r.snippet.is_empty() { "Mensagem sem texto".to_owned() } else { r.snippet.clone() };
                     (r.author_name.clone(), snippet)
                 }),
+                reply_to: message.reply.as_ref().filter(|r| r.is_valid()).map(|r| message_id(r.author_id, r.message_id)).unwrap_or_default(),
                 image: message.image.as_ref().map(|i| picture_size(i.width, i.height)),
                 mentions_me: !mine && screenflow_room::mentions::mentions(Some(message.caption()), Some(name)),
                 ..Default::default()

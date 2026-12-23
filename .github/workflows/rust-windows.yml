@@ -102,7 +102,7 @@ jobs:
         continue-on-error: true
         shell: pwsh
         run: |
-          cargo build -p screenflow-app --release
+          cargo build -p screenflow-app -p screenflow-transcribe --release
           $out = Join-Path "${{ github.workspace }}" "capturas-rust"
           $p = Start-Process -FilePath target/release/ScreenFlow.exe -ArgumentList @("--capturas", "`"$out`"") -PassThru -Wait -NoNewWindow
           Write-Output "capturas: código $($p.ExitCode)"

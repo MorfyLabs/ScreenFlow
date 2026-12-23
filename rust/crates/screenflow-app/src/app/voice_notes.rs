@@ -2,6 +2,7 @@
 //! deixa ouvir antes de mandar, toca uma de cada vez na velocidade escolhida e lembra quais você já ouviu.
 
 use super::App;
+use crate::model::Transcript;
 use super::menus::MenuRows;
 use crate::model::{Center, VoiceBar, VoiceCard, VoiceState};
 use crate::pages::chat::VoiceAct;
@@ -170,7 +171,7 @@ pub(super) struct VoiceNotes {
 }
 
 /// Abre a mensagem inteira e confere se a duração bate com a que ela diz.
-fn decode(data: &[u8], voice: &ChatVoice) -> Option<Vec<f32>> {
+pub(super) fn decode(data: &[u8], voice: &ChatVoice) -> Option<Vec<f32>> {
     let opened = match &voice.key {
         Some(key) => direct::open_blob(data, key)?,
         None => data.to_vec(),
@@ -283,6 +284,12 @@ impl VoiceNotes {
 
 impl App {
     /// As mensagens de voz das duas conversas e a prévia, com o estado de agora.
+    /// O que é preciso para abrir o som de uma mensagem de voz que já está neste PC.
+    pub(super) fn voice_source(&self, id: &str) -> Option<(ChatVoice, Option<Arc<Vec<u8>>>)> {
+        let item = self.voices.items.get(id).filter(|item| item.state == VoiceState::Ready)?;
+        Some((item.voice.clone(), item.local.clone()))
+    }
+
     pub(super) fn fill_voices(&mut self) {
         let speed = self.store.current.voice_note_speed;
         let blobs = self.rooms.blobs();
@@ -307,6 +314,7 @@ impl App {
                     self.voices.items.insert(id.clone(), item);
                 }
                 self.voices.fill(card, speed);
+                card.transcript = self.transcripts.state(&card.voice.id).cloned();
             }
             if let Some(card) = view.voice.as_mut().and_then(|bar| bar.preview.as_deref_mut()) {
                 self.voices.fill(card, speed);
@@ -345,7 +353,8 @@ impl App {
         }
         self.sync_recording(ctx);
         let stickers = self.sync_stickers(ctx, arrived);
-        self.voices.take_changed() || stickers
+        let transcribed = self.transcripts.take_changed();
+        self.voices.take_changed() || stickers || transcribed
     }
 
     pub(super) fn voice_action(&mut self, ctx: &Context, id: &str, act: VoiceAct) {
@@ -374,6 +383,22 @@ impl App {
                 let (start, back, forward) = (id.to_owned(), id.to_owned(), id.to_owned());
                 let mut menu = MenuRows::default();
                 self.card_quote_items(&mut menu);
+                if self.transcripts.engine.is_some() && id != PREVIEW {
+                    let id = id.to_owned();
+                    match self.transcripts.state(&id) {
+                        Some(Transcript::Working(_)) => {
+                            menu.item("Cancelar a transcrição", "", |app, _| app.transcripts.cancel());
+                        }
+                        Some(Transcript::Done(text)) => {
+                            let text = text.clone();
+                            menu.item("Copiar a transcrição", "", move |_, ctx| ctx.copy_text(text));
+                            menu.item("Ocultar a transcrição", "", move |app, _| app.transcripts.hide(&id));
+                        }
+                        _ => {
+                            menu.item_if(ready, "Transcrever", "", move |app, _| app.transcribe_voice(&id));
+                        }
+                    }
+                }
                 menu.item_if(ready, "Ouvir do começo", "", move |app, _| {
                     app.voices.seek(&start, Duration::ZERO);
                     let playing = app.voices.playing.as_ref().is_some_and(|playing| playing.id == start && playing.paused.is_none());

@@ -213,6 +213,10 @@ pub struct AppSettings {
     /// O PIN para assistir. Gravado cifrado.
     pub pin: Option<String>,
     pub approve_each_viewer: bool,
+    /// Quem controla este PC sem perguntar: "chave nome" (a chave pública em base64, conferida pela assinatura).
+    pub trusted_controllers: Vec<String>,
+    /// Abrir o ScreenFlow como administrador (o Windows pede permissão a cada abertura).
+    pub run_as_admin: bool,
     pub max_viewers: i32,
     pub viewer_controls: bool,
     /// Upload do host em Mbps (medido ou digitado). 0 = desconhecido.
@@ -384,6 +388,8 @@ impl AppSettings {
             keep_stream_volume: true,
             pin: None,
             approve_each_viewer: false,
+            trusted_controllers: Vec::new(),
+            run_as_admin: true,
             max_viewers: 20,
             viewer_controls: true,
             upload_mbps: 0.0,
@@ -775,6 +781,8 @@ impl AppSettings {
             "StreamAudioApp" => self.stream_audio_app = app(v)?,
             "KeepStreamVolume" => self.keep_stream_volume = boolean(v)?,
             "ApproveEachViewer" => self.approve_each_viewer = boolean(v)?,
+            "TrustedControllers" => self.trusted_controllers = list(v, string)?.into_iter().flatten().collect(),
+            "RunAsAdmin" => self.run_as_admin = boolean(v)?,
             "MaxViewers" => self.max_viewers = int(v)?,
             "ViewerControls" => self.viewer_controls = boolean(v)?,
             "UploadMbps" => self.upload_mbps = double(v)?,
@@ -948,6 +956,13 @@ impl AppSettings {
         write_app(&mut w, self.stream_audio_app.as_ref());
         w.bool("KeepStreamVolume", self.keep_stream_volume);
         w.bool("ApproveEachViewer", self.approve_each_viewer);
+        // Só quando saem do padrão: o arquivo continua igual ao da 1.8.5 para quem não mexeu.
+        if !self.trusted_controllers.is_empty() {
+            w.strings("TrustedControllers", &self.trusted_controllers);
+        }
+        if !self.run_as_admin {
+            w.bool("RunAsAdmin", false);
+        }
         w.raw("MaxViewers", &self.max_viewers.to_string());
         w.bool("ViewerControls", self.viewer_controls);
         w.raw("UploadMbps", &dotnet::double(self.upload_mbps));

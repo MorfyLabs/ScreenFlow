@@ -78,6 +78,11 @@ impl Platform for Windows {
     }
 
     fn open(&self, target: &str) -> Result<(), String> {
+        // Como administrador, um link ou um arquivo recebido pelo chat abriria com a mesma permissão: quem abre é o
+        // Explorer, que está na conta sem ela.
+        if screenflow_update::elevation::is_elevated() && !target.contains('"') {
+            return shell_execute("explorer.exe", Some(&format!("\"{target}\"")));
+        }
         shell_execute(target, None)
     }
 

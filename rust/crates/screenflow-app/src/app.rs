@@ -5,6 +5,7 @@ mod asks;
 mod chat;
 mod files;
 mod forward;
+mod transcribe;
 mod gifs;
 mod live_preview;
 mod viewer;
@@ -149,6 +150,7 @@ pub struct App {
     files: files::Files,
     gifs: gifs::Gifs,
     voices: voice_notes::VoiceNotes,
+    transcripts: transcribe::Transcripts,
     chat_stickers: stickers::ChatStickers,
     thumbs: web_media::Thumbs,
     embeds: embeds::Embeds,
@@ -274,6 +276,7 @@ impl App {
             let voices = voice_notes::VoiceNotes::open(&setup.data, &key);
             (files::Files::open(&setup.data, key, store.current.file_port, direct.routes().clone(), &jobs.post()), voices)
         };
+        let engine = (setup.network == Network::Real).then(|| Arc::new(transcribe::Helper::new(&setup.data)) as Arc<dyn transcribe::Speech>);
         let store_color = store.current.color_theme.clone();
         let mut app = App {
             shell,
@@ -309,6 +312,7 @@ impl App {
             files,
             gifs: Default::default(),
             voices,
+            transcripts: transcribe::Transcripts::new(engine),
             chat_stickers: Default::default(),
             thumbs: Default::default(),
             embeds: Default::default(),
@@ -487,6 +491,7 @@ impl App {
         self.end_calls();
         self.files.stop();
         self.close_voices();
+        self.transcripts.cancel();
         self.rooms.stop(&self.store.current);
         self.close_relay();
         if let Some(persistence) = &mut self.persistence {
@@ -1565,6 +1570,13 @@ mod tests {
         assert_eq!((row.body.as_str(), row.reply.clone(), row.forwarded), ("respondendo", Some(("Ana".into(), "segredo da Bia".into())), false));
         let answer = row.id.clone();
 
+        // A citação leva à mensagem respondida (e a tela rola até ela no quadro seguinte).
+        assert_eq!(row.reply_to, first);
+        ana.app.chat_action(&ctx, ChatAction::GoTo(first.clone()));
+        assert_eq!(ana.app.model.direct_chat.go_to.as_ref(), Some(&first));
+        ana.frame(vec![]);
+        assert_eq!(ana.app.model.direct_chat.go_to, None);
+
         // Encaminhar a resposta para o Caio e para o canal, sem sair da conversa com a Bia.
         let message = ana.app.message_at(&answer).unwrap();
         let content = ana.app.forward_content(&answer, &message).unwrap();
@@ -1672,6 +1684,75 @@ mod tests {
         assert!(!ana.app.forward_destinations().is_empty());
         ana.app.hide_network_room = true;
         assert_eq!(ana.app.forward_destinations().iter().map(|d| d.name.as_str()).collect::<Vec<_>>(), Vec::<&str>::new());
+    }
+
+    /// Um reconhecimento de mentira: "baixa" na primeira vez e, se mandado, só para quando cancelam.
+    #[derive(Default)]
+    struct FakeSpeech {
+        fetched: AtomicBool,
+        stuck: AtomicBool,
+        heard: AtomicU32,
+    }
+
+    impl transcribe::Speech for FakeSpeech {
+        fn ready(&self) -> bool {
+            self.fetched.load(Ordering::SeqCst)
+        }
+
+        fn fetch(&self, status: &dyn Fn(String), _: &transcribe::Stop) -> Result<(), String> {
+            status("Baixando… 50%".into());
+            self.fetched.store(true, Ordering::SeqCst);
+            Ok(())
+        }
+
+        fn transcribe(&self, audio: &[f32], stop: &transcribe::Stop) -> Result<String, String> {
+            self.heard.store(audio.len() as u32, Ordering::SeqCst);
+            while self.stuck.load(Ordering::SeqCst) && !stop.asked() {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            Ok("bom dia, esta é a transcrição".into())
+        }
+    }
+
+    #[test]
+    fn a_voice_note_is_transcribed_on_this_pc_after_asking_to_download() {
+        use crate::model::Transcript;
+        let mut ana = quiet();
+        ana.open_room();
+        let mut encoder = screenflow_ffmpeg::audio::OpusEncoder::for_voice(24, 0, "voip").unwrap();
+        let packets: Vec<Vec<u8>> = (0..60).filter_map(|_| encoder.encode(&[0.1; 960])).collect();
+        let duration_ms = packets.len() as i32 * 20;
+        let data = screenflow_media::voice_note::VoiceNote::encode(&packets, &[9; 48]).unwrap();
+        ana.app.compose[0].voice = Some(voice_notes::Recorded { data: Arc::new(data), duration_ms, waveform: vec![9; 48] });
+        ana.app.send_voice(false);
+        let voice_of = |b: &Bench| b.app.model.chat.messages.iter().find_map(|m| m.voice.clone());
+        ana.until("o áudio pronto", |b| voice_of(b).is_some_and(|card| card.state == crate::model::VoiceState::Ready));
+        let id = voice_of(&ana).unwrap().voice.id;
+
+        let speech = Arc::new(FakeSpeech::default());
+        ana.app.transcripts = transcribe::Transcripts::new(Some(speech.clone()));
+        ana.app.transcribe_voice(&id);
+        ana.frame(vec![]);
+        assert!(!transcribe::Speech::ready(&*speech) && ana.app.transcripts.state(&id).is_none(), "antes de baixar, pergunta");
+        for _ in 0..3 {
+            ana.frame(vec![]);
+        }
+        let button = ana.find("Baixar");
+        ana.click(button);
+        let done = Transcript::Done("bom dia, esta é a transcrição".into());
+        ana.until("a transcrição na mensagem", |b| voice_of(b).is_some_and(|card| card.transcript == Some(done.clone())));
+        ana.frame(vec![]);
+        ana.find("bom dia, esta é a transcrição");
+        // 60 quadros de 20 ms, a 16 kHz.
+        assert!((speech.heard.load(Ordering::SeqCst) as i64 - 19_200).abs() < 400);
+
+        // Ocultar, pedir de novo e cancelar no meio: nada fica na mensagem.
+        ana.app.transcripts.hide(&id);
+        speech.stuck.store(true, Ordering::SeqCst);
+        ana.app.transcribe_voice(&id);
+        ana.until("o motor começar", |b| matches!(voice_of(b).and_then(|card| card.transcript), Some(Transcript::Working(_))));
+        ana.app.transcripts.cancel();
+        ana.until("sumir da mensagem", |b| voice_of(b).is_some_and(|card| card.transcript.is_none()));
     }
 
     #[test]

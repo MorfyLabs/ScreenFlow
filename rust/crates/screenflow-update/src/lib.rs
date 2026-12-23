@@ -13,6 +13,8 @@ pub mod radmin;
 pub mod release;
 #[cfg(windows)]
 mod shell;
+pub mod speech_model;
+pub mod elevation;
 pub mod tailscale;
 pub mod updater;
 pub mod vendor;

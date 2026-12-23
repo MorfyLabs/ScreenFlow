@@ -23,6 +23,8 @@ if ($Version) {
 if (Test-Path $Destination) { Remove-Item $Destination -Recurse -Force }
 New-Item -ItemType Directory -Force -Path (Join-Path $Destination "ffmpeg"), (Join-Path $Destination "licenses") | Out-Null
 Copy-Item (Join-Path $root "rust/target/release/ScreenFlow.exe") $Destination
+Copy-Item (Join-Path $root "rust/target/release/ScreenFlow-Transcrever.exe") $Destination
+Copy-Item (Join-Path $root "installer/licencas/*") (Join-Path $Destination "licenses")
 Copy-Item (Join-Path $root "third_party/native/*.dll") $Destination
 Copy-Item (Join-Path $root "third_party/native/licenses/*") (Join-Path $Destination "licenses")
 Copy-Item (Join-Path $root "rust/crates/screenflow-app/assets/fonts/OFL.txt") (Join-Path $Destination "licenses/Inter-OFL.txt")
@@ -32,7 +34,7 @@ foreach ($name in "avcodec", "avutil", "swscale", "swresample") {
 }
 Copy-Item (Join-Path $root "third_party/ffmpeg/*.txt") (Join-Path $Destination "ffmpeg")
 
-foreach ($file in "ScreenFlow.exe", "rnnoise.dll", "onnxruntime.dll", "ffmpeg/avcodec-61.dll", "ffmpeg/avutil-59.dll", "ffmpeg/swscale-8.dll", "ffmpeg/swresample-5.dll") {
+foreach ($file in "ScreenFlow.exe", "ScreenFlow-Transcrever.exe", "rnnoise.dll", "onnxruntime.dll", "ffmpeg/avcodec-61.dll", "ffmpeg/avutil-59.dll", "ffmpeg/swscale-8.dll", "ffmpeg/swresample-5.dll") {
     if (-not (Test-Path (Join-Path $Destination $file))) { throw "Faltou $file no que vai para o instalador." }
 }
 Get-ChildItem $Destination -Recurse -File | ForEach-Object { Write-Host ("{0,12}  {1}" -f $_.Length, $_.Name) }
