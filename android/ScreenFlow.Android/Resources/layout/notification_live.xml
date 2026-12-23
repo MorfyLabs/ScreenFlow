@@ -9,26 +9,26 @@
     <LinearLayout android:id="@+id/live_pause" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:gravity="center">
       <ImageView android:id="@+id/live_pause_icon" android:layout_width="46dp" android:layout_height="46dp" android:padding="10dp"
         android:background="@drawable/live_button" android:contentDescription="@null" />
-      <TextView android:id="@+id/live_pause_label" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="4dp"
-        android:maxLines="1" android:textAppearance="@android:style/TextAppearance.Material.Notification" />
+      <TextView android:id="@+id/live_pause_label" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:gravity="center"
+        android:maxLines="1" android:textAppearance="@android:style/TextAppearance.Material.Notification" android:textSize="11sp" />
     </LinearLayout>
     <LinearLayout android:id="@+id/live_mic" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:gravity="center">
       <ImageView android:id="@+id/live_mic_icon" android:layout_width="46dp" android:layout_height="46dp" android:padding="10dp"
         android:background="@drawable/live_button" android:contentDescription="@null" />
-      <TextView android:id="@+id/live_mic_label" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="4dp"
-        android:maxLines="1" android:textAppearance="@android:style/TextAppearance.Material.Notification" />
+      <TextView android:id="@+id/live_mic_label" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:gravity="center"
+        android:maxLines="1" android:textAppearance="@android:style/TextAppearance.Material.Notification" android:textSize="11sp" />
     </LinearLayout>
     <LinearLayout android:id="@+id/live_sound" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:gravity="center">
       <ImageView android:id="@+id/live_sound_icon" android:layout_width="46dp" android:layout_height="46dp" android:padding="10dp"
         android:background="@drawable/live_button" android:contentDescription="@null" />
-      <TextView android:id="@+id/live_sound_label" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="4dp"
-        android:maxLines="1" android:textAppearance="@android:style/TextAppearance.Material.Notification" />
+      <TextView android:id="@+id/live_sound_label" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:gravity="center"
+        android:maxLines="1" android:textAppearance="@android:style/TextAppearance.Material.Notification" android:textSize="11sp" />
     </LinearLayout>
     <LinearLayout android:id="@+id/live_stop" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:gravity="center">
       <ImageView android:id="@+id/live_stop_icon" android:layout_width="46dp" android:layout_height="46dp" android:padding="10dp"
         android:background="@drawable/live_button" android:contentDescription="@null" />
-      <TextView android:id="@+id/live_stop_label" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="4dp"
-        android:maxLines="1" android:textAppearance="@android:style/TextAppearance.Material.Notification" />
+      <TextView android:id="@+id/live_stop_label" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:gravity="center"
+        android:maxLines="1" android:textAppearance="@android:style/TextAppearance.Material.Notification" android:textSize="11sp" />
     </LinearLayout>
   </LinearLayout>
 </LinearLayout>

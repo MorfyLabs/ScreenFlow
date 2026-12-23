@@ -77,7 +77,7 @@ tap_thumb() {
   adb shell uiautomator dump /sdcard/ui.xml
   bounds=$(adb shell cat /sdcard/ui.xml | tr '>' '\n' | grep 'id/icon_thumb"' | head -1 | sed -n 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]".*/\1 \2 \3 \4/p')
   # "Recentes" vem vazio neste emulador: entra na pasta Downloads pelo menu do seletor.
-  if [ -z "$bounds" ]; then tap "Show roots"; tap "Downloads"; tap "smoke-foto.png"; return 0; fi
+  if [ -z "$bounds" ]; then tap "Show roots"; tap "Downloads"; tap "smoke-foto.png(,[^\"]*)?"; return 0; fi
   set -- $bounds
   adb shell input tap $((($1 + $3) / 2)) $((($2 + $4) / 2))
   sleep 3
