@@ -1,0 +1,16 @@
+[package]
+name = "screenflow-transcribe"
+description = "Transcrição das mensagens de voz neste PC (Parakeet, pelo sherpa-onnx), num programa à parte que o app abre e que sai quando termina"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "ScreenFlow-Transcrever"
+path = "src/main.rs"
+
+[dependencies]
+# O motor (Apache-2.0, do próprio projeto k2-fsa/sherpa-onnx), ligado estaticamente: a versão fica fixa.
+sherpa-onnx = "=2.0.4"
+bzip2 = "0.6"
+tar = { version = "0.4", default-features = false }
