@@ -20,16 +20,6 @@ public static class SendPacing
     /// </summary>
     public static readonly TimeSpan MaxQueueDelay = TimeSpan.FromMilliseconds(50);
 
-    /// <summary>
-    /// Pela internet (celular enviando para a VPS) o que derruba pacotes é o quadro-chave: 250 KB em 50 ms são 40 Mb/s,
-    /// mais que o envio de muita conexão boa. Só os quadros grandes são espalhados, em até isto; os outros saem na hora,
-    /// então a latência do vídeo não muda.
-    /// </summary>
-    public static readonly TimeSpan LargeFrameDelay = TimeSpan.FromMilliseconds(100);
-
-    /// <summary>A partir deste tamanho um quadro é "grande" (um quadro comum a 8 Mb/s e 30 fps tem uns 30 KB).</summary>
-    public const int LargeFrameBytes = 64_000;
-
     /// <summary>Retransmissões têm pressa (o viewer está esperando): saem em até 10 ms.</summary>
     public static readonly TimeSpan MaxUrgentDelay = TimeSpan.FromMilliseconds(10);
 
@@ -93,8 +83,7 @@ public sealed class PacedQueue<T>
 {
     private readonly Queue<(T Item, int Bytes)> _urgent = new();
     private readonly Queue<(T Item, int Bytes)> _media = new();
-    private readonly Queue<(long End, TimeSpan Deadline, double Rate)> _bursts = new();
-    private TimeSpan _lastDeadline;
+    private readonly Queue<(long End, TimeSpan Deadline)> _bursts = new();
     private readonly PacingBudget _budget;
     private long _mediaEnqueued;
     private long _mediaSent;
@@ -109,12 +98,6 @@ public sealed class PacedQueue<T>
         get => _budget.BytesPerSecond;
         set => _budget.BytesPerSecond = value;
     }
-
-    /// <summary>Diferente de zero: os quadros grandes saem espalhados em até isto, sem rajada (ver <see cref="SendPacing.LargeFrameDelay"/>).</summary>
-    public TimeSpan Spread { get; set; }
-
-    /// <summary>Quantas vezes o ritmo normal as retransmissões podem usar.</summary>
-    public double Boost { get; set; } = UrgentBoost;
 
     /// <summary>Bytes de retransmissão esperando.</summary>
     public long UrgentBytes => _urgentBytes;
@@ -132,14 +115,7 @@ public sealed class PacedQueue<T>
             _media.Enqueue((item, bytes));
             _mediaEnqueued += bytes;
         }
-        if (_mediaEnqueued == before) return;
-        var size = _mediaEnqueued - before;
-        var large = Spread > TimeSpan.Zero && size > SendPacing.LargeFrameBytes;
-        var deadline = now + (large ? Spread : SendPacing.MaxQueueDelay);
-        // Quem vem atrás de um quadro grande não o apressa: sai logo depois dele.
-        if (deadline < _lastDeadline) deadline = _lastDeadline + TimeSpan.FromMilliseconds(5);
-        _lastDeadline = deadline;
-        _bursts.Enqueue((_mediaEnqueued, deadline, large ? size / Spread.TotalSeconds : 0));
+        if (_mediaEnqueued > before) _bursts.Enqueue((_mediaEnqueued, now + SendPacing.MaxQueueDelay));
     }
 
     public void EnqueueUrgent(T item, int bytes, TimeSpan now)
@@ -185,14 +161,13 @@ public sealed class PacedQueue<T>
 
     public double RequiredRate(TimeSpan now)
     {
-        // Um quadro grande na frente da fila anda no ritmo dele, que é menor que o normal.
-        var rate = _bursts.TryPeek(out var head) && head.Rate > 0 ? Math.Min(head.Rate, _budget.BytesPerSecond) : _budget.BytesPerSecond;
+        var rate = _budget.BytesPerSecond;
         // (Revisão 1.8.0) As retransmissões não podem sair numa rajada sem ritmo (500 pacotes saíam em ~13 ms, ~370 Mbps
         // num ritmo de 20 Mbps): num link que já perdeu pacotes isso só causa mais perda. Elas aceleram até
         // UrgentBoost vezes o ritmo normal; o que não couber no prazo sai logo depois, ainda antes do vídeo novo.
-        var boost = Boost * _budget.BytesPerSecond;
+        var boost = UrgentBoost * _budget.BytesPerSecond;
         if (_urgentBytes > 0) rate = Math.Max(rate, Math.Min(_urgentBytes / Remaining(_urgentDeadline, now), boost));
-        foreach (var (end, deadline, _) in _bursts)
+        foreach (var (end, deadline) in _bursts)
         {
             var left = Remaining(deadline, now);
             var urgentAhead = Math.Min(_urgentBytes, boost * left);
