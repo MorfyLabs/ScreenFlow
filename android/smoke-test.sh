@@ -71,15 +71,22 @@ tap_scrolling() {
   done
   tap "$1"
 }
-# A primeira miniatura do seletor do Android (ela não tem nome na tela).
+# A primeira miniatura do seletor do Android. O toque vai no canto de baixo, à esquerda: no de cima há um botão de ampliar
+# que abre a galeria em vez de escolher a imagem.
 tap_thumb() {
   adb shell rm -f /sdcard/ui.xml
   adb shell uiautomator dump /sdcard/ui.xml
-  bounds=$(adb shell cat /sdcard/ui.xml | tr '>' '\n' | grep 'id/icon_thumb"' | head -1 | sed -n 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]".*/\1 \2 \3 \4/p')
   # "Recentes" vem vazio neste emulador: entra na pasta Downloads pelo menu do seletor.
-  if [ -z "$bounds" ]; then tap "Show roots"; tap "Downloads"; tap "smoke-foto.png(,[^\"]*)?"; return 0; fi
+  if ! adb shell cat /sdcard/ui.xml | grep -q 'id/icon_thumb"'; then
+    tap "Show roots"
+    tap "Downloads"
+    adb shell rm -f /sdcard/ui.xml
+    adb shell uiautomator dump /sdcard/ui.xml
+  fi
+  bounds=$(adb shell cat /sdcard/ui.xml | tr '>' '\n' | grep -E 'id/icon_thumb"|content-desc="smoke-foto.png,' | head -1 | sed -n 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]".*/\1 \2 \3 \4/p')
+  if [ -z "$bounds" ]; then echo "FALTOU: nenhuma imagem no seletor"; missing=$((missing + 1)); return 0; fi
   set -- $bounds
-  adb shell input tap $((($1 + $3) / 2)) $((($2 + $4) / 2))
+  adb shell input tap $(((3 * $1 + $3) / 4)) $((($2 + 3 * $4) / 4))
   sleep 3
 }
 shot() { adb exec-out screencap -p > "smoke-$1.png" || true; }
