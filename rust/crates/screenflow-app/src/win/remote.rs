@@ -3,9 +3,10 @@
 //! Os ganchos rodam numa thread própria: na thread da janela, ocupada desenhando o vídeo, o mouse do PC inteiro travaria, e
 //! o Windows desliga sem aviso um gancho que demora para responder.
 
+use super::pads::Pad;
 use crate::platform::{CaptureNote, Spot};
 use screenflow_control::area::ScreenRect;
-use screenflow_control::event::{GamepadState, MAX_EVENTS_PER_PACKET, RemoteInputEvent};
+use screenflow_control::event::{MAX_EVENTS_PER_PACKET, RemoteInputEvent};
 use screenflow_control::gate::RemoteControlScope;
 use screenflow_control::mapping::{GamepadSampler, InputQueue, video_point};
 use screenflow_room::log;
@@ -14,12 +15,11 @@ use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, mpsc};
 use std::thread::JoinHandle;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use windows::Win32::Foundation::{LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::{GetCurrentProcessId, GetCurrentThreadId};
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_CONTROL, VK_G, VK_HOME, VK_M, VK_MENU};
-use windows::Win32::UI::Input::XboxController::{XINPUT_STATE, XInputGetState};
 use windows::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, GetCursorPos, GetForegroundWindow, GetMessageW, GetWindowThreadProcessId, KBDLLHOOKSTRUCT, LLKHF_EXTENDED, LLKHF_INJECTED, LLMHF_INJECTED,
     MSG, MSLLHOOKSTRUCT, PostThreadMessageW, SetCursorPos, SetWindowsHookExW, UnhookWindowsHookEx, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_KEYDOWN, WM_KEYUP,
@@ -31,8 +31,6 @@ use windows::Win32::UI::WindowsAndMessaging::{
 const PACE: Duration = Duration::from_millis(8);
 /// Só com o controle de jogo e nada para ler, não precisa acordar tanto.
 const IDLE: Duration = Duration::from_millis(250);
-/// Procurar controles nas quatro portas é lento com elas vazias.
-const PAD_SCAN: Duration = Duration::from_secs(1);
 
 struct Shared {
     session: Arc<ViewerSession>,
@@ -225,7 +223,7 @@ impl Shared {
         let (mut was_front, mut was_keys) = (false, false);
         while !self.stop.load(Ordering::SeqCst) {
             let front = self.front();
-            std::thread::park_timeout(if gamepad_only && (pad.index.is_none() || front.is_none()) { IDLE } else { PACE });
+            std::thread::park_timeout(if gamepad_only && (!pad.found() || front.is_none()) { IDLE } else { PACE });
             if self.stop.load(Ordering::SeqCst) {
                 break;
             }
@@ -249,8 +247,11 @@ impl Shared {
             }
             if !in_front {
                 lock(&self.queue).clear();
+                pad.set_rumble((0, 0));
                 continue;
             }
+            // Sem o controle liberado, `rumble` é zero.
+            pad.set_rumble(self.session.rumble());
             if self.session.control_scope().has(RemoteControlScope::GAMEPAD)
                 && let Some(state) = sampler.next(pad.read())
             {
@@ -279,51 +280,6 @@ impl Shared {
         for button in &self.buttons {
             button.store(false, Ordering::SeqCst);
         }
-    }
-}
-
-/// O primeiro controle de jogo ligado neste PC (Xbox e os compatíveis).
-#[derive(Default)]
-struct Pad {
-    index: Option<u32>,
-    next_scan: Option<Instant>,
-}
-
-fn read_pad(index: u32) -> Option<GamepadState> {
-    let mut state = XINPUT_STATE::default();
-    if unsafe { XInputGetState(index, &mut state) } != 0 {
-        return None;
-    }
-    let pad = state.Gamepad;
-    Some(GamepadState {
-        buttons: pad.wButtons.0,
-        left_trigger: pad.bLeftTrigger,
-        right_trigger: pad.bRightTrigger,
-        left_x: pad.sThumbLX,
-        left_y: pad.sThumbLY,
-        right_x: pad.sThumbRX,
-        right_y: pad.sThumbRY,
-    })
-}
-
-/// Há um controle de jogo ligado agora.
-pub fn gamepad_connected() -> bool {
-    (0..4).any(|index| read_pad(index).is_some())
-}
-
-impl Pad {
-    fn read(&mut self) -> Option<GamepadState> {
-        if let Some(state) = self.index.and_then(read_pad) {
-            return Some(state);
-        }
-        let now = Instant::now();
-        if self.index.is_none() && self.next_scan.is_some_and(|at| now < at) {
-            return None;
-        }
-        self.next_scan = Some(now + PAD_SCAN);
-        let found = (0..4).find_map(|index| Some((index, read_pad(index)?)));
-        self.index = found.map(|(index, _)| index);
-        found.map(|(_, state)| state)
     }
 }
 

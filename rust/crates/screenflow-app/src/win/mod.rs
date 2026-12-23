@@ -9,6 +9,7 @@ pub mod media_reader;
 pub mod web_view;
 pub mod overlays;
 pub mod presence;
+pub mod pads;
 pub mod remote;
 pub mod shell;
 pub mod system_media;
