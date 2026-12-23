@@ -4,11 +4,17 @@ set -u
 pkg=com.morfy3d.screenflow
 adb install -r ScreenFlow-Android.apk || exit 1
 adb logcat -c
+# Gravado ao vivo: se o emulador morrer, sobra o log até aquele instante.
+adb logcat > logcat.txt 2>&1 &
 
 # O emulador às vezes morre sozinho; sem isto o teste ficava esperando até o limite do job.
 device_ok() {
   if ! timeout 20 adb shell true > /dev/null 2>&1; then
-    echo "FALHA: o emulador morreu ($1). Não é o app: rode o job de novo."; exit 1
+    echo "FALHA: o emulador morreu ($1)."
+    echo "--- processo do emulador:"; pgrep -af qemu-system || echo "não está mais rodando"
+    echo "--- sistema do runner:"; sudo -n dmesg 2>/dev/null | grep -iE "qemu|segfault|out of memory|oom|killed process" | tail -15
+    echo "--- fim do log do Android:"; tail -60 logcat.txt
+    exit 1
   fi
 }
 
@@ -46,7 +52,7 @@ missing=0
 alive() {
   device_ok "$1"
   if ! adb shell pidof $pkg > /dev/null; then
-    adb logcat -d > logcat.txt || true
+    sleep 2
     grep -E "AndroidRuntime|monodroid|mono-rt|DOTNET|FATAL|Exception|screenflow" logcat.txt | tail -150
     echo "FALHA: o app fechou ($1)"; exit 1
   fi
@@ -140,7 +146,7 @@ adb shell am start -W -a android.intent.action.VIEW -d "screenflow://assistir/19
 sleep 4
 alive "ao abrir um link"
 shot link
-adb logcat -d > logcat.txt || true
+sleep 2
 if grep -E "FATAL EXCEPTION|Unhandled Exception|Bad notification|Couldn't inflate|RemoteViews\$ActionException" logcat.txt; then echo "FALHA: exceção no log"; exit 1; fi
 if [ "$missing" -gt 0 ]; then
   # As fotos vão no log (base64) para dar para ver a tela sem baixar o artefato.
