@@ -56,6 +56,8 @@ pub enum CaptureNote {
     Menu,
     /// Clicaram no vídeo com o foco em outro lugar.
     VideoClicked,
+    /// (2.0.3) Ligou ou desligou o modo de jogo (Ctrl+Alt+G).
+    GameMode(bool),
 }
 
 /// O mouse e o teclado indo para o host. Ao soltar, para.

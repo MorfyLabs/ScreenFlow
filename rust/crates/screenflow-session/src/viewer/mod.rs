@@ -7,12 +7,13 @@
 //! para a janela do player no Windows. O som vai para o [`PlaybackBackend`].
 
 mod connection;
+mod relayed;
 
 use crate::media::{AudioPlayer, PlaybackBackend};
 pub(crate) use crate::mark_session_thread;
 use crate::{on_session_thread, Signal, DISPLAY_VERSION};
 use connection::Active;
-use screenflow_control::event::RemoteInputEvent;
+use screenflow_control::event::{RemoteInputEvent, RemoteInputKind};
 use screenflow_control::gate::RemoteControlScope;
 use screenflow_ffmpeg::video::SharedFrame;
 use screenflow_media::quality::VideoCodec;
@@ -22,7 +23,7 @@ use screenflow_net::conn::{Conn, Reader};
 use screenflow_net::local_networks;
 use screenflow_protocol::clock::now_us;
 use screenflow_protocol::control::{
-    framing, AudioApps, AudioAppsRequest, Auth, Bye, Challenge, ControlGrant, ControlInput, ControlMessage, ControlRequest, FramingError, Hello,
+    framing, AudioApps, AudioAppsRequest, Auth, Bye, Challenge, ControlGrant, ControlInput, ControlMessage, ControlRequest, Rumble, FramingError, Hello,
     MediaCommand, MediaCommandResult, MediaState, QualityRequest, Received, Rejected, RemoteState, StreamConfig, StreamMode,
 };
 use screenflow_protocol::{modes, remote};
@@ -37,7 +38,7 @@ use screenflow_security::{b64, session, PROTOCOL_VERSION};
 use screenflow_settings::settings::DEFAULT_CONTROL_PORT;
 use std::io;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpStream, ToSocketAddrs};
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -82,6 +83,10 @@ pub struct ViewerOptions {
     /// (1.7.2) Quem transmite vendo a própria tela (o `self_view_token` da sessão de quem transmite do mesmo processo).
     pub self_view_token: Option<String>,
     pub speaker_id: Option<String>,
+    /// (2.0.3) A chave deste PC: sem ela não se controla pelo servidor.
+    pub signer: Option<Arc<screenflow_security::signer::SpaceSigner>>,
+    /// (2.0.3) A chave de quem transmite, se este PC já a conhece: outra resposta é recusada.
+    pub host_key: Option<Vec<u8>>,
 }
 
 impl ViewerOptions {
@@ -98,6 +103,8 @@ impl ViewerOptions {
             max_fps: 60,
             audio_output: true,
             stream_id: None,
+            signer: None,
+            host_key: None,
             via_server: false,
             alternate_hosts: Vec::new(),
             server_access: None,
@@ -287,9 +294,13 @@ pub(crate) struct Inner {
     current: Mutex<Option<Arc<Conn>>>,
     connection: Mutex<Option<Arc<Active>>>,
     input_sealer: Mutex<Option<Arc<InputSealer>>>,
+    relayed: Mutex<Option<relayed::Relayed>>,
     /// Selar e mandar juntos, um pacote por vez: o host só aceita número maior que o último (1.6.3).
     input_send: Mutex<()>,
     control_scope: AtomicU8,
+    relative_mouse: AtomicBool,
+    /// A vibração pedida agora (pesado no byte de cima, leve no de baixo).
+    rumble: AtomicU16,
     volume: Mutex<f32>,
     speaker_id: Mutex<Option<String>>,
     receive_audio: AtomicBool,
@@ -378,13 +389,23 @@ impl Inner {
 
     pub(crate) fn set_control_grant(&self, grant: &ControlGrant) {
         let mut scope = grant.scope as u8 & RemoteControlScope::ALL.0;
-        if grant.scope < 0 || lock(&self.input_sealer).is_none() {
+        if grant.scope < 0 || (lock(&self.input_sealer).is_none() && !self.relay_available()) {
             scope = 0;
+        }
+        self.relative_mouse.store(scope != 0 && grant.relative_mouse, Ordering::SeqCst);
+        if !RemoteControlScope(scope).has(RemoteControlScope::GAMEPAD) {
+            self.rumble.store(0, Ordering::SeqCst);
         }
         let changed = self.control_scope.swap(scope, Ordering::SeqCst) != scope;
         if changed || grant.note.is_some() {
             let note = grant.note.clone().filter(|n| n.chars().count() <= 64);
             self.emit(ViewerEvent::ControlChanged(RemoteControlScope(scope), note));
+        }
+    }
+
+    pub(super) fn set_rumble(&self, rumble: Rumble) {
+        if RemoteControlScope(self.control_scope.load(Ordering::SeqCst)).has(RemoteControlScope::GAMEPAD) {
+            self.rumble.store(u16::from_be_bytes([rumble.large, rumble.small]), Ordering::SeqCst);
         }
     }
 
@@ -445,7 +466,10 @@ impl ViewerSession {
             connection: Mutex::new(None),
             input_sealer: Mutex::new(None),
             input_send: Mutex::new(()),
+            relayed: Mutex::new(None),
             control_scope: AtomicU8::new(0),
+            relative_mouse: AtomicBool::new(false),
+            rumble: AtomicU16::new(0),
             receive_audio: AtomicBool::new(true),
             audio: Mutex::new(None),
             host_keys: Mutex::new(host_keys),
@@ -641,9 +665,32 @@ impl ViewerSession {
         RemoteControlScope(self.inner.control_scope.load(Ordering::SeqCst))
     }
 
+    /// (2.0.3) Quem transmite entende o movimento relativo (o modo de jogo do mouse).
+    pub fn relative_mouse_available(&self) -> bool {
+        self.inner.relative_mouse.load(Ordering::SeqCst)
+    }
+
+    /// (2.0.3) A vibração que o jogo está pedindo (motor pesado, motor leve). Zeros sem o controle de jogo liberado.
+    pub fn rumble(&self) -> (u8, u8) {
+        let [large, small] = self.inner.rumble.load(Ordering::SeqCst).to_be_bytes();
+        (large, small)
+    }
+
     /// Conectado a um host que entende o controle remoto do PC.
     pub fn control_available(&self) -> bool {
-        lock(&self.inner.input_sealer).is_some() && lock(&self.inner.connection).is_some() && !self.is_self_view()
+        (lock(&self.inner.input_sealer).is_some() || self.inner.relay_available()) && lock(&self.inner.connection).is_some() && !self.is_self_view()
+    }
+
+    /// (2.0.3) Pelo servidor: o código da chave deste PC. Quem transmite vê o mesmo código em quem não conhece; se forem
+    /// diferentes, alguém no meio trocou a chave.
+    pub fn control_code(&self) -> Option<String> {
+        let signer = self.inner.options.signer.as_ref()?;
+        self.inner.relay_available().then(|| screenflow_security::signer::fingerprint(signer.public_key()))
+    }
+
+    /// (2.0.3) Assistindo pelo servidor sem o controle repassado: o servidor ou quem transmite é de uma versão antiga.
+    pub fn control_needs_update(&self) -> bool {
+        self.inner.options.via_server && self.inner.options.signer.is_some() && !self.inner.relay_available() && !self.is_self_view() && lock(&self.inner.connection).is_some()
     }
 
     /// (1.7.6) Quem transmite vendo a própria tela: não há o que controlar.
@@ -658,8 +705,11 @@ impl ViewerSession {
         }
         let scope = scope & RemoteControlScope::ALL;
         let request = ControlRequest { wants_gamepad: scope.has(RemoteControlScope::GAMEPAD), scope: Some(i32::from(scope.0)) };
-        let connection = lock(&self.inner.connection).clone();
-        connection.is_some_and(|c| c.try_send(&ControlMessage::ControlRequest(request)))
+        let Some(connection) = lock(&self.inner.connection).clone() else { return false };
+        if self.inner.relay_available() {
+            return self.inner.relay_request(&connection.conn, request);
+        }
+        connection.try_send(&ControlMessage::ControlRequest(request))
     }
 
     /// Manda entrada (mouse, teclado, controle) para o host, selada com a chave da sessão. Sem liberação do host não
@@ -668,10 +718,18 @@ impl ViewerSession {
         if self.control_scope().is_none() || events.is_empty() {
             return false;
         }
-        let Some(sealer) = lock(&self.inner.input_sealer).clone() else { return false };
         let Some(connection) = lock(&self.inner.connection).clone() else { return false };
-        let events = &events[..events.len().min(screenflow_control::event::MAX_EVENTS_PER_PACKET)];
-        let Ok(plain) = screenflow_control::event::write(events) else { return false };
+        // Um tipo que o outro lado não conhece derrubaria o pacote inteiro.
+        let relative = self.relative_mouse_available();
+        let events: Vec<RemoteInputEvent> =
+            events.iter().filter(|e| relative || e.kind != RemoteInputKind::MouseDelta).take(screenflow_control::event::MAX_EVENTS_PER_PACKET).copied().collect();
+        let Ok(plain) = screenflow_control::event::write(&events) else { return false };
+        // Pelo servidor vai no canal cifrado com quem transmite.
+        if self.inner.relay_available() {
+            let input = ControlMessage::ControlInput(ControlInput { sequence: 0, data: b64::encode(plain) });
+            return self.inner.relay_send(&connection.conn, &input).unwrap_or(false);
+        }
+        let Some(sealer) = lock(&self.inner.input_sealer).clone() else { return false };
         // (1.6.3) Selar e mandar juntos: dois envios ao mesmo tempo podiam sair fora de ordem e o host descartava o mais
         // velho (se fosse o "soltar tudo", uma tecla ficava presa no PC dele).
         let _turn = lock(&self.inner.input_send);
@@ -938,7 +996,14 @@ fn handshake_and_run(
         max_fps: options.max_fps,
         udp_port: i32::from(udp_port),
         public_key: exchange.public_key().into(),
-        features: Some(features),
+        features: Some({
+            let mut features = features;
+            if inner.options.signer.is_some() {
+                features.push(modes::FEATURE_RELAY_CONTROL.into());
+            }
+            features.push(modes::FEATURE_RUMBLE.into());
+            features
+        }),
         stream_id: options.stream_id.clone(),
     };
     if !conn.send(&ControlMessage::Hello(hello)) {
@@ -1030,8 +1095,11 @@ fn handshake_and_run(
     inner.set_config(welcome.stream.clone());
     *lock(&inner.connection) = Some(connection.clone());
     inner.host_media_seek.store(welcome.supports(modes::HOST_FEATURE_MEDIA_SEEK), Ordering::SeqCst);
-    *lock(&inner.input_sealer) = welcome.supports(modes::HOST_FEATURE_REMOTE_INPUT).then(|| Arc::new(InputSealer::new(&key[..])));
-    inner.set_control_grant(&ControlGrant { scope: 0, note: None });
+    // Pelo servidor, o "remote-input" do Welcome é o do servidor: o controle só vai pelo canal com quem transmite.
+    let direct = !inner.options.via_server && welcome.supports(modes::HOST_FEATURE_REMOTE_INPUT);
+    *lock(&inner.input_sealer) = direct.then(|| Arc::new(InputSealer::new(&key[..])));
+    inner.reset_relayed(inner.options.via_server && inner.options.signer.is_some() && inner.options.stream_id.is_some() && welcome.supports(modes::FEATURE_RELAY_CONTROL));
+    inner.set_control_grant(&ControlGrant::default());
     inner.reset_remote(welcome.supports(modes::HOST_FEATURE_REMOTE_CONTROL));
     let text = if welcome.stream.mode == StreamMode::AudioOnly {
         format!("Na festa de música de {}.", welcome.host_name)
@@ -1042,7 +1110,8 @@ fn handshake_and_run(
     let result = connection.run(reader);
     lock(&inner.connection).take();
     lock(&inner.input_sealer).take();
-    inner.set_control_grant(&ControlGrant { scope: 0, note: None });
+    inner.reset_relayed(false);
+    inner.set_control_grant(&ControlGrant::default());
     inner.reset_remote(false);
     result
 }

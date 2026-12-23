@@ -10,6 +10,7 @@ pub mod host_auth;
 pub mod input_sealer;
 pub mod key_exchange;
 pub mod path_probe;
+pub mod remote_link;
 pub mod secret;
 pub mod session;
 pub mod signer;

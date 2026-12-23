@@ -51,6 +51,11 @@ pub fn plan(e: &RemoteInputEvent, map_vk: impl FnOnce(u32) -> u32) -> Option<Pla
             dx: e.x as i32,
             dy: e.y as i32,
         }),
+        // (2.0.3) Sem ABSOLUTE: anda a partir de onde está, como um mouse de verdade (a câmera dos jogos).
+        RemoteInputKind::MouseDelta => {
+            let (dx, dy) = e.delta_of();
+            Some(Planned::Mouse { flags: MOUSEEVENTF_MOVE, data: 0, dx: dx as i32, dy: dy as i32 })
+        }
         RemoteInputKind::MouseButton => Some(match e.button {
             MOUSE_BUTTON_LEFT => mouse(if e.down { MOUSEEVENTF_LEFTDOWN } else { MOUSEEVENTF_LEFTUP }, 0),
             MOUSE_BUTTON_RIGHT => mouse(if e.down { MOUSEEVENTF_RIGHTDOWN } else { MOUSEEVENTF_RIGHTUP }, 0),

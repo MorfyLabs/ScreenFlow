@@ -3,7 +3,7 @@
 //! A escolha fica atrás de [`VirtualPadFactory`] para trocar de driver sem mexer no resto.
 
 use screenflow_control::event::GamepadState;
-use screenflow_control::host::{VirtualPad, VirtualPadFactory};
+use screenflow_control::host::{RumbleSink, VirtualPad, VirtualPadFactory};
 use screenflow_room::log;
 use std::sync::{Arc, Mutex, PoisonError};
 use vigem_client::{Client, TargetId, XButtons, XGamepad, Xbox360Wired};
@@ -83,6 +83,14 @@ impl VirtualPad for Pad {
             thumb_ry: s.right_y,
         };
         self.target.update(&report).map_err(|e| format!("controle virtual: {e}"))
+    }
+
+    fn on_rumble(&mut self, mut rumble: RumbleSink) {
+        // A thread acaba sozinha quando o controle sai (o driver cancela o pedido).
+        match self.target.request_notification() {
+            Ok(request) => drop(request.spawn_thread(move |_, n| rumble(n.large_motor, n.small_motor))),
+            Err(e) => log::info(&format!("Controle virtual sem aviso de vibração: {e}")),
+        }
     }
 }
 

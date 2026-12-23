@@ -1,6 +1,7 @@
 //! Os limites do lado de quem transmite que os vetores sorteados quase nunca acertam em cheio: a tolerância para
 //! devolver o ponteiro real, o tempo máximo segurando um botão e os controles virtuais (limite e espaçamento).
 
+use screenflow_control::area::{RemoteInputArea, ScreenRect};
 use screenflow_control::event::{GamepadState, RemoteInputEvent, RemoteInputKind};
 use screenflow_control::gate::RemoteControlScope;
 use screenflow_control::host::{
@@ -144,4 +145,40 @@ fn virtual_pads_are_limited_and_spaced() {
     host.revoke_all();
     assert_eq!(pads.alive.load(Ordering::SeqCst), 0);
     assert!(host.all_grants().is_empty());
+}
+
+/// (2.0.3) Modo de jogo com só parte da área de trabalho transmitida: o ponteiro não sai dela e nada é clicado fora.
+#[test]
+fn relative_movement_stays_inside_what_is_shared() {
+    let injector = Injector::default();
+    // Uma área de trabalho de 2000x1000 com só a metade da esquerda transmitida.
+    let area = || Some(RemoteInputArea::new(ScreenRect::new(0, 0, 1000, 1000), ScreenRect::new(0, 0, 2000, 1000)));
+    let host = RemoteControlHost::new(Box::new(injector.clone()), Box::new(Pads::default()), None, Some(Box::new(area)));
+    host.grant(id(1), "Ana", RemoteControlScope::MOUSE, None, None);
+    let take = || std::mem::take(&mut *injector.log.lock().unwrap());
+
+    *injector.cursor.lock().unwrap() = Some((10_000, 30_000));
+    host.apply(id(1), &[RemoteInputEvent::mouse_delta(5, 5)], 10, None);
+    assert_eq!(take(), [RemoteInputEvent::mouse_delta(5, 5)]);
+
+    // O movimento levou o ponteiro para a outra metade: ele volta para a beirada.
+    *injector.cursor.lock().unwrap() = Some((60_000, 30_000));
+    host.apply(id(1), &[RemoteInputEvent::mouse_delta(900, 0)], 20, None);
+    let log = take();
+    assert_eq!(log.len(), 2);
+    assert!(log[1].kind == RemoteInputKind::MouseMove && log[1].virtual_desk && log[1].x < 33_000, "{log:?}");
+
+    // Ainda fora (o Windows não obedeceu): clique e rolagem não valem.
+    host.apply(id(1), &[RemoteInputEvent::mouse_button(0, true), RemoteInputEvent::mouse_button(0, false), RemoteInputEvent::wheel(120, false)], 30, None);
+    assert!(take().is_empty());
+
+    // Dentro: o clique vale e o ponteiro não é levado a lugar nenhum.
+    *injector.cursor.lock().unwrap() = Some((10_000, 30_000));
+    host.apply(id(1), &[RemoteInputEvent::mouse_button(1, true), RemoteInputEvent::mouse_button(1, false)], 40, None);
+    assert_eq!(take(), [RemoteInputEvent::mouse_button(1, true), RemoteInputEvent::mouse_button(1, false)]);
+
+    // Voltou a apontar: o clique de novo leva o ponteiro real até a seta.
+    host.apply(id(1), &[RemoteInputEvent::mouse_move(30_000, 30_000), RemoteInputEvent::mouse_button(0, true)], 50, None);
+    let log = take();
+    assert!(log.first().is_some_and(|e| e.kind == RemoteInputKind::MouseMove), "{log:?}");
 }

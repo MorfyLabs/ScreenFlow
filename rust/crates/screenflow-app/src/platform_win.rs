@@ -8,7 +8,7 @@ use crate::studio::Studio;
 use crate::studio_win::WindowsStudio;
 use crate::win::shell::{Events, Shell};
 use crate::win::window::{self, Handle};
-use crate::win::{clipboard, dialogs, remote, taskbar};
+use crate::win::{clipboard, dialogs, pads, remote, taskbar};
 use screenflow_net::local_networks::{self, LocalNetworkAddress};
 use screenflow_netroom::room::MicrophoneOpener;
 use screenflow_room::log;
@@ -179,7 +179,7 @@ impl Platform for Windows {
     }
 
     fn gamepad_connected(&self) -> bool {
-        remote::gamepad_connected()
+        pads::connected()
     }
 
     fn screen(&self) -> Option<(i32, i32, i32)> {

@@ -80,6 +80,10 @@ impl Player {
         // Controlando o PC do host, nada flutua por cima da imagem até a pessoa pedir.
         let mut asked = false;
         if self.controlling && self.connected() {
+            self.game_mode &= !self.pc_scope().is_none();
+            if self.game_mode {
+                ui.ctx().set_cursor_icon(CursorIcon::None);
+            }
             let since = *self.control_since.get_or_insert(time);
             let near = pointer.is_some_and(|p| over && p.y >= rect.max.y - 140.0);
             if self.control_menu {
@@ -92,7 +96,11 @@ impl Player {
             if !self.control_menu {
                 self.popup = Popup::None;
                 if time - since < HINT_STAYS {
-                    let text = "Ctrl+Alt+M mostra o menu · Ctrl+Alt+Home para sair";
+                    let text = if self.session.relative_mouse_available() && self.pc_scope().has(screenflow_control::gate::RemoteControlScope::MOUSE) {
+                        "Ctrl+Alt+G modo de jogo · Ctrl+Alt+M menu · Ctrl+Alt+Home sair"
+                    } else {
+                        "Ctrl+Alt+M mostra o menu · Ctrl+Alt+Home para sair"
+                    };
                     let size = vec2(widgets::text_width(ui, text, font(12.0, Weight::Regular)) + 24.0, 28.0);
                     let card = Rect::from_center_size(pos2(rect.center().x, rect.min.y + 26.0), size);
                     ui.painter().rect_filled(card, 14.0, color(0x8C0B1224));
@@ -106,6 +114,7 @@ impl Player {
             asked = true;
             ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(MENU_STAYS));
         } else {
+            self.game_mode = false;
             self.control_menu = false;
             self.menu_seen = None;
             self.control_since = None;

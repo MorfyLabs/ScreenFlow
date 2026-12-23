@@ -149,6 +149,8 @@ pub struct Player {
     control: Control,
     /// Mouse e teclado deste PC estão indo para o host.
     pub controlling: bool,
+    /// (2.0.3) Controlando no modo de jogo: o ponteiro fica parado e escondido.
+    pub game_mode: bool,
     /// Controlando, o menu flutuante só aparece quando pedido (Ctrl+Alt+M).
     control_menu: bool,
     /// Quando o menu pedido foi visto pela última vez com o mouse perto (nada: acabou de ser pedido).
@@ -228,6 +230,7 @@ impl Player {
             spectrum: Spectrum::default(),
             control: Control::default(),
             controlling: false,
+            game_mode: false,
             control_menu: false,
             menu_seen: None,
             control_since: None,
@@ -353,7 +356,7 @@ impl Player {
 
     /// Dá para pedir, usar ou largar o controle remoto nesta transmissão.
     pub fn can_control(&self) -> bool {
-        self.connected() && self.mode == StreamMode::Screen && self.session.control_available()
+        self.connected() && self.mode == StreamMode::Screen && (self.session.control_available() || self.session.control_needs_update())
     }
 
     fn control_changed(&mut self, note: Option<String>) {
@@ -361,7 +364,7 @@ impl Player {
         // Quem transmite cortou: fica escrito, para não parecer que travou.
         self.control.cut = scope.is_none() && !self.control.last.is_none();
         self.control.last = scope;
-        if !scope.is_none() || matches!(note.as_deref(), Some(ControlGrant::NOTE_NOT_ALLOWED | ControlGrant::NOTE_DENIED)) {
+        if !scope.is_none() || matches!(note.as_deref(), Some(ControlGrant::NOTE_NOT_ALLOWED | ControlGrant::NOTE_DENIED | ControlGrant::NOTE_KEY_CHANGED)) {
             self.control.asked = false;
         }
         // Só a resposta mais nova vale (um "não pode" antigo some quando o host libera).
@@ -373,6 +376,10 @@ impl Player {
     /// Pede o controle ao host. Pedir de novo tem intervalo, para não encher a tela dele de avisos.
     /// O host já vê se há um controle de jogo ligado (aí ele vem marcado na janela dele).
     pub fn ask_control(&mut self, gamepad: bool) {
+        if !self.session.control_available() {
+            self.control.hint = Some(("Para controlar pelo servidor, ele e o PC de quem transmite precisam ser da versão 2.0.3".into(), Instant::now()));
+            return;
+        }
         if let Some(since) = self.control.asked_at.map(|at| at.elapsed()).filter(|since| *since < ASK_EVERY) {
             let left = (ASK_EVERY - since).as_secs_f64().ceil();
             self.control.hint = Some((format!("Espere {left:.0} s para pedir de novo"), Instant::now()));
@@ -401,15 +408,25 @@ impl Player {
         let text = if let Some((hint, _)) = &self.control.hint {
             Some(hint.clone())
         } else if self.controlling {
-            Some(format!("Controlando ({}) · Ctrl+Alt+Home para sair · Ctrl+Alt+M esconde", stats::scope(scope)))
+            let game = match (self.game_mode, scope.has(RemoteControlScope::MOUSE) && self.session.relative_mouse_available()) {
+                (true, _) => " · Modo de jogo (Ctrl+Alt+G sai)",
+                (false, true) => " · Ctrl+Alt+G: modo de jogo",
+                (false, false) => "",
+            };
+            Some(format!("Controlando ({}){game} · Ctrl+Alt+Home para sair · Ctrl+Alt+M esconde", stats::scope(scope)))
         } else if !scope.is_none() {
             Some(format!("Liberado: {}. Clique no botão para controlar", stats::scope(scope)))
         } else if note == Some(ControlGrant::NOTE_NOT_ALLOWED) {
             Some("Seu cargo neste servidor não deixa pedir controle remoto".into())
         } else if note == Some(ControlGrant::NOTE_DENIED) {
             Some("Quem transmite recusou o pedido. Dá para pedir de novo em alguns segundos".into())
+        } else if note == Some(ControlGrant::NOTE_KEY_CHANGED) {
+            Some("A chave de quem transmite mudou: nada foi enviado. Confira com a pessoa e aceite a chave nova no perfil dela, no servidor".into())
         } else if self.control.asked {
-            Some("Pedido enviado: quem transmite decide".into())
+            Some(match self.session.control_code() {
+                Some(code) => format!("Pedido enviado: quem transmite decide. Seu código: {code}"),
+                None => "Pedido enviado: quem transmite decide".into(),
+            })
         } else if self.control.cut {
             Some("Quem transmite cortou o controle".into())
         } else if self.gamepad_on {

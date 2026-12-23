@@ -10,6 +10,9 @@ pub enum RemoteInputKind {
     Key = 4,
     Gamepad = 5,
     ReleaseAll = 6,
+    /// (2.0.3) Quanto o mouse andou, e não onde ele está: é o que os jogos leem para girar a câmera. Só vai para quem
+    /// avisou que entende (`ControlGrant::relative_mouse`), porque um tipo desconhecido derruba o pacote inteiro.
+    MouseDelta = 7,
 }
 
 impl RemoteInputKind {
@@ -21,6 +24,7 @@ impl RemoteInputKind {
             4 => Self::Key,
             5 => Self::Gamepad,
             6 => Self::ReleaseAll,
+            7 => Self::MouseDelta,
             _ => return None,
         })
     }
@@ -28,7 +32,7 @@ impl RemoteInputKind {
     /// Bytes depois do tipo.
     fn size(self) -> usize {
         match self {
-            Self::MouseMove => 4,
+            Self::MouseMove | Self::MouseDelta => 4,
             Self::MouseButton => 2,
             Self::Wheel => 3,
             Self::Key => 5,
@@ -109,6 +113,15 @@ impl RemoteInputEvent {
         RemoteInputEvent { virtual_desk: true, ..Self::mouse_move(x, y) }
     }
 
+    /// (2.0.3) O movimento relativo (os dois números vão nos campos da posição).
+    pub const fn mouse_delta(dx: i16, dy: i16) -> Self {
+        RemoteInputEvent { x: dx as u16, y: dy as u16, ..Self::of(RemoteInputKind::MouseDelta) }
+    }
+
+    pub const fn delta_of(&self) -> (i16, i16) {
+        (self.x as i16, self.y as i16)
+    }
+
     pub const fn mouse_button(button: u8, down: bool) -> Self {
         RemoteInputEvent { button, down, ..Self::of(RemoteInputKind::MouseButton) }
     }
@@ -153,7 +166,7 @@ pub fn write(events: &[RemoteInputEvent]) -> Result<Vec<u8>, InvalidEvents> {
     for e in events {
         b.push(e.kind as u8);
         match e.kind {
-            RemoteInputKind::MouseMove => {
+            RemoteInputKind::MouseMove | RemoteInputKind::MouseDelta => {
                 b.extend_from_slice(&e.x.to_be_bytes());
                 b.extend_from_slice(&e.y.to_be_bytes());
             }
@@ -215,6 +228,7 @@ pub fn try_read(data: &[u8]) -> Option<Vec<RemoteInputEvent>> {
         o += size;
         events.push(match kind {
             RemoteInputKind::MouseMove => RemoteInputEvent::mouse_move(u16_at(s, 0), u16_at(s, 2)),
+            RemoteInputKind::MouseDelta => RemoteInputEvent::mouse_delta(i16_at(s, 0), i16_at(s, 2)),
             RemoteInputKind::MouseButton => {
                 if s[0] > MOUSE_BUTTON_X2 || s[1] > 1 {
                     return None;

@@ -91,7 +91,7 @@ struct Jitter {
 
 pub(crate) struct Active {
     inner: Arc<Inner>,
-    conn: Arc<Conn>,
+    pub(super) conn: Arc<Conn>,
     udp: UdpSocket,
     host_media: SocketAddr,
     cipher: PacketCipher,
@@ -304,7 +304,9 @@ impl Active {
                 ControlMessage::MediaState(media) => self.inner.set_remote(None, Some(media), None),
                 ControlMessage::AudioApps(apps) => self.inner.set_remote(None, None, Some(apps)),
                 ControlMessage::MediaCommandResult(result) => self.inner.emit(ViewerEvent::MediaResult(result)),
-                ControlMessage::ControlGrant(grant) => self.inner.set_control_grant(&grant),
+                ControlMessage::ControlGrant(grant) if !self.inner.options.via_server => self.inner.set_control_grant(&grant),
+                ControlMessage::Tunnel(tunnel) => self.inner.on_tunnel(&self.conn, tunnel),
+                ControlMessage::Rumble(rumble) if !self.inner.options.via_server => self.inner.set_rumble(rumble),
                 ControlMessage::Bye(bye) if bye.can_resume() => return Err(Failure::HostLeft(bye)),
                 ControlMessage::Bye(bye) => return Err(Failure::Rejected { code: "bye".into(), message: bye.reason }),
                 _ => {}
@@ -666,6 +668,7 @@ impl Active {
             next += TIMER;
             ticks += 1;
             self.send(&ControlMessage::Ping(Ping { viewer_time_us: now_us() }));
+            self.inner.relay_heartbeat(&self.conn, now_us());
             // Até o primeiro pacote chegar o sinal vai a cada 250 ms (um datagrama pode se perder).
             if self.total_received.load(Ordering::SeqCst) == 0 && !ticks.is_multiple_of(4) {
                 self.punch(&punch);

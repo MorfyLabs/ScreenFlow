@@ -6,6 +6,7 @@ version.workspace = true
 publish.workspace = true
 
 [dependencies]
+serde_json = "1"
 screenflow-control = { path = "../screenflow-control" }
 screenflow-ffmpeg = { path = "../screenflow-ffmpeg" }
 screenflow-media = { path = "../screenflow-media" }

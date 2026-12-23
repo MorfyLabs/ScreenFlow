@@ -3,27 +3,26 @@
 //! Os ganchos rodam numa thread própria: na thread da janela, ocupada desenhando o vídeo, o mouse do PC inteiro travaria, e
 //! o Windows desliga sem aviso um gancho que demora para responder.
 
+use super::pads::Pad;
 use crate::platform::{CaptureNote, Spot};
 use screenflow_control::area::ScreenRect;
-use screenflow_control::event::{GamepadState, MAX_EVENTS_PER_PACKET, RemoteInputEvent};
+use screenflow_control::event::{MAX_EVENTS_PER_PACKET, RemoteInputEvent};
 use screenflow_control::gate::RemoteControlScope;
-use screenflow_control::mapping::{GamepadSampler, video_point};
+use screenflow_control::mapping::{GamepadSampler, InputQueue, video_point};
 use screenflow_room::log;
 use screenflow_session::viewer::ViewerSession;
 use std::cell::RefCell;
-use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, mpsc};
 use std::thread::JoinHandle;
-use std::time::{Duration, Instant};
-use windows::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
+use std::time::Duration;
+use windows::Win32::Foundation::{LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::{GetCurrentProcessId, GetCurrentThreadId};
-use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_CONTROL, VK_HOME, VK_M, VK_MENU};
-use windows::Win32::UI::Input::XboxController::{XINPUT_STATE, XInputGetState};
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_CONTROL, VK_G, VK_HOME, VK_M, VK_MENU};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, GetForegroundWindow, GetMessageW, GetWindowThreadProcessId, KBDLLHOOKSTRUCT, LLKHF_EXTENDED, LLKHF_INJECTED, LLMHF_INJECTED,
-    MSG, MSLLHOOKSTRUCT, PostThreadMessageW, SetWindowsHookExW, UnhookWindowsHookEx, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_KEYDOWN, WM_KEYUP,
+    CallNextHookEx, GetCursorPos, GetForegroundWindow, GetMessageW, GetWindowThreadProcessId, KBDLLHOOKSTRUCT, LLKHF_EXTENDED, LLKHF_INJECTED, LLMHF_INJECTED,
+    MSG, MSLLHOOKSTRUCT, PostThreadMessageW, SetCursorPos, SetWindowsHookExW, UnhookWindowsHookEx, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_KEYDOWN, WM_KEYUP,
     WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEHWHEEL, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_QUIT, WM_RBUTTONDOWN,
     WM_RBUTTONUP, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_XBUTTONDOWN, WM_XBUTTONUP,
 };
@@ -32,21 +31,22 @@ use windows::Win32::UI::WindowsAndMessaging::{
 const PACE: Duration = Duration::from_millis(8);
 /// Só com o controle de jogo e nada para ler, não precisa acordar tanto.
 const IDLE: Duration = Duration::from_millis(250);
-/// Procurar controles nas quatro portas é lento com elas vazias.
-const PAD_SCAN: Duration = Duration::from_secs(1);
 
 struct Shared {
     session: Arc<ViewerSession>,
     notify: Arc<dyn Fn(CaptureNote) + Send + Sync>,
     /// A janela do player e onde ele está nela.
     spot: Mutex<Option<(isize, Spot)>>,
-    queue: Mutex<VecDeque<RemoteInputEvent>>,
+    queue: Mutex<InputQueue>,
     /// O último movimento ainda não mandado (negativo: nenhum).
     pending_move: AtomicI64,
     buttons: [AtomicBool; 5],
     stop: AtomicBool,
     /// O M do Ctrl+Alt+M está apertado (segurar a tecla repete a descida).
     menu_key: AtomicBool,
+    /// (2.0.3) Modo de jogo: onde o ponteiro ficou parado. Enquanto existe, só o quanto o mouse andou vai para o host.
+    anchor: Mutex<Option<(i32, i32)>>,
+    game_key: AtomicBool,
 }
 
 thread_local! {
@@ -68,6 +68,12 @@ fn is_down(key: u16) -> bool {
     state < 0
 }
 
+fn cursor() -> Option<(i32, i32)> {
+    let mut at = POINT::default();
+    unsafe { GetCursorPos(&mut at) }.ok()?;
+    Some((at.x, at.y))
+}
+
 /// A janela da frente, se ela é deste programa.
 fn own_foreground() -> Option<isize> {
     let window = unsafe { GetForegroundWindow() };
@@ -84,7 +90,25 @@ impl Shared {
     }
 
     fn push(&self, event: RemoteInputEvent) {
-        lock(&self.queue).push_back(event);
+        lock(&self.queue).push(event);
+    }
+
+    /// Liga o modo de jogo (ponteiro parado no meio do vídeo) ou desliga.
+    fn set_game_mode(&self, on: bool) {
+        // Nada de travar `anchor` durante as chamadas ao Windows: o gancho do mouse também o usa.
+        let wanted = on
+            .then(|| self.front())
+            .flatten()
+            .filter(|_| self.session.relative_mouse_available() && self.session.control_scope().has(RemoteControlScope::MOUSE))
+            .and_then(|spot| {
+                let view = spot.view;
+                unsafe { SetCursorPos(view.x + view.width / 2, view.y + view.height / 2) }.ok()?;
+                cursor()
+            });
+        let was = std::mem::replace(&mut *lock(&self.anchor), wanted);
+        if was.is_some() != wanted.is_some() {
+            (self.notify)(CaptureNote::GameMode(wanted.is_some()));
+        }
     }
 
     /// Uma tecla. Devolve se ela não deve chegar a este PC.
@@ -109,7 +133,20 @@ impl Shared {
         }
         if key == VK_M.0 && down && is_down(VK_CONTROL.0) && is_down(VK_MENU.0) {
             if !self.menu_key.swap(true, Ordering::SeqCst) {
+                // O menu precisa do ponteiro.
+                self.set_game_mode(false);
                 (self.notify)(CaptureNote::Menu);
+            }
+            return true;
+        }
+        // Ctrl+Alt+G: o modo de jogo. Também não vai para o host.
+        if key == VK_G.0 && !down && self.game_key.swap(false, Ordering::SeqCst) {
+            return true;
+        }
+        if key == VK_G.0 && down && is_down(VK_CONTROL.0) && is_down(VK_MENU.0) {
+            if !self.game_key.swap(true, Ordering::SeqCst) {
+                let on = lock(&self.anchor).is_none();
+                self.set_game_mode(on);
             }
             return true;
         }
@@ -130,7 +167,15 @@ impl Shared {
         }
         let (x, y) = (data.pt.x, data.pt.y);
         let over = |r: &ScreenRect| !r.is_empty() && x >= r.x && y >= r.y && x < r.right() && y < r.bottom();
-        let spot = self.front().filter(|spot| !spot.pass_through.iter().any(over));
+        let anchor = *lock(&self.anchor);
+        // No modo de jogo o ponteiro não sai do lugar: nada flutuando por cima atrapalha.
+        let spot = self.front().filter(|spot| anchor.is_some() || !spot.pass_through.iter().any(over));
+        if let (Some(anchor), WM_MOUSEMOVE, true) = (anchor, message, spot.is_some()) {
+            // A conta é a partir de onde o ponteiro está agora: se algo o tirou do lugar, a diferença não se repete.
+            let (ax, ay) = cursor().unwrap_or(anchor);
+            lock(&self.queue).movement(x - ax, y - ay);
+            return true;
+        }
         let point = spot.as_ref().and_then(|spot| video_point(x, y, spot.view, spot.video.0, spot.video.1));
         if message == WM_MOUSEMOVE {
             // O ponteiro daqui anda normalmente; o do host segue a posição sobre o vídeo.
@@ -160,7 +205,7 @@ impl Shared {
             }
             held.store(down, Ordering::SeqCst);
             // O clique vai no lugar certo: a posição vai antes do botão.
-            if let Some((x, y)) = point {
+            if let Some((x, y)) = point.filter(|_| anchor.is_none()) {
                 self.push(RemoteInputEvent::mouse_move(x, y));
             }
             if down && spot.is_some_and(|spot| !spot.keys_to_host) {
@@ -181,12 +226,12 @@ impl Shared {
 
     /// Manda o que foi pego, até a captura parar.
     fn send(&self, gamepad_only: bool) {
-        let mut pad = Pad::default();
+        let pad = Pad::default();
         let mut sampler = GamepadSampler::default();
         let (mut was_front, mut was_keys) = (false, false);
         while !self.stop.load(Ordering::SeqCst) {
             let front = self.front();
-            std::thread::park_timeout(if gamepad_only && (pad.index.is_none() || front.is_none()) { IDLE } else { PACE });
+            std::thread::park_timeout(if gamepad_only && (!pad.found() || front.is_none()) { IDLE } else { PACE });
             if self.stop.load(Ordering::SeqCst) {
                 break;
             }
@@ -204,10 +249,17 @@ impl Shared {
                 self.session.send_control_input(&[RemoteInputEvent::RELEASE_ALL]);
             }
             was_front = in_front;
+            // Saiu da frente ou perdeu o mouse: o ponteiro volta a andar.
+            if lock(&self.anchor).is_some() && (!in_front || !self.session.control_scope().has(RemoteControlScope::MOUSE)) {
+                self.set_game_mode(false);
+            }
             if !in_front {
                 lock(&self.queue).clear();
+                pad.set_rumble((0, 0));
                 continue;
             }
+            // Sem o controle liberado, `rumble` é zero.
+            pad.set_rumble(self.session.rumble());
             if self.session.control_scope().has(RemoteControlScope::GAMEPAD)
                 && let Some(state) = sampler.next(pad.read())
             {
@@ -219,12 +271,13 @@ impl Shared {
             if position >= 0 {
                 batch.push(RemoteInputEvent::mouse_move((position >> 16) as u16, position as u16));
             }
-            batch.extend(lock(&self.queue).drain(..));
+            batch.extend(lock(&self.queue).take());
             for packet in batch.chunks(MAX_EVENTS_PER_PACKET) {
                 self.session.send_control_input(packet);
             }
         }
         // Solta tudo no PC do host.
+        self.set_game_mode(false);
         self.forget();
         self.session.send_control_input(&[RemoteInputEvent::RELEASE_ALL]);
     }
@@ -235,51 +288,6 @@ impl Shared {
         for button in &self.buttons {
             button.store(false, Ordering::SeqCst);
         }
-    }
-}
-
-/// O primeiro controle de jogo ligado neste PC (Xbox e os compatíveis).
-#[derive(Default)]
-struct Pad {
-    index: Option<u32>,
-    next_scan: Option<Instant>,
-}
-
-fn read_pad(index: u32) -> Option<GamepadState> {
-    let mut state = XINPUT_STATE::default();
-    if unsafe { XInputGetState(index, &mut state) } != 0 {
-        return None;
-    }
-    let pad = state.Gamepad;
-    Some(GamepadState {
-        buttons: pad.wButtons.0,
-        left_trigger: pad.bLeftTrigger,
-        right_trigger: pad.bRightTrigger,
-        left_x: pad.sThumbLX,
-        left_y: pad.sThumbLY,
-        right_x: pad.sThumbRX,
-        right_y: pad.sThumbRY,
-    })
-}
-
-/// Há um controle de jogo ligado agora.
-pub fn gamepad_connected() -> bool {
-    (0..4).any(|index| read_pad(index).is_some())
-}
-
-impl Pad {
-    fn read(&mut self) -> Option<GamepadState> {
-        if let Some(state) = self.index.and_then(read_pad) {
-            return Some(state);
-        }
-        let now = Instant::now();
-        if self.index.is_none() && self.next_scan.is_some_and(|at| now < at) {
-            return None;
-        }
-        self.next_scan = Some(now + PAD_SCAN);
-        let found = (0..4).find_map(|index| Some((index, read_pad(index)?)));
-        self.index = found.map(|(index, _)| index);
-        found.map(|(_, state)| state)
     }
 }
 
@@ -336,6 +344,8 @@ impl Capture {
             buttons: Default::default(),
             stop: AtomicBool::new(false),
             menu_key: AtomicBool::new(false),
+            anchor: Mutex::default(),
+            game_key: AtomicBool::new(false),
         });
         let hook_id = Arc::new(AtomicU32::new(0));
         let named = |name: &str| std::thread::Builder::new().name(name.into());

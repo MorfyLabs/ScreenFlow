@@ -101,12 +101,15 @@ pub struct Publish {
     pub mode: StreamMode,
     pub camera_overlay: bool,
     pub audio_enabled: bool,
+    /// (2.0.3) O que quem transmite aceita além do básico (`relay-control`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub features: Option<Vec<String>>,
 }
 
 impl Default for Publish {
     fn default() -> Self {
         Self { protocol: 0, app_version: String::new(), host_name: String::new(), stream_id: String::new(), public_key: String::new(),
-            mode: StreamMode::Screen, camera_overlay: false, audio_enabled: true }
+            mode: StreamMode::Screen, camera_overlay: false, audio_enabled: true, features: None }
     }
 }
 
@@ -115,6 +118,9 @@ impl Default for Publish {
 pub struct PublishAccepted {
     #[serde(deserialize_with = "de_string")] pub server_name: String,
     #[serde(deserialize_with = "de_string")] pub server_version: String,
+    /// (2.0.3) O que o servidor faz além do básico (`relay-control`: repassa o controle remoto).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub features: Option<Vec<String>>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -446,12 +452,25 @@ pub struct AudioAppsRequest {
 pub struct ControlGrant {
     pub scope: i32,
     pub note: Option<String>,
+    /// (2.0.3) Quem transmite entende o movimento relativo do mouse (o modo de jogo).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub relative_mouse: bool,
 }
 
 impl ControlGrant {
     pub const NOTE_NO_GAMEPAD_DRIVER: &str = "no-gamepad-driver";
     pub const NOTE_NOT_ALLOWED: &str = "not-allowed";
     pub const NOTE_DENIED: &str = "denied";
+    /// (2.0.3) Só em quem assiste: a chave que respondeu não é a que este PC guardou de quem transmite.
+    pub const NOTE_KEY_CHANGED: &str = "key-changed";
+}
+
+/// (2.0.3) A vibração que o jogo pediu ao controle virtual (motor pesado e motor leve). Zeros: parar.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Rumble {
+    pub large: u8,
+    pub small: u8,
 }
 
 /// Pedido para controlar o PC de quem transmite.
@@ -499,6 +518,15 @@ pub struct ControlInput {
     #[serde(deserialize_with = "de_string")] pub data: String,
 }
 
+/// (2.0.3) Um quadro do controle remoto que o servidor só repassa: o conteúdo é cifrado entre as duas pontas. `peer`
+/// diz de qual pessoa é (um número do servidor); quem assiste manda vazio.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Tunnel {
+    #[serde(deserialize_with = "de_string")] pub peer: String,
+    #[serde(deserialize_with = "de_string")] pub data: String,
+}
+
 /// Todas as mensagens que esta versão conhece, com o `"t"` de cada uma.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "t")]
@@ -531,6 +559,8 @@ pub enum ControlMessage {
     #[serde(rename = "ctlgrant")] ControlGrant(ControlGrant),
     #[serde(rename = "ctlask")] ControlRequest(ControlRequest),
     #[serde(rename = "ctlinput")] ControlInput(ControlInput),
+    #[serde(rename = "tunnel")] Tunnel(Tunnel),
+    #[serde(rename = "rumble")] Rumble(Rumble),
 }
 
 const KNOWN_TYPES: &[&str] = &[

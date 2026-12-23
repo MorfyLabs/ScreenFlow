@@ -330,6 +330,12 @@ impl App {
             let (signer, me) = (self.rooms.signer(), self.rooms.self_id());
             options.member_proof = Some(Arc::new(move |transcript| Some(create_member_proof(&signer, me, transcript))));
         }
+        if options.via_server && !request.is_self() {
+            // O controle remoto pelo servidor vai cifrado até quem transmite, assinado com a chave deste PC.
+            options.signer = Some(self.rooms.signer());
+            let streamer = options.stream_id.as_deref().and_then(|id| Uuid::parse_str(id).ok());
+            options.host_key = streamer.and_then(|person| self.rooms.known_people().key_of(person));
+        }
         options.audio_output = !request.is_self();
         options.self_view_token = request.self_view_token.clone();
         options.speaker_id = settings.resolve_stream_speaker().map(str::to_owned);
@@ -611,8 +617,15 @@ impl App {
         let (id, post) = (watched.id, self.jobs.post());
         let notify = move |note| {
             post.send(move |app, ctx| match note {
+                CaptureNote::GameMode(on) => {
+                    if let Some(watched) = app.watching.get(id) {
+                        watched.player.game_mode = on;
+                        ctx.request_repaint();
+                    }
+                }
                 CaptureNote::Exit => {
                     if let Some(watched) = app.watching.get(id) {
+                        watched.player.game_mode = false;
                         watched.capture = None;
                     }
                 }

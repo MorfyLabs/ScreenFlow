@@ -43,12 +43,17 @@ impl From<FramingError> for Failure {
 
 pub(crate) fn publish_loop(inner: &Arc<Inner>) {
     let Some(server) = inner.options().server.clone() else { return };
+    {
+        let inner = inner.clone();
+        super::spawn("ScreenFlow host: controle pelo servidor", move || super::relayed::watch(&inner));
+    }
     let mut backoff = Backoff::new(Some(Duration::from_secs(1)), Some(Duration::from_secs(20)), None);
     while !inner.stopping.load(Ordering::SeqCst) {
         let status = if backoff.attempt() == 0 { format!("Conectando ao servidor {}…", server.host) } else { format!("Tentando de novo o servidor {}…", server.host) };
         inner.set_server_state(ServerLinkState::Connecting, status);
         let outcome = publish_once(inner, &server, &mut backoff);
         close_server_socket(inner);
+        super::relayed::clear(inner);
         let stop = match outcome {
             Ok(stop) => stop,
             Err(_) if inner.stopping.load(Ordering::SeqCst) => return,
@@ -126,6 +131,7 @@ fn publish_once(inner: &Arc<Inner>, server: &ServerPublish, backoff: &mut Backof
             mode: options.mode,
             camera_overlay: inner.has_camera_overlay(),
             audio_enabled: inner.audio_enabled(),
+            features: Some(vec![screenflow_protocol::modes::FEATURE_RELAY_CONTROL.into()]),
         }));
         reader.set_deadline(Some(Instant::now() + HANDSHAKE_TIMEOUT));
         let challenge = match read(&conn, &mut reader)? {
