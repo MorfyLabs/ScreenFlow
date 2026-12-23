@@ -4,16 +4,66 @@
   <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
   <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
   <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
-  <!-- Necessária para que o Android mostre a confirmação de instalação de APK baixado pelo próprio app. -->
+  <!-- Pedidas só na hora do uso: falar na sala, câmera e avisos. -->
+  <uses-permission android:name="android.permission.RECORD_AUDIO" />
+  <uses-permission android:name="android.permission.CAMERA" />
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+  <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+  <uses-permission android:name="android.permission.VIBRATE" />
+  <uses-permission android:name="android.permission.WAKE_LOCK" />
+  <!-- Transmissão e "Continuar conectado" rodam com aviso fixo na tela. -->
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+  <!-- Para o Android mostrar a confirmação de instalação do APK baixado pelo próprio app. -->
   <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
-  <!-- Capturadoras HDMI costumam aparecer como dispositivos USB UVC. O recurso é opcional. -->
-  <uses-feature android:name="android.hardware.usb.host" android:required="false" />
-  <uses-feature android:name="android.hardware.touchscreen" android:required="true" />
+  <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+  <uses-feature android:name="android.hardware.camera" android:required="false" />
+  <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
-  <application
-    android:label="ScreenFlow"
-    android:icon="@mipmap/ic_launcher"
-    android:usesCleartextTraffic="true"
-    android:supportsRtl="true" />
+  <application android:label="ScreenFlow" android:icon="@mipmap/ic_launcher_dark" android:supportsRtl="true" android:allowBackup="false" android:enableOnBackInvokedCallback="false">
+    <!-- Um atalho por tema: o app liga só o do tema escolhido, e o ícone da gaveta muda de verdade. -->
+    <activity-alias android:name="com.morfy3d.screenflow.IconDark" android:targetActivity="com.morfy3d.screenflow.MainActivity" android:exported="true" android:enabled="true" android:icon="@mipmap/ic_launcher_dark" android:label="ScreenFlow">
+      <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+    </activity-alias>
+    <activity-alias android:name="com.morfy3d.screenflow.IconLight" android:targetActivity="com.morfy3d.screenflow.MainActivity" android:exported="true" android:enabled="false" android:icon="@mipmap/ic_launcher_light" android:label="ScreenFlow">
+      <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+    </activity-alias>
+    <activity-alias android:name="com.morfy3d.screenflow.IconOcean" android:targetActivity="com.morfy3d.screenflow.MainActivity" android:exported="true" android:enabled="false" android:icon="@mipmap/ic_launcher_ocean" android:label="ScreenFlow">
+      <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+    </activity-alias>
+    <activity-alias android:name="com.morfy3d.screenflow.IconViolet" android:targetActivity="com.morfy3d.screenflow.MainActivity" android:exported="true" android:enabled="false" android:icon="@mipmap/ic_launcher_violet" android:label="ScreenFlow">
+      <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+    </activity-alias>
+    <activity-alias android:name="com.morfy3d.screenflow.IconCiano" android:targetActivity="com.morfy3d.screenflow.MainActivity" android:exported="true" android:enabled="false" android:icon="@mipmap/ic_launcher_ciano" android:label="ScreenFlow">
+      <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+    </activity-alias>
+    <activity-alias android:name="com.morfy3d.screenflow.IconAzul" android:targetActivity="com.morfy3d.screenflow.MainActivity" android:exported="true" android:enabled="false" android:icon="@mipmap/ic_launcher_azul" android:label="ScreenFlow">
+      <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+    </activity-alias>
+    <activity-alias android:name="com.morfy3d.screenflow.IconVioleta" android:targetActivity="com.morfy3d.screenflow.MainActivity" android:exported="true" android:enabled="false" android:icon="@mipmap/ic_launcher_violeta" android:label="ScreenFlow">
+      <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+    </activity-alias>
+    <activity-alias android:name="com.morfy3d.screenflow.IconRoxo" android:targetActivity="com.morfy3d.screenflow.MainActivity" android:exported="true" android:enabled="false" android:icon="@mipmap/ic_launcher_roxo" android:label="ScreenFlow">
+      <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+    </activity-alias>
+    <activity-alias android:name="com.morfy3d.screenflow.IconRosa" android:targetActivity="com.morfy3d.screenflow.MainActivity" android:exported="true" android:enabled="false" android:icon="@mipmap/ic_launcher_rosa" android:label="ScreenFlow">
+      <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+    </activity-alias>
+    <activity-alias android:name="com.morfy3d.screenflow.IconVermelho" android:targetActivity="com.morfy3d.screenflow.MainActivity" android:exported="true" android:enabled="false" android:icon="@mipmap/ic_launcher_vermelho" android:label="ScreenFlow">
+      <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+    </activity-alias>
+    <activity-alias android:name="com.morfy3d.screenflow.IconLaranja" android:targetActivity="com.morfy3d.screenflow.MainActivity" android:exported="true" android:enabled="false" android:icon="@mipmap/ic_launcher_laranja" android:label="ScreenFlow">
+      <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+    </activity-alias>
+    <activity-alias android:name="com.morfy3d.screenflow.IconAmarelo" android:targetActivity="com.morfy3d.screenflow.MainActivity" android:exported="true" android:enabled="false" android:icon="@mipmap/ic_launcher_amarelo" android:label="ScreenFlow">
+      <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+    </activity-alias>
+    <activity-alias android:name="com.morfy3d.screenflow.IconVerde" android:targetActivity="com.morfy3d.screenflow.MainActivity" android:exported="true" android:enabled="false" android:icon="@mipmap/ic_launcher_verde" android:label="ScreenFlow">
+      <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+    </activity-alias>
+  </application>
 </manifest>

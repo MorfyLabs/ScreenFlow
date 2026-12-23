@@ -1,3 +1,4 @@
+using ScreenFlow.Core.Security;
 using System.Buffers.Binary;
 using System.Security.Cryptography;
 using System.Text;
@@ -232,7 +233,7 @@ public static class DirectCrypto
         var nonce = body.AsSpan(EnvelopeBytes, NonceBytes);
         RandomNumberGenerator.Fill(nonce);
         using var aes = new AesGcm(key, TagBytes);
-        aes.Encrypt(nonce, plain, body.AsSpan(EnvelopeBytes + NonceBytes, plain.Length), body.AsSpan(body.Length - TagBytes),
+        aes.Seal(nonce, plain, body.AsSpan(EnvelopeBytes + NonceBytes, plain.Length), body.AsSpan(body.Length - TagBytes),
             Associated(MessageLabel, sender, body.AsSpan(0, EnvelopeBytes)));
         return body;
     }
@@ -254,7 +255,7 @@ public static class DirectCrypto
         try
         {
             using var aes = new AesGcm(key, TagBytes);
-            aes.Decrypt(body.Slice(EnvelopeBytes, NonceBytes), cipher, body[^TagBytes..], plain, Associated(MessageLabel, sender, body[..EnvelopeBytes]));
+            aes.Open(body.Slice(EnvelopeBytes, NonceBytes), cipher, body[^TagBytes..], plain, Associated(MessageLabel, sender, body[..EnvelopeBytes]));
         }
         catch (CryptographicException) { return false; }
         return TryDecodePayload(plain, out payload);
@@ -269,7 +270,7 @@ public static class DirectCrypto
         var nonce = body.AsSpan(24, NonceBytes);
         RandomNumberGenerator.Fill(nonce);
         using var aes = new AesGcm(key, TagBytes);
-        aes.Encrypt(nonce, ReadOnlySpan<byte>.Empty, Span<byte>.Empty, body.AsSpan(24 + NonceBytes, TagBytes), Associated(AckLabel, sender, body.AsSpan(0, 24)));
+        aes.Seal(nonce, ReadOnlySpan<byte>.Empty, Span<byte>.Empty, body.AsSpan(24 + NonceBytes, TagBytes), Associated(AckLabel, sender, body.AsSpan(0, 24)));
         return body;
     }
 
@@ -282,7 +283,7 @@ public static class DirectCrypto
         try
         {
             using var aes = new AesGcm(key, TagBytes);
-            aes.Decrypt(body.Slice(24, NonceBytes), ReadOnlySpan<byte>.Empty, body.Slice(24 + NonceBytes, TagBytes), Span<byte>.Empty, Associated(AckLabel, sender, body[..24]));
+            aes.Open(body.Slice(24, NonceBytes), ReadOnlySpan<byte>.Empty, body.Slice(24 + NonceBytes, TagBytes), Span<byte>.Empty, Associated(AckLabel, sender, body[..24]));
             return true;
         }
         catch (CryptographicException) { return false; }
@@ -298,7 +299,7 @@ public static class DirectCrypto
         var output = new byte[NonceBytes + plain.Length + TagBytes];
         RandomNumberGenerator.Fill(output.AsSpan(0, NonceBytes));
         using var aes = new AesGcm(key, TagBytes);
-        aes.Encrypt(output.AsSpan(0, NonceBytes), plain, output.AsSpan(NonceBytes, plain.Length), output.AsSpan(output.Length - TagBytes), BlobLabel);
+        aes.Seal(output.AsSpan(0, NonceBytes), plain, output.AsSpan(NonceBytes, plain.Length), output.AsSpan(output.Length - TagBytes), BlobLabel);
         return (output, key);
     }
 
@@ -310,7 +311,7 @@ public static class DirectCrypto
         try
         {
             using var aes = new AesGcm(key, TagBytes);
-            aes.Decrypt(sealedBlob[..NonceBytes], sealedBlob.Slice(NonceBytes, plain.Length), sealedBlob[^TagBytes..], plain, BlobLabel);
+            aes.Open(sealedBlob[..NonceBytes], sealedBlob.Slice(NonceBytes, plain.Length), sealedBlob[^TagBytes..], plain, BlobLabel);
             return plain;
         }
         catch (CryptographicException) { return null; }

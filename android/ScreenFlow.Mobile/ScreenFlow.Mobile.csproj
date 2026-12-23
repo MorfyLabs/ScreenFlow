@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- O que o app do celular faz sem tocar no Android: sala, voz, chamadas, arquivos, transmitir e assistir.
+       Tudo aqui roda e é testado no Linux; as peças do Android entram pelas interfaces de Media/Devices.cs. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <RootNamespace>ScreenFlow.Mobile</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\ScreenFlow.Core\ScreenFlow.Core.csproj" />
+    <PackageReference Include="Concentus" Version="2.2.2" />
+    <InternalsVisibleTo Include="ScreenFlow.Mobile.Tests" />
+  </ItemGroup>
+</Project>

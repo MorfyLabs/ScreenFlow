@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- App Android do ScreenFlow: visualizador, player, temas e atualizador in-app. -->
+  <!-- App Android do ScreenFlow: as telas e as peças do aparelho. A lógica fica em ScreenFlow.Mobile (testada no Linux). -->
   <PropertyGroup>
     <TargetFramework>net10.0-android</TargetFramework>
     <SupportedOSPlatformVersion>26</SupportedOSPlatformVersion>
@@ -9,16 +9,24 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <ApplicationId>com.morfy3d.screenflow</ApplicationId>
     <ApplicationTitle>ScreenFlow</ApplicationTitle>
-    <ApplicationVersion>5</ApplicationVersion>
-    <ApplicationDisplayVersion>0.5.0</ApplicationDisplayVersion>
+    <ApplicationVersion>9</ApplicationVersion>
+    <ApplicationDisplayVersion>2.2.0</ApplicationDisplayVersion>
     <AndroidPackageFormat>apk</AndroidPackageFormat>
-    <RootNamespace>ScreenFlow.Android</RootNamespace>
+    <RootNamespace>ScreenFlow.Phone</RootNamespace>
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
     <JsonSerializerIsReflectionEnabledByDefault>true</JsonSerializerIsReflectionEnabledByDefault>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\ScreenFlow.Core\ScreenFlow.Core.csproj" />
-    <PackageReference Include="Concentus" Version="2.2.2" />
+    <ProjectReference Include="..\ScreenFlow.Mobile\ScreenFlow.Mobile.csproj" />
     <TrimmerRootAssembly Include="ScreenFlow.Core" RootMode="All" />
+    <TrimmerRootAssembly Include="ScreenFlow.Mobile" RootMode="All" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- As mesmas fontes do app do PC (licença OFL junto). -->
+    <AndroidAsset Include="..\..\rust\crates\screenflow-app\assets\fonts\*.otf" Link="Assets\fonts\%(Filename)%(Extension)" />
+    <AndroidAsset Include="..\..\rust\crates\screenflow-app\assets\fonts\OFL.txt" Link="Assets\fonts\OFL.txt" />
+    <!-- A mesma lista de emojis do chat do PC. -->
+    <AndroidAsset Include="..\..\rust\crates\screenflow-app\assets\emoji.txt" Link="Assets\emoji.txt" />
   </ItemGroup>
 </Project>

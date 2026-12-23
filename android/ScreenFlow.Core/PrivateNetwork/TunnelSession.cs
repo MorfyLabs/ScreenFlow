@@ -1,3 +1,4 @@
+using ScreenFlow.Core.Security;
 using System.Buffers.Binary;
 using System.Security.Cryptography;
 
@@ -171,7 +172,7 @@ public sealed class TunnelSession : IDisposable
             BinaryPrimitives.WriteUInt32BigEndian(destination[1..], RemoteIndex);
             BinaryPrimitives.WriteUInt64BigEndian(destination[5..], counter);
             BinaryPrimitives.WriteUInt64BigEndian(nonce[4..], counter);
-            _send.Encrypt(nonce, plain, destination.Slice(HeaderSize, plain.Length), destination.Slice(HeaderSize + plain.Length, TagSize), destination[..HeaderSize]);
+            _send.Seal(nonce, plain, destination.Slice(HeaderSize, plain.Length), destination.Slice(HeaderSize + plain.Length, TagSize), destination[..HeaderSize]);
         }
         return size;
     }
@@ -198,7 +199,7 @@ public sealed class TunnelSession : IDisposable
             if (_receiveDisposed || _window.WouldReject(counter)) return false;
             try
             {
-                _receive.Decrypt(nonce, datagram.Slice(HeaderSize, cipherLength), datagram.Slice(HeaderSize + cipherLength, TagSize), plain, datagram[..HeaderSize]);
+                _receive.Open(nonce, datagram.Slice(HeaderSize, cipherLength), datagram.Slice(HeaderSize + cipherLength, TagSize), plain, datagram[..HeaderSize]);
             }
             catch (CryptographicException)
             {

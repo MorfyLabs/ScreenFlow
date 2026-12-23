@@ -1,3 +1,4 @@
+using ScreenFlow.Core.Security;
 using System.Buffers.Binary;
 using System.Security.Cryptography;
 using System.Text;
@@ -89,7 +90,7 @@ internal static class HandshakeCodec
         Span<byte> nonce = stackalloc byte[12];
         BinaryPrimitives.WriteUInt64BigEndian(nonce[4..], counter);
         using var aes = new AesGcm(key, TunnelSession.TagSize);
-        aes.Encrypt(nonce, plain, output.AsSpan(0, plain.Length), output.AsSpan(plain.Length), aad);
+        aes.Seal(nonce, plain, output.AsSpan(0, plain.Length), output.AsSpan(plain.Length), aad);
         return output;
     }
 
@@ -102,7 +103,7 @@ internal static class HandshakeCodec
         try
         {
             using var aes = new AesGcm(key, TunnelSession.TagSize);
-            aes.Decrypt(nonce, sealedData[..^TunnelSession.TagSize], sealedData[^TunnelSession.TagSize..], plain, aad);
+            aes.Open(nonce, sealedData[..^TunnelSession.TagSize], sealedData[^TunnelSession.TagSize..], plain, aad);
             return plain;
         }
         catch (CryptographicException)

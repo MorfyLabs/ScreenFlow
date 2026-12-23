@@ -364,7 +364,7 @@ public sealed class FileDownload
                 FileTransferProtocol.WriteNonce(index, nonce);
                 try
                 {
-                    aes.Decrypt(nonce, cipher.AsSpan(0, expected), cipher.AsSpan(expected, FileTransferProtocol.TagBytes), plain.AsSpan(0, expected));
+                    aes.Open(nonce, cipher.AsSpan(0, expected), cipher.AsSpan(expected, FileTransferProtocol.TagBytes), plain.AsSpan(0, expected));
                 }
                 catch (CryptographicException)
                 {

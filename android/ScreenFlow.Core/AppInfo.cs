@@ -23,7 +23,7 @@ public static class AppInfo
     public const int DefaultServerMediaPort = 47811;   // UDP: vídeo e som chegando de quem transmite e saindo para quem assiste
     public const int DefaultServerRoomPort = 47812;    // UDP: sala do servidor (presença, chat, voz e canais)
 
-    public const string GitHubOwner = "Morfy3D"; // (1.8.0) repositório oficial desde 2026-12-07 (antes KaykyFerro/ScreenFlow)
+    public const string GitHubOwner = "MorfyLabs"; // repositório oficial (antes Morfy3D e KaykyFerro; o app do PC usa o mesmo)
     public const string GitHubRepository = "ScreenFlow";
 
     /// <summary>(1.4.1) O guia do servidor ScreenFlow (montar o PC servidor no Linux ou no Windows).</summary>

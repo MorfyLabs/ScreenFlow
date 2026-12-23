@@ -10,3 +10,11 @@
 
 O recorte e o filtro de ruído rodam no PC; nada disso envia dados para fora. As bibliotecas Rust estão em
 `rust/Cargo.lock`, cada uma com a própria licença.
+
+No app Android (`android/`):
+
+| Componente | Para que serve | Licença |
+| --- | --- | --- |
+| Concentus 2.2.2 | Opus em C# (voz e som) | BSD-3-Clause |
+| .NET e .NET for Android | Plataforma do app | MIT |
+| Inter | Fonte da interface (`assets/fonts`, com `OFL.txt`) | SIL Open Font License 1.1 |

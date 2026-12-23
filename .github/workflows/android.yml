@@ -58,6 +58,9 @@ jobs:
             echo "::warning::No stable signing key on this pull request. The test APK uses the runner debug key and cannot be used for in-app upgrades."
           fi
 
+      - name: Testes do app (lógica, sem aparelho)
+        run: dotnet test android/ScreenFlow.Mobile.Tests
+
       - name: Workload Android
         run: dotnet workload install android
 
@@ -123,7 +126,7 @@ jobs:
         with:
           name: smoke
           path: |
-            smoke.png
+            smoke*.png
             logcat.txt
 
   publish:

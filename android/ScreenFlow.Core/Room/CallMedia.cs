@@ -1,3 +1,4 @@
+using ScreenFlow.Core.Security;
 using System.Buffers.Binary;
 using System.Security.Cryptography;
 
@@ -68,7 +69,7 @@ public sealed class CallMediaCipher
         Span<byte> nonce = stackalloc byte[12];
         Nonce(epoch, sequence, nonce);
         using var aes = new AesGcm(KeyOf(_self), TagBytes);
-        aes.Encrypt(nonce, plain, output.AsSpan(EpochBytes, plain.Length), output.AsSpan(output.Length - TagBytes), Associated(_self, sequence));
+        aes.Seal(nonce, plain, output.AsSpan(EpochBytes, plain.Length), output.AsSpan(output.Length - TagBytes), Associated(_self, sequence));
         return output;
     }
 
@@ -85,7 +86,7 @@ public sealed class CallMediaCipher
         try
         {
             using var aes = new AesGcm(KeyOf(sender), TagBytes);
-            aes.Decrypt(nonce, cipher, sealedFrame[^TagBytes..], plain, Associated(sender, sequence));
+            aes.Open(nonce, cipher, sealedFrame[^TagBytes..], plain, Associated(sender, sequence));
         }
         catch (CryptographicException) { return false; }
         var length = BinaryPrimitives.ReadUInt16BigEndian(plain);

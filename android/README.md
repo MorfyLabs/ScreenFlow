@@ -1,31 +1,25 @@
 # ScreenFlow no celular (Android)
 
-Aplicativo nativo Android (.NET 10) com painel mobile, temas completos, player com controles sobre o vídeo, visualizador das transmissões do ScreenFlow Desktop e atualizador in-app.
+Aplicativo nativo Android (.NET 10) para o ScreenFlow 2.x: assistir e controlar o PC, transmitir o celular, salas, mensagens, voz e arquivos, com a logo, as cores e a fonte do app do PC.
 
 ## Estado desta versão
 
-**Versão em desenvolvimento: 0.5.0.**
+**2.2.0 (versionCode 9).** O que funciona, o que é parcial e o que não existe está em [docs/MOBILE_CHECKLIST.md](../docs/MOBILE_CHECKLIST.md). As notas da versão estão em [docs/NOTAS-ANDROID-2.0.0.md](../docs/NOTAS-ANDROID-2.0.0.md).
 
-### Recursos funcionais no APK
+A lógica foi testada no Linux (inclusive contra o servidor Rust). As telas e as peças do Android **precisam ser conferidas em um celular de verdade**.
 
-- **Assistir transmissões do PC:** vídeo H.264/HEVC pelo MediaCodec, áudio Opus pelo AudioTrack e sessão ViewerSession (a mesma da versão 1.8.5 do desktop).
-- **Descoberta LAN automática:** recebe anúncios UDP 47802 e procura computadores que aceitam conexões na porta TCP 47801.
-- **Conexão direta:** IP/hostname, porta e PIN, com persistência dos últimos dados usados.
-- **Identidade do host:** impressão digital e chave pública conhecidas são persistidas no Android. Mudanças de identidade pedem confirmação.
-- **Player sobre o vídeo:** painel inferior com estado da transmissão, volume local, seletor de qualidade, controles de mídia e barra de posição quando o host publica uma sessão de mídia que permite busca.
-- **Qualidade remota:** usa as opções anunciadas pelo host. A qualidade é escolhida pelo computador transmissor e pode afetar todos os espectadores da mesma transmissão.
-- **Controles de mídia do host:** play/pause, faixa anterior/próxima, voltar/avançar 10 segundos e busca aparecem apenas quando o host oferece esses controles e a sessão de mídia permite a operação. Isso controla a mídia do computador (por exemplo, um vídeo do navegador), não pausa o transporte ao vivo do ScreenFlow.
-- **Volume local:** altera o volume do áudio reproduzido neste celular, sem mudar o volume dos demais espectadores.
-- **Temas oficiais:** as dez cores do desktop (Menta, Ciano, Azul, Violeta, Roxo, Rosa, Vermelho, Laranja, Amarelo e Verde), com modo claro e escuro. A logo e os destaques acompanham a cor selecionada.
-- **Atualizador in-app:** consulta a última GitHub Release, mostra a versão instalada e a disponível, baixa o APK publicado, confere o SHA-256, verifica package id/versão e prepara uma atualização pelo PackageInstaller do Android.
-- **Painel mobile:** navegação entre Início, Conexões, Mídia e Ajustes.
-- **Consulta USB:** lista dispositivos USB conectados para diagnóstico inicial de compatibilidade com capturadoras.
+## Conectar ao PC
+
+1. Celular e PC na mesma rede (ou VPN, ou um servidor ScreenFlow configurado nos dois).
+2. Comece a transmitir no PC.
+3. No celular, **Computadores** mostra quem respondeu. Se não aparecer, use **Por endereço**.
+4. Na primeira vez, compare o código de identidade com o do PC e informe o PIN, se houver.
 
 ## Atualizações pelo aplicativo
 
-Na tela **Ajustes → Atualizações**:
+Na tela **Mais → Configurações → Aplicativo**:
 
-1. Toque em **Verificar atualizações**. O app consulta a última release pública de `Morfy3D/ScreenFlow`.
+1. Toque em **Procurar atualização**. O app consulta a última release pública de `MorfyLabs/ScreenFlow`.
 2. Se existir uma versão superior, o app mostra a versão e o tamanho publicados.
 3. Toque em **Baixar e instalar**. O download é feito por HTTPS e comparado com o asset `ScreenFlow-Android.apk.sha256`.
 4. Depois da validação do hash, package id e versão interna, o app abre a instalação oficial do Android.
@@ -46,7 +40,7 @@ O atualizador usa os três assets publicados na release mais recente:
 
 ### Configurar a assinatura fixa no GitHub
 
-No repositório `Morfy3D/ScreenFlow`, abra **Settings → Secrets and variables → Actions** e crie os quatro repository secrets:
+No repositório `MorfyLabs/ScreenFlow`, abra **Settings → Secrets and variables → Actions** e crie os quatro repository secrets:
 
 | Secret | Conteúdo |
 |---|---|
@@ -55,6 +49,42 @@ No repositório `Morfy3D/ScreenFlow`, abra **Settings → Secrets and variables 
 | `ANDROID_KEY_ALIAS` | Alias da chave |
 | `ANDROID_KEY_PASSWORD` | Senha da chave |
 
+### Passo a passo para criar os quatro secrets (uma vez só)
+
+> **Antes de criar qualquer coisa:** abra **Settings → Secrets and variables → Actions** e veja se os quatro nomes abaixo já existem (as versões assinadas desde a 0.4.0 já os usam). Se existem, **não gere uma keystore nova**: uma chave diferente faz o Android recusar a atualização por cima, e quem desinstala perde o servidor, o login e a senha salvos.
+
+1. **Criar a keystore** (num PC com JDK; troque `MinhaSenha` por uma senha forte e guarde-a):
+
+   ```bash
+   keytool -genkeypair -v -storetype PKCS12 -keystore screenflow.p12 -alias screenflow \
+     -keyalg RSA -keysize 4096 -validity 36500 -storepass MinhaSenha -keypass MinhaSenha \
+     -dname "CN=ScreenFlow"
+   ```
+
+2. **Converter para uma linha de Base64** (é o valor de `ANDROID_KEYSTORE_BASE64`):
+
+   ```bash
+   base64 -w0 screenflow.p12        # Linux / Git Bash
+   ```
+
+   No PowerShell: `[Convert]::ToBase64String([IO.File]::ReadAllBytes("screenflow.p12"))`.
+3. No GitHub, abra o repositório → **Settings** → **Secrets and variables** → **Actions** → **New repository secret** e crie os quatro:
+
+   | Nome | Valor |
+   |---|---|
+   | `ANDROID_KEYSTORE_BASE64` | a linha de Base64 do passo 2 |
+   | `ANDROID_KEYSTORE_PASSWORD` | `MinhaSenha` (o `-storepass`) |
+   | `ANDROID_KEY_ALIAS` | `screenflow` (o `-alias`) |
+   | `ANDROID_KEY_PASSWORD` | `MinhaSenha` (o `-keypass`) |
+
+4. Guarde o `screenflow.p12` e as senhas num lugar privado (gerenciador de senhas). **Se perder a chave, ninguém consegue atualizar por cima: todos teriam de desinstalar e perder login e servidor.** Nunca coloque o arquivo no repositório.
+
+### A cada atualização
+
+- Aumente `<ApplicationVersion>` (o versionCode, sempre um número maior que o anterior) e `<ApplicationDisplayVersion>` em `ScreenFlow.Android/ScreenFlow.Android.csproj`. Sem versionCode maior o Android recusa a atualização.
+- Com a mesma chave e o mesmo `ApplicationId`, o Android atualiza por cima e mantém os dados do app: endereço do servidor (VPS), login e senha continuam salvos (a senha fica cifrada com uma chave do Android Keystore que também sobrevive à atualização). O teste `Server_address_and_password_stay_saved_after_an_update` cobre a leitura dos dados salvos por versões anteriores.
+- A atualização pelo próprio app baixa o APK da Release do GitHub e o instala por cima.
+
 O workflow Android valida a keystore antes de publicar. Builds de Pull Request podem usar a chave temporária do runner apenas para teste; builds de `main`, release e workflow_dispatch exigem os quatro secrets e publicam APK assinado com a chave fixa.
 
 **Migração inicial da versão 0.3.0:** ela foi distribuída com uma assinatura temporária do CI. Ela não tem o certificado da nova keystore permanente. Portanto, para instalar a primeira versão assinada permanentemente, é necessário desinstalar a 0.3.0 e instalar a nova 0.4.0. Essa primeira remoção apaga os dados locais do app; depois que a 0.4.0 assinada estiver instalada, as atualizações seguintes serão feitas por cima e preservarão os dados.
@@ -62,76 +92,53 @@ O workflow Android valida a keystore antes de publicar. Builds de Pull Request p
 Guarde uma cópia privada do arquivo PKCS#12 e de suas senhas. Não envie o keystore ao GitHub como arquivo do repositório e não o inclua nos artefatos públicos.
 
 
-### Correções do player v0.5.0
+## Compilar
 
-- O decoder MediaCodec recebe largura, altura e FPS reais enviados pelo host, e é recriado quando o perfil de vídeo muda.
-- A entrada do decoder não espera mais até 20 ms por um buffer, evitando que uma espera isolada ultrapasse o intervalo de um frame de 60 FPS.
-- A fila de frames continua descartando os mais antigos quando o decoder fica atrasado, em vez de criar uma fila de latência acumulada.
-- Play/pause local congela a imagem e silencia o áudio somente neste celular; a transmissão original e os demais espectadores continuam ao vivo. Retomar solicita um novo keyframe.
-- Quando o host publica uma mídia do Windows controlável, os comandos de play/pause, faixa e busca vão para essa mídia. A timeline aparece somente quando o host informa duração e permissão de seek. Hosts sem resposta moderna recebem seek direto em vez do comando SkipBy incompatível.
-- A qualidade agora é escolhida em campos separados de resolução e FPS, conforme as opções anunciadas pelo host, e a solicitação é fixa/manual (adaptive=false).
-- Barra inferior reorganizada em linhas dedicadas, com botões de transporte centralizados e volume separado.
-- Logo recolorida por tema sem tingir o fundo escuro do ícone.
-- O limite de FPS da sessão considera a taxa de atualização reportada pelo display do aparelho.
-- O diagnóstico do player mostra atraso de vídeo (latência unidirecional estimada) e ping (RTT) em campos distintos.
+Precisa de .NET SDK 10 com o workload Android, JDK 17 ou mais novo e o Android SDK (platform 36, build-tools 36).
 
-**Limite técnico:** uma transmissão de tela ao vivo não tem histórico/DVR no protocolo atual. A pausa local congela somente o aparelho; a busca e os controles globais da mídia dependem de o Windows publicar uma sessão de mídia que aceite esses comandos.
+```bash
+dotnet workload install android
+```
 
-## Conectar ao PC
+```bash
+dotnet build android/ScreenFlow.Android -t:InstallAndroidDependencies -f net10.0-android -p:AndroidSdkDirectory=$HOME/android-sdk -p:AcceptAndroidSDKLicenses=True
+```
 
-1. Coloque o celular e o PC na mesma rede local ou garanta uma rota IP entre eles.
-2. Inicie uma transmissão no ScreenFlow Desktop.
-3. Abra **Conexões** no celular. O app procura anúncios e também verifica a porta 47801 nos endereços locais.
-4. Toque em **Assistir**. Quando o PC exigir PIN, informe o PIN exibido pelo desktop.
-5. Caso a busca automática não encontre o PC, use **Conexão direta** e informe IP/hostname, porta e PIN.
+APK de teste:
 
-O app também pode usar uma rota fornecida por Radmin VPN, Tailscale ou outra VPN Android instalada separadamente, desde que o aparelho realmente consiga alcançar o IP do desktop. O APK não instala nem administra esses clientes VPN.
+```bash
+dotnet build android/ScreenFlow.Android -c Debug -p:AndroidSdkDirectory=$HOME/android-sdk
+```
 
-## O que ainda não está implementado no Android
+APK de release (assinado com a chave de teste se nenhuma for informada):
 
-Estes módulos continuam pendentes e não devem ser confundidos com os recursos do player e do atualizador:
+```bash
+dotnet publish android/ScreenFlow.Android -c Release -f net10.0-android -p:AndroidSdkDirectory=$HOME/android-sdk -o out
+```
 
-- **ScreenFlow Network nativo (SF-NET):** falta o cliente Android do protocolo, sinalização/ICE e integração com VpnService. A rede privada atual do Windows usa ScreenFlow.NetworkService e Wintun. O APK ainda não entra nessa rede por convite.
-- **Transmitir a tela do celular para o PC:** falta a implementação host mobile com consentimento MediaProjection, captura, encoder H.264/HEVC, áudio opcional e envio pelo protocolo ScreenFlow.
-- **Câmera do celular como fonte de transmissão:** falta integração de câmera/captura no host mobile.
-- **HDMI de entrada:** o cabo HDMI comum não é entrada de vídeo em celulares. É necessária uma capturadora HDMI para USB UVC compatível com OTG; este APK ainda não contém captura/decodificação UVC. A listagem USB é apenas diagnóstico.
-- **HDMI/USB-C de saída:** depende de suporte físico do aparelho, como DisplayPort Alt Mode. O app não pode habilitar essa função em aparelhos sem o hardware.
-- **Chat, canais, voz, arquivos, figurinhas, enquetes, chamadas e administração da rede:** ainda não existem no cliente Android.
-- **Controle remoto do PC e AV1:** não estão implementados no APK.
+Gerar a chave fixa (uma vez só, guardada fora do repositório):
 
-scrcpy é uma ferramenta executada no computador para espelhar/controlar o Android via USB ou TCP/IP. Não é um serviço que o APK do ScreenFlow possa usar como cliente no próprio celular. Documentação: https://github.com/Genymobile/scrcpy
+```bash
+keytool -genkeypair -v -storetype PKCS12 -keystore ~/screenflow-release.p12 -alias screenflow -keyalg RSA -keysize 4096 -validity 10000
+```
 
-## Arquitetura
+APK assinado com ela (o `env:` lê a senha da variável de ambiente, sem escrevê-la no comando):
 
-O app referencia ScreenFlow.Core e compila/linka o mesmo ViewerSession usado pelo cliente desktop. As implementações específicas de plataforma ficam em Platform/:
+```bash
+dotnet publish android/ScreenFlow.Android -c Release -f net10.0-android -p:AndroidSdkDirectory=$HOME/android-sdk -p:AndroidKeyStore=true -p:AndroidSigningKeyStore=$HOME/screenflow-release.p12 -p:AndroidSigningKeyAlias=screenflow -p:AndroidSigningStorePass=env:SCREENFLOW_KEY_PASSWORD -p:AndroidSigningKeyPass=env:SCREENFLOW_KEY_PASSWORD -o out
+```
 
-- VideoDecoder.cs: decodificação Android por MediaCodec e renderização direta na SurfaceView.
-- AudioPlayer.cs: decodificação Opus com Concentus e saída pelo AudioTrack.
-- LanScanner.cs: descoberta por anúncio UDP e teste de porta TCP na sub-rede.
-- MainActivity.cs: interface, player overlay, controles remotos, temas, tela de atualização e instalação Android.
-- AndroidUpdater.cs: consulta da release, download e verificação SHA-256.
-- AndroidInstallStatusReceiver.cs: encaminha a confirmação e o resultado da instalação via PackageInstaller.
+Testes da lógica (o teste com servidor só roda se `SCREENFLOW_SERVIDOR` apontar para o `screenflow-servidor` compilado):
 
-A interface não cria um túnel de rede por conta própria. Para a rede privada nativa funcionar no Android será necessário um VpnService e uma implementação Android interoperável com o protocolo e as regras de segurança do ScreenFlow Network.
+```bash
+dotnet test android/ScreenFlow.Mobile.Tests
+```
 
-## Compilação e teste
-
-O workflow Android executa:
-
-1. Instalação do workload Android do .NET 10.
-2. Configuração da keystore fixa (obrigatória em main/release).
-3. Publicação do APK Release, checksum SHA-256 e metadados da versão.
-4. Instalação e abertura em emulador Android API 34.
-5. Captura da tela e coleta de logcat para identificar encerramentos inesperados.
-
-Builds de Pull Request podem ser assinadas temporariamente para smoke test. Essas builds não são adequadas para atualização in-app. O smoke test no emulador não substitui teste em celular físico, rede real, PackageInstaller com confirmação do usuário, capturadora UVC ou P2P.
-
-Para compilar localmente, com .NET 10, Java 17 e workload Android instalados:
-
-    dotnet workload install android
-    dotnet publish android/ScreenFlow.Android/ScreenFlow.Android.csproj -c Release -f net10.0-android -o out
+O workflow `Android` do GitHub roda os testes, gera o APK e o abre num emulador (API 34), passando pelas cinco abas. Emulador não substitui teste em aparelho.
 
 ## Código
 
-- `ScreenFlow.Android/`: o app (a sessão de quem assiste fica em `Session/ViewerSession.cs`).
-- `ScreenFlow.Core/`: protocolo e segurança. O PC hoje é escrito em Rust: mudanças de protocolo lá precisam ser repetidas aqui.
+- `ScreenFlow.Core/`: protocolo e segurança. O PC é escrito em Rust: mudanças de protocolo lá precisam ser repetidas aqui.
+- `ScreenFlow.Mobile/`: a lógica do app, sem nada do Android (sessões, sala, arquivos, chamadas, configurações). É o que os testes cobrem.
+- `ScreenFlow.Android/Platform/`: MediaCodec, captura de tela e câmera, áudio, serviços, notificações, atualização.
+- `ScreenFlow.Android/Ui/`: as telas.

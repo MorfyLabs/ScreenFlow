@@ -84,7 +84,7 @@ public sealed class PacketCipher : IDisposable
         Span<byte> nonce = stackalloc byte[12];
         _salt.CopyTo(nonce);
         BinaryPrimitives.WriteUInt64BigEndian(nonce[4..], packetNumber);
-        lock (_encryptGate) _aes.Encrypt(nonce, plain, cipherAndTag[..plain.Length], cipherAndTag.Slice(plain.Length, TagSize), header);
+        lock (_encryptGate) _aes.Seal(nonce, plain, cipherAndTag[..plain.Length], cipherAndTag.Slice(plain.Length, TagSize), header);
     }
 
     public bool TryDecrypt(ulong packetNumber, ReadOnlySpan<byte> header, ReadOnlySpan<byte> cipherAndTag, Span<byte> plain)
@@ -96,7 +96,7 @@ public sealed class PacketCipher : IDisposable
         var cipherLength = cipherAndTag.Length - TagSize;
         try
         {
-            _aes.Decrypt(nonce, cipherAndTag[..cipherLength], cipherAndTag[cipherLength..], plain[..cipherLength], header);
+            _aes.Open(nonce, cipherAndTag[..cipherLength], cipherAndTag[cipherLength..], plain[..cipherLength], header);
             return true;
         }
         catch (AuthenticationTagMismatchException) { return false; }

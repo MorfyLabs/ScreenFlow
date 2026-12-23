@@ -189,6 +189,18 @@ public sealed class DirectChat
         ContactChanged?.Invoke(peer);
     }
 
+    /// <summary>Apaga uma mensagem só deste aparelho (se ainda não tinha saído, não vai mais).</summary>
+    public void RemoveMessage(Guid peer, DirectRecord record)
+    {
+        if (Store.Find(peer) is not { } contact) return;
+        _outbox.Remove((peer, record.Id));
+        Store.RemoveMessage(peer, record.Author, record.Id);
+        contact.LastPreview = Store.Load(peer).LastOrDefault(r => r.Friend == FriendAction.None) is { } last ? Preview(last) : null;
+        contact.HasPending = _outbox.Keys.Any(k => k.Peer == peer);
+        Store.SaveContacts();
+        ContactChanged?.Invoke(peer);
+    }
+
     /// <summary>Apaga a conversa deste PC (as mensagens suas que não tinham chegado não vão mais).</summary>
     public void Remove(Guid peer)
     {
