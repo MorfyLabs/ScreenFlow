@@ -149,7 +149,8 @@ impl App {
     /// a sala da rede).
     pub(super) fn channel_message(&mut self, ctx: &Context, server: Option<(Uuid, String)>, arrived: &Arrived) {
         // Com a conversa na frente, a bolinha do canal já avisa e nada é registrado.
-        if self.chat_in_front {
+        // A sala da rede não vai à tela: avisar de uma mensagem dela levaria a lugar nenhum.
+        if self.chat_in_front || (self.hide_network_room && server.is_none()) {
             return;
         }
         let message = &arrived.message;

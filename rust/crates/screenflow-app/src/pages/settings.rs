@@ -1107,7 +1107,7 @@ fn voice_card(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, view: &mut 
         form::switch(ui, theme, gradients, &mut d.voice_auto_gain, "Ajustar o volume do microfone sozinho (a sua voz chega no nível de uma chamada, sem estourar)", 8.0);
         form::switch(ui, theme, gradients, &mut d.voice_noise_suppression, "Cancelar ruído do microfone (teclado, ventilador, barulho de fundo; usa um pouco de CPU)", 8.0);
         form::switch(ui, theme, gradients, &mut d.voice_leveler, "Igualar o volume de quem fala (quem chega baixo, ou numa versão antiga, sobe um pouco)", 8.0);
-        form::caption(ui, theme, "O volume da voz de todo mundo fica no Mixer, ao lado. Para mudar o volume de uma pessoa só, clique com o botão direito nela na Sala da rede.", 14.0);
+        form::caption(ui, theme, "O volume da voz de todo mundo fica no Mixer, ao lado. Para mudar o volume de uma pessoa só, clique com o botão direito nela na lista de pessoas.", 14.0);
         form::label(ui, theme, "Saída do som da voz");
         if device_combo(ui, theme, "saida-voz", &view.speakers, &mut view.draft.speaker_id, (false, "Saída desconectada"), Some("Procurar saídas de som de novo")) {
             actions.push(SettingsAction::RefreshSpeakers);

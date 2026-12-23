@@ -160,6 +160,8 @@ pub struct App {
     calls: private_calls::PrivateCalls,
     /// O chat estava na frente de quem usa no último quadro (para marcar como lido ao voltar para ele).
     chat_in_front: bool,
+    /// (2.0.2) Sem "chat geral": a sala da rede continua ligada (é por ela que os amigos aparecem), mas não vai à tela.
+    hide_network_room: bool,
     /// As figurinhas deste PC (a mesma pasta da versão em C#) e as já abertas para a tela.
     stickers: Arc<StickerLibrary>,
     art: crate::sticker_art::ArtCache,
@@ -312,6 +314,7 @@ impl App {
             menu: None,
             windows: Vec::new(),
             chat_in_front: false,
+            hide_network_room: true,
             stickers,
             data: setup.data,
             art: crate::sticker_art::ArtCache::background(),
@@ -1084,7 +1087,9 @@ mod tests {
                 network: Network::Loopback,
                 startup: Startup::default(),
             };
-            let app = App::new(&ctx, setup);
+            let mut app = App::new(&ctx, setup);
+            // Os testes de conversa usam a sala da rede; o que a esconde tem o teste dele.
+            app.hide_network_room = false;
             Bench { ctx, app, seen, newer, checks, commands: Vec::new(), folder, shapes: Vec::new(), size: vec2(1320.0, 860.0) }
         }
 
@@ -1428,6 +1433,20 @@ mod tests {
             store.current.check_updates_on_start = false;
             store.current.device_name = "Ana".into();
         })
+    }
+
+    #[test]
+    fn without_a_server_of_yours_there_is_no_general_room() {
+        let (mut ana, mut bia) = (quiet(), Pc::open("Bia", |_| {}));
+        ana.app.hide_network_room = true;
+        bia.call(&ana.app.rooms);
+        ana.with(&mut bia, "os dois se verem", |a, b| a.app.model.chat.groups.first().is_some_and(|g| g.members.len() == 2) && !b.names().is_empty());
+        assert!(ana.app.model.servers.is_empty() && ana.app.model.showing_direct);
+        // Uma mensagem de quem ainda usa a sala geral não vira aviso nem contagem.
+        bia.server().send("oi geral", None, None).unwrap();
+        ana.with(&mut bia, "a mensagem chegar", |a, _| a.app.rooms.active().unread() == 1);
+        assert_eq!(ana.app.model.notifications_unread, 0);
+        assert!(ana.app.model.servers.is_empty() && ana.app.model.showing_direct);
     }
 
     #[test]

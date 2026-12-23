@@ -270,7 +270,8 @@ impl App {
             unread => lines.push(format!("{unread} notificações não lidas")),
         }
         let room = self.rooms.active();
-        let unread: u32 = self.rooms.servers().map(|server| server.unread()).sum();
+        let hidden = self.hide_network_room;
+        let unread: u32 = self.rooms.servers().filter(|server| !hidden || server.is_space()).map(|server| server.unread()).sum();
         if self.rooms.in_voice() {
             lines.push(self.rooms.voice_line());
             if badge == Badge::None {
@@ -288,7 +289,7 @@ impl App {
 
         let mut menu = vec![TrayRow::Title("ScreenFlow".into()), TrayRow::Title(status), TrayRow::Divider, row(TrayCommand::Open, "Abrir o ScreenFlow")];
         menu.push(if live.is_some() { row(TrayCommand::StopBroadcast, "Encerrar a transmissão") } else { row(TrayCommand::Broadcast, "Transmitir…") });
-        if room.is_available() {
+        if room.is_available() && (!hidden || room.is_space()) {
             menu.push(TrayRow::Divider);
             if self.rooms.in_voice() {
                 menu.push(TrayRow::Item { command: TrayCommand::ToggleMute, text: "Microfone desligado".into(), checked: self.rooms.microphone_off() });
