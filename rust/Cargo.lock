@@ -1115,6 +1115,7 @@ dependencies = [
  "hashbrown 0.17.2",
  "log",
  "peniko",
+ "png",
  "skrifa",
  "smallvec",
  "vello_common",
@@ -2866,13 +2867,15 @@ checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
 
 [[package]]
 name = "screenflow-app"
-version = "2.0.1"
+version = "2.0.2"
 dependencies = [
  "base64 0.22.1",
  "chrono",
  "eframe",
  "egui",
+ "epaint",
  "image",
+ "pollster",
  "rand_core",
  "raw-window-handle",
  "screenflow-control",
@@ -3844,6 +3847,7 @@ dependencies = [
  "guillotiere",
  "log",
  "peniko",
+ "png",
  "smallvec",
  "thiserror 2.0.21",
 ]
@@ -3859,6 +3863,7 @@ dependencies = [
  "fearless_simd_macros",
  "glifo",
  "hashbrown 0.17.2",
+ "png",
  "vello_common",
 ]
 

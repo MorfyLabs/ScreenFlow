@@ -2,7 +2,7 @@
 ; configurações (que ficam em {localappdata}\ScreenFlow e não são tocadas).
 #define MyAppName "ScreenFlow"
 #ifndef MyAppVersion
-  #define MyAppVersion "2.0.1"
+  #define MyAppVersion "2.0.2"
 #endif
 #define MyAppPublisher "KaykyFerro"
 #define MyAppExeName "ScreenFlow.exe"
@@ -75,6 +75,10 @@ Type: files; Name: "{app}\ScreenFlow*.pdb"
 
 [Files]
 Source: "..\artifacts\publish\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+
+[Registry]
+; O nome do programa nas notificações do Windows (e em Configurações > Notificações).
+Root: HKA; Subkey: "Software\Classes\AppUserModelId\Morfy3D.ScreenFlow"; ValueType: string; ValueName: "DisplayName"; ValueData: "ScreenFlow"; Flags: uninsdeletekey
 
 [Icons]
 Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; AppUserModelID: "Morfy3D.ScreenFlow"

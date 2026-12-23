@@ -581,6 +581,7 @@ impl App {
         if let Some(channel) = channel {
             self.rooms.active_mut().select_text(&mut self.store, Some(&channel), true);
             crate::room::view::fill(&self.rooms, &self.store.current, &Clock::local(), &mut self.model);
+            self.hide_general();
             self.fill_files();
             self.fill_voices();
         }

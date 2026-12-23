@@ -41,10 +41,15 @@ impl Toasts {
 
     fn try_show(&mut self, notice: &NativeNotice, clicked: impl Fn(String) + Send + 'static, failed: impl Fn() + Send + 'static) -> windows::core::Result<bool> {
         let notifier = ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(APP_USER_MODEL_ID))?;
-        let setting = notifier.Setting()?;
-        if setting != NotificationSetting::Enabled {
-            log::info(&format!("Notificações do Windows desligadas para o ScreenFlow ({}): usando o balão da bandeja.", setting.0));
-            return Ok(false);
+        // Num programa como este, o Windows responde erro ("elemento não encontrado") a essa pergunta enquanto nenhum aviso
+        // dele tiver sido mostrado. Desistir aqui fazia o primeiro nunca sair: só o "desligado" de verdade segura o envio.
+        match notifier.Setting() {
+            Ok(setting) if setting != NotificationSetting::Enabled => {
+                log::info(&format!("Notificações do Windows desligadas para o ScreenFlow ({}): usando o balão da bandeja.", setting.0));
+                return Ok(false);
+            }
+            Ok(_) => {}
+            Err(error) => log::debug(&format!("O Windows ainda não sabe dizer se as notificações estão ligadas: {error}")),
         }
         let xml = XmlDocument::new()?;
         xml.LoadXml(&HSTRING::from(build_xml(notice)))?;

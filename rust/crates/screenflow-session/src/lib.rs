@@ -25,7 +25,7 @@ use std::sync::OnceLock;
 use std::time::Instant;
 
 /// A versão deste programa (a mesma do `screenflow-app`; o scripts/pack-rust.ps1 confere), mostrada para a outra ponta (no Hello, no Publish e nas mensagens de versão diferente).
-pub const DISPLAY_VERSION: &str = "2.0.1";
+pub const DISPLAY_VERSION: &str = "2.0.2";
 
 static ORIGIN: OnceLock<Instant> = OnceLock::new();
 

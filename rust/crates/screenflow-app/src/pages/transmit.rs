@@ -1225,6 +1225,11 @@ pub fn show_control(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, view:
                         actions.push(ControlAction::Cut(row.id));
                     }
                 }
+                // O botão fica apagado até marcar alguma coisa: sem este aviso, parecia quebrado.
+                if !row.granted && !row.wanted.contains(&true) {
+                    ui.add_space(6.0);
+                    form::paragraph(ui, "Marque acima o que quer liberar e clique em Liberar.", font(12.0, Weight::Regular), solid(theme, "Amber"), 17.0);
+                }
             });
         }
         if view.driver_missing || view.in_use {

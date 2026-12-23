@@ -270,7 +270,8 @@ impl App {
             unread => lines.push(format!("{unread} notificações não lidas")),
         }
         let room = self.rooms.active();
-        let unread: u32 = self.rooms.servers().map(|server| server.unread()).sum();
+        let hidden = self.hide_network_room;
+        let unread: u32 = self.rooms.servers().filter(|server| !hidden || server.is_space()).map(|server| server.unread()).sum();
         if self.rooms.in_voice() {
             lines.push(self.rooms.voice_line());
             if badge == Badge::None {
@@ -288,15 +289,18 @@ impl App {
 
         let mut menu = vec![TrayRow::Title("ScreenFlow".into()), TrayRow::Title(status), TrayRow::Divider, row(TrayCommand::Open, "Abrir o ScreenFlow")];
         menu.push(if live.is_some() { row(TrayCommand::StopBroadcast, "Encerrar a transmissão") } else { row(TrayCommand::Broadcast, "Transmitir…") });
-        if room.is_available() {
+        // Em chamada, microfone, som e "Sair da voz" continuam, mesmo sem servidor.
+        let has_room = !hidden || room.is_space();
+        if room.is_available() && (has_room || self.rooms.in_voice()) {
             menu.push(TrayRow::Divider);
             if self.rooms.in_voice() {
                 menu.push(TrayRow::Item { command: TrayCommand::ToggleMute, text: "Microfone desligado".into(), checked: self.rooms.microphone_off() });
                 menu.push(TrayRow::Item { command: TrayCommand::ToggleDeafen, text: "Som desligado".into(), checked: self.rooms.deafened() });
                 menu.push(row(TrayCommand::LeaveVoice, "Sair da voz"));
-            } else {
+            } else if has_room {
                 menu.push(row(TrayCommand::JoinVoice, &format!("Entrar na voz ({})", room.voice_name(room.suggested_voice_channel()))));
             }
+            if has_room {
             menu.push(row(
                 TrayCommand::OpenRoom,
                 &match unread {
@@ -306,6 +310,7 @@ impl App {
                     n => format!("Abrir a sala da rede ({n} novas)"),
                 },
             ));
+            }
         }
         menu.push(TrayRow::Divider);
         menu.push(row(TrayCommand::Exit, "Sair do ScreenFlow"));

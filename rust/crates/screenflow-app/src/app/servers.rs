@@ -57,7 +57,8 @@ impl App {
     pub(super) fn add_server_menu(&mut self, ctx: &Context) {
         let mut menu = MenuRows::default();
         menu.item("Adicionar um servidor…", "\u{E710}", |app, _| app.add_server())
-            .item("Descobrir servidores na rede…", "\u{E774}", |app, _| app.discover_servers());
+            .item("Descobrir servidores na rede…", "\u{E774}", |app, _| app.discover_servers())
+            .item("Adicionar um amigo pelo IP…", "\u{E8FA}", |app, _| app.ask_peer());
         self.open_menu(ctx, menu);
     }
 

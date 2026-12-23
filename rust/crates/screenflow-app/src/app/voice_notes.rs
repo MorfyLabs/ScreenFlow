@@ -190,7 +190,9 @@ pub(super) fn samples(note: &VoiceNote, name: &str) -> Option<Vec<f32>> {
             // Um quadro que não abriu vira silêncio, para a onda continuar batendo com o som.
             samples.resize(samples.len() + frame, 0.0);
         } else {
-            samples.extend(decoded);
+            // O decodificador da voz devolve estéreo (o mesmo som nos dois lados); a mensagem toca como mono. Levar os
+            // dois lados fazia o som sair na metade da velocidade e distorcido.
+            samples.extend(decoded.iter().step_by(2).copied());
         }
     }
     Some(samples)
@@ -665,5 +667,33 @@ impl App {
         self.voices.recording = None;
         self.voices.stop();
         self.chat_stickers.stop();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Um quadro de 20 ms gravado são 960 amostras ao tocar: nem o dobro (som lento) nem a metade.
+    #[test]
+    fn a_voice_note_plays_at_the_speed_it_was_recorded() {
+        let frame = voice_note::FRAME_SAMPLES as usize;
+        let Ok(mut encoder) = OpusEncoder::for_voice(24, 0, "voip") else { return };
+        let packets: Vec<Vec<u8>> = (0..25)
+            .filter_map(|n| {
+                let tone: Vec<f32> = (0..frame).map(|i| (((n * frame + i) as f32) * 0.0576).sin() * 0.3).collect();
+                encoder.encode(&tone)
+            })
+            .collect();
+        let count = packets.len();
+        assert!(count > 20);
+        let note = VoiceNote { duration_ms: count as i32 * 20, waveform: Vec::new(), packets };
+        let played = samples(&note, "teste").expect("decoder");
+        assert_eq!(played.len(), count * frame);
+        // 440 Hz continua 440 Hz: conta as subidas por zero no miolo.
+        let middle = &played[frame * 5..frame * 20];
+        let rises = middle.windows(2).filter(|w| w[0] <= 0.0 && w[1] > 0.0).count();
+        let hertz = rises as f32 * voice_note::SAMPLE_RATE as f32 / middle.len() as f32;
+        assert!((hertz - 440.0).abs() < 15.0, "{hertz} Hz");
     }
 }

@@ -882,21 +882,28 @@ fn auto_card(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, images: &mut
     let width = ui.available_width();
     let label = "Detectar e configurar de novo";
     let button_w = widgets::text_width(ui, label, font(14.0, Weight::SemiBold)) + 14.0 + 10.0 + 44.0;
-    let text_w = width - 56.0 - 44.0 - 18.0 - 20.0 - button_w;
+    let title = "Configuração automática";
+    let beside = width - 56.0 - 44.0 - 18.0 - 20.0 - button_w;
+    // Janela estreita: o botão vai para baixo do texto, para o título não sair cortado.
+    let stacked = beside < widgets::text_width(ui, title, font(20.0, Weight::DisplayBold));
+    let text_w = if stacked { width - 56.0 - 44.0 - 18.0 } else { beside };
+    let below = if stacked { 46.0 + 14.0 } else { 0.0 };
     let result = widgets::Lines::new(ui, &view.auto_result, widgets::Wrap::left(text_w.max(40.0), font(13.5, Weight::Regular), Color32::from_rgb(0xC8, 0xD3, 0xEC), 20.0));
     let text_h = 25.0 + 4.0 + result.height();
-    let height = text_h.max(46.0) + 44.0;
+    let height = text_h.max(46.0) + 44.0 + below;
     let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
     images.hero(ui, theme, gradients, rect, 0.0, false);
     let inner = rect.shrink2(vec2(28.0, 22.0));
-    let tile = Rect::from_min_size(pos2(inner.min.x, inner.center().y - 22.0), vec2(44.0, 44.0));
+    let middle = inner.center().y - below / 2.0;
+    let tile = Rect::from_min_size(pos2(inner.min.x, middle - 22.0), vec2(44.0, 44.0));
     ui.painter().rect(tile, 12.0, Color32::from_rgba_unmultiplied(0x2E, 0xE6, 0xA6, 0x26), Stroke::new(1.0, Color32::from_rgba_unmultiplied(0x2E, 0xE6, 0xA6, 0x55)), egui::StrokeKind::Inside);
     ui.painter().text(tile.center(), Align2::CENTER_CENTER, "\u{E9F5}", icon(19.0), Color32::from_rgb(0x5D, 0xF5, 0xC2));
     let x = tile.max.x + 18.0;
-    let top = inner.center().y - text_h / 2.0;
-    widgets::text_trimmed(ui, pos2(x, top), "Configuração automática", font(20.0, Weight::DisplayBold), Color32::WHITE, text_w.max(40.0));
+    let top = middle - text_h / 2.0;
+    widgets::text_trimmed(ui, pos2(x, top), title, font(20.0, Weight::DisplayBold), Color32::WHITE, text_w.max(40.0));
     result.paint(ui.painter(), pos2(x, top + 25.0 + 4.0));
-    let button = Rect::from_min_size(pos2(inner.max.x - button_w, inner.center().y - 23.0), vec2(button_w, 46.0));
+    let corner = if stacked { pos2(x, inner.max.y - 46.0) } else { pos2(inner.max.x - button_w, inner.center().y - 23.0) };
+    let button = Rect::from_min_size(corner, vec2(button_w, 46.0));
     let clicked = ui.add_enabled_ui(!view.auto_busy, |ui| widgets::primary_button(ui, theme, gradients, button, "", 14.0).clicked()).inner;
     if clicked {
         actions.push(SettingsAction::AutoConfigure);
@@ -1107,7 +1114,7 @@ fn voice_card(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, view: &mut 
         form::switch(ui, theme, gradients, &mut d.voice_auto_gain, "Ajustar o volume do microfone sozinho (a sua voz chega no nível de uma chamada, sem estourar)", 8.0);
         form::switch(ui, theme, gradients, &mut d.voice_noise_suppression, "Cancelar ruído do microfone (teclado, ventilador, barulho de fundo; usa um pouco de CPU)", 8.0);
         form::switch(ui, theme, gradients, &mut d.voice_leveler, "Igualar o volume de quem fala (quem chega baixo, ou numa versão antiga, sobe um pouco)", 8.0);
-        form::caption(ui, theme, "O volume da voz de todo mundo fica no Mixer, ao lado. Para mudar o volume de uma pessoa só, clique com o botão direito nela na Sala da rede.", 14.0);
+        form::caption(ui, theme, "O volume da voz de todo mundo fica no Mixer, ao lado. Para mudar o volume de uma pessoa só, clique com o botão direito nela na lista de pessoas.", 14.0);
         form::label(ui, theme, "Saída do som da voz");
         if device_combo(ui, theme, "saida-voz", &view.speakers, &mut view.draft.speaker_id, (false, "Saída desconectada"), Some("Procurar saídas de som de novo")) {
             actions.push(SettingsAction::RefreshSpeakers);

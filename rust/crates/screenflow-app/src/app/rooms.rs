@@ -18,6 +18,14 @@ const RESTRICTION_STEP: Duration = Duration::from_secs(2);
 const POLL_STEP: Duration = Duration::from_secs(1);
 
 impl App {
+    /// Sem nenhum servidor criado ou aceito por convite, não sobra sala para mostrar: fica a lista de conversas diretas.
+    pub(super) fn hide_general(&mut self) {
+        if self.hide_network_room && self.rooms.spaces().is_empty() {
+            self.model.servers.clear();
+            self.model.showing_direct = true;
+        }
+    }
+
     /// Trata o que chegou das salas e, se algo mudou, passa para as telas.
     pub(super) fn sync_rooms(&mut self, ctx: &Context) {
         let front = self.model.center() == Center::Channel && in_front(ctx);
@@ -60,6 +68,7 @@ impl App {
         self.sync_direct(ctx, changed);
         if changed {
             view::fill(&self.rooms, &self.store.current, &Clock::local(), &mut self.model);
+            self.hide_general();
         }
         let direct_changed = self.direct.take_changed();
         self.sync_pictures(changed || direct_changed);

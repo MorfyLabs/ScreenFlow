@@ -1495,3 +1495,29 @@ pub fn data_directory() -> PathBuf {
     let _ = fs::create_dir_all(&path);
     path
 }
+
+#[cfg(test)]
+mod update_tests {
+    use super::*;
+
+    /// Numa atualização o instalador não pede nada: papel, endereço e senha ficam como estavam.
+    #[test]
+    fn an_update_without_requests_keeps_the_server_login() {
+        let mut settings = AppSettings::with_machine_name("PC");
+        settings.server_role = ServerRole::Join;
+        settings.server_address = Some("meu-servidor".into());
+        settings.server_password = Some("minha-senha".into());
+        let before = settings.clone();
+        assert!(!crate::startup::StartupOptions::default().apply(&mut settings));
+        assert_eq!(settings, before);
+        // O mesmo protetor que o app registra ao abrir.
+        #[cfg(windows)]
+        screenflow_security::secret::register(Some(std::sync::Arc::new(screenflow_security::secret::Dpapi)));
+        let again = AppSettings::from_json_with(&settings.to_json(), "PC").unwrap();
+        assert_eq!((again.server_role, again.server_address), (before.server_role, before.server_address));
+        // A senha é guardada protegida pelo Windows (fora dele não há com o que proteger).
+        if cfg!(windows) {
+            assert_eq!(again.server_password, before.server_password);
+        }
+    }
+}
