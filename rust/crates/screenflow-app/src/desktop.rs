@@ -107,14 +107,21 @@ fn installer_requests(data: &Path) -> StartupOptions {
     options
 }
 
+/// Há uma placa de vídeo de verdade (não o desenho pelo processador) com DirectX 12.
+fn has_dx12_card() -> bool {
+    let instance = wgpu::Instance::default();
+    let adapters = pollster::block_on(instance.enumerate_adapters(wgpu::Backends::DX12));
+    adapters.iter().any(|a| a.get_info().device_type != wgpu::DeviceType::Cpu)
+}
+
 /// A placa que desenha a janela: a do monitor principal pelo DirectX 12, depois qualquer outra, e por fim o desenho pelo
 /// processador (máquinas virtuais, área de trabalho remota). Só não abre se nem esse existir.
 ///
-/// Só o DirectX 12 é carregado: pedir também o OpenGL fazia o driver dele entrar na memória sem nunca desenhar nada. E a
+/// O OpenGL só é carregado num PC sem placa de DirectX 12: senão o driver dele entra na memória sem nunca desenhar nada. E a
 /// placa é avisada para reservar pouca memória de cada vez (o padrão é para jogos, com blocos de centenas de MB).
 fn graphics() -> WgpuSetup {
     let mut setup = WgpuSetupCreateNew::without_display_handle();
-    setup.instance_descriptor.backends = wgpu::Backends::DX12;
+    setup.instance_descriptor.backends = if has_dx12_card() { wgpu::Backends::DX12 } else { wgpu::Backends::DX12 | wgpu::Backends::GL };
     // É o que deixa as janelas transparentes (o painel por cima dos jogos) no DirectX 12.
     setup.instance_descriptor.backend_options.dx12.presentation_system = wgpu::Dx12SwapchainKind::DxgiFromVisual;
     setup.power_preference = wgpu::PowerPreference::None;

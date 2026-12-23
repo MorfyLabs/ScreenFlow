@@ -39,6 +39,8 @@ zeroize = "1"
 rand_core = { version = "0.6", features = ["getrandom"] }
 
 [target.'cfg(windows)'.dependencies]
+# Só para perguntar ao Windows pelas placas de vídeo antes de abrir a janela.
+pollster = "1"
 eframe = { version = "0.38", default-features = false, features = ["wgpu", "default_fonts", "clipboard"] }
 raw-window-handle = "0.6"
 screenflow-winaudio = { path = "../screenflow-winaudio" }
