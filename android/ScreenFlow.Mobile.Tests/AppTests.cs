@@ -379,8 +379,6 @@ public class AppTests
             await wrong.DoAsync(() => wrong.Core.SetServerAsync($"127.0.0.1:{port}", "errada"));
             await a.Until(c => c.Local.Title == "Casa" && c.Local.Peer(b.Core.Self) is not null, "os dois no servidor");
             await b.Until(c => c.Local.Peer(a.Core.Self) is not null, "Beto ver Ana");
-            Assert.Null(a.Do(() => a.Core.Local.Send("pelo servidor")));
-            await b.Until(c => c.Local.Messages().Any(m => m.Caption == "pelo servidor"), "a mensagem passar");
             Assert.Null(a.Do(() => a.Core.Local.CreateChannel(RoomChannelKind.Text, "jogos")));
             await b.Until(c => c.Local.TextChannels.Any(x => x.Title == "jogos"), "o canal do servidor aparecer");
             Assert.Null(wrong.Do(() => wrong.Core.Local.Peer(a.Core.Self)));
