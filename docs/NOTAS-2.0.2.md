@@ -1,0 +1,8 @@
+## ScreenFlow 2.0.2
+
+- Mensagem de voz toca na velocidade certa (saía lenta e distorcida).
+- Emojis coloridos.
+- Sem o chat geral: servidores são os que você cria ou entra por convite. Amigos e conversas diretas continuam.
+- Controle remoto: a janela diz por que o botão está apagado. Pelo servidor o controle ainda não funciona.
+- Ajustes de tela em janelas pequenas.
+- Não precisa atualizar o servidor para esta versão.
