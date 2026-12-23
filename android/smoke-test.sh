@@ -4,6 +4,10 @@ set -u
 pkg=com.morfy3d.screenflow
 # Logo após ligar o Android ainda está iniciando os próprios serviços.
 sleep 30
+# O APK já vem com o login do servidor: o teste não pode conectar nele. Corta a rede do emulador (o adb não usa a rede dele).
+adb root > /dev/null 2>&1
+timeout 60 adb wait-for-device
+adb shell "iptables -I OUTPUT ! -o lo -j DROP && ip6tables -I OUTPUT ! -o lo -j DROP" || { echo "FALHA: não consegui cortar a rede do emulador"; exit 1; }
 adb install -r ScreenFlow-Android.apk || exit 1
 adb logcat -c
 # Gravado ao vivo: se o emulador morrer, sobra o log até aquele instante.

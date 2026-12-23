@@ -130,6 +130,8 @@ jobs:
           ram-size: 4096M
           cores: 4
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -feature -Vulkan
+          # O emulador 37.3 caía ao desenhar a primeira tela do app; fica fixo na 36.1.
+          emulator-build: 13823996
           disable-animations: true
           script: sh android/smoke-test.sh
       - uses: actions/upload-artifact@v4
