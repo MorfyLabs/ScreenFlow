@@ -145,7 +145,7 @@ public sealed class PlayerPage : Page, IPlayerPrompts
             ConnectionState.WaitingApproval => "Aguardando o computador aceitar…",
             ConnectionState.Reconnecting => "Reconectando…\n" + _player.Message,
             ConnectionState.Error or ConnectionState.Closed => _player.Message.Length > 0 ? _player.Message : "Transmissão encerrada.",
-            ConnectionState.Connected when _player.AudioOnly => "Festa de música 🎧",
+            ConnectionState.Connected when _player.AudioOnly => session?.Media is { Available: true } m ? $"Festa de música 🎧\n{(m.Title.Length > 0 ? m.Title : m.AppName)}{(m.Artist.Length > 0 ? " · " + m.Artist : "")}" : "Festa de música 🎧",
             ConnectionState.Connected when stalled => VideoStallWatch.Title(_player.Stall!.Value) + "\n" + VideoStallWatch.Explanation(_player.Stall!.Value),
             ConnectionState.Connected => "Esperando a imagem…\nConectado. O primeiro quadro está a caminho.",
             _ => _player.Message.Length > 0 ? _player.Message : "Conectando…",
@@ -214,7 +214,12 @@ public sealed class PlayerPage : Page, IPlayerPrompts
                 line.AddView(bar, Kit.Weight());
                 line.AddView(Skip("+10 s", 10));
                 _footer.AddView(line, K2.Gap(4));
+                var position = Math.Clamp(session.MediaPosition, start, end);
+                _footer.AddView(K2.Text($"{VoiceNote.Clock((int)(position * 1000))} / {VoiceNote.Clock((int)(end * 1000))}", 11, 0xFFB0B4C4), K2.Gap(2));
             }
+            else if (session.RemoteState.CanControlMedia && MediaSeek.Explain(media) is { } why)
+                _footer.AddView(K2.Text(why, 11, 0xFFB0B4C4), K2.Gap(4));
+            if (_player.MediaNote is { } note) _footer.AddView(K2.Text(note, 11, K2.P.Accent), K2.Gap(2));
         }
 
         if (keyboard)
@@ -312,6 +317,12 @@ public sealed class PlayerPage : Page, IPlayerPrompts
                     _ = session.RequestAudioAppsAsync(excluded);
                 });
         }
+        // O volume do app que toca no PC (o mesmo controle do player do PC), só se o host deixa.
+        if (session.RemoteState.CanControlMedia && session.Media is { Available: true, Volume: { } hostVolume })
+        {
+            column.AddView(K2.Gap(12));
+            K2.Slider(column, "Volume do app no PC (vale para todos)", 0, 1, hostVolume, v => $"{v:P0}", v => _ = session.SendMediaCommandAsync(MediaCommandMessage.SetVolume, v));
+        }
         column.AddView(K2.Even(K2.Button(session.Volume > 0 ? "Silenciar" : "Ligar som", () => { _player.SetVolume(session.Volume > 0 ? 0 : 1); Refresh(); sheet.Dismiss(); }, ButtonKind.Secondary),
             K2.Button("Pronto", sheet.Dismiss)), K2.Gap(18));
         }).Show();
@@ -322,7 +333,7 @@ public sealed class PlayerPage : Page, IPlayerPrompts
         var session = _player.Session;
         var items = new List<(string, Action)>
         {
-            ("Qualidade", Quality),
+            ($"Qualidade · {(session is null ? "" : QualityMenu.Describe(session.RemoteState))}".TrimEnd(' ', '·'), Quality),
             ("Trocar de transmissão", () =>
             {
                 var live = Core.Computers.Now();
@@ -341,14 +352,10 @@ public sealed class PlayerPage : Page, IPlayerPrompts
     private void Quality()
     {
         if (_player.Session is not { } session) return;
-        var remote = session.RemoteState;
-        if (!remote.CanChangeQuality || remote.Resolutions.Length == 0) { Host.Toast("Este computador não deixa quem assiste mudar a qualidade."); return; }
-        var fps = remote.Fps > 0 ? remote.Fps : 30;
-        _k.Menu("Qualidade (vale para todos que assistem)",
-            remote.Resolutions.Select(r => ((r == remote.Resolution && !remote.Adaptive ? "● " : "") + r, (Action)(() => _ = session.RequestQualityAsync(r, fps, false))))
-                .Concat(remote.FrameRates.Select(f => ((f == remote.Fps && !remote.Adaptive ? "● " : "") + f + " FPS", (Action)(() => _ = session.RequestQualityAsync(remote.Resolution, f, false)))))
-                .Append(((remote.Adaptive ? "● " : "") + "Automática", () => _ = session.RequestQualityAsync(remote.Resolution, fps, true)))
-                .ToArray());
+        var choices = QualityMenu.Choices(session.RemoteState);
+        if (choices.Count == 0) { Host.Toast("Este computador não deixa quem assiste mudar a qualidade."); return; }
+        _k.Menu($"Qualidade · {QualityMenu.Describe(session.RemoteState)} (vale para todos que assistem)",
+            choices.Select(c => ((c.Current ? "● " : "") + c.Label, (Action)(() => _ = session.RequestQualityAsync(c.Resolution, c.Fps, c.Adaptive)))).ToArray());
     }
 
     // ───────────────────────── Vídeo ─────────────────────────

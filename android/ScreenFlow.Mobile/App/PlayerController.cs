@@ -49,6 +49,9 @@ public sealed class PlayerController : IAsyncDisposable
     public bool AudioOnly => (_session?.Config?.Mode ?? _target.Mode) == StreamMode.AudioOnly;
     public string? ControlNote { get; private set; }
     public bool WaitingControl { get; private set; }
+
+    /// <summary>Como terminou o último comando de mídia (busca, por exemplo), em português; some sozinho.</summary>
+    public string? MediaNote { get; private set; }
     public bool Controlling => _session?.ControlScope.HasFlag(RemoteControlScope.Mouse) == true || _session?.ControlScope.HasFlag(RemoteControlScope.Keyboard) == true;
     /// <summary>Só na conexão direta: pelo servidor o pedido não chega ao computador.</summary>
     public bool CanControl => ControlBlock is null;
@@ -115,6 +118,13 @@ public sealed class PlayerController : IAsyncDisposable
         });
         session.FirstFrame += track => _app.Post(() => { if (track == VideoTrack.Main) HasPicture = true; else HasCamera = true; _app.Raise(Topic.Player); });
         session.StallChanged += stall => _app.Post(() => { if (_session != session) return; Stall = stall; _app.Raise(Topic.Player); });
+        session.MediaResult += result => _app.Post(() =>
+        {
+            if (_session != session) return;
+            MediaNote = MediaSeek.Describe(result.Outcome);
+            _app.Raise(Topic.Player);
+            _ = ClearMediaNoteAsync(session, MediaNote);
+        });
         session.StatisticsUpdated += stats => _app.Post(() => { Statistics = stats; _app.Raise(Topic.Player); });
         session.ConfigChanged += _ => _app.Raise(Topic.Player);
         session.RemoteChanged += () => _app.Raise(Topic.Player);
@@ -154,6 +164,12 @@ public sealed class PlayerController : IAsyncDisposable
         ControlNote = null;
         _app.Raise(Topic.Player);
         return "O pedido não saiu. Tente de novo.";
+    }
+
+    private async Task ClearMediaNoteAsync(ViewerSession session, string note)
+    {
+        try { await Task.Delay(4000); } catch (OperationCanceledException) { return; }
+        _app.Post(() => { if (_session == session && MediaNote == note) { MediaNote = null; _app.Raise(Topic.Player); } });
     }
 
     /// <summary>Sem resposta do computador: o pedido não fica "Pedindo…" para sempre.</summary>

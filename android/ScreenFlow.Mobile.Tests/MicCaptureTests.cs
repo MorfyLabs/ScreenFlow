@@ -116,3 +116,53 @@ public class MicCaptureTests
     public void Snap_picks_the_nearest_standard_rate(double measured, int reported, int expected)
         => Assert.Equal(expected, MicCapture.Snap(measured, reported));
 }
+
+/// <summary>Da captura ao arquivo SFV1: o que o PC vai abrir tem que durar o que a pessoa falou e soar no tom certo.</summary>
+public class VoiceNoteEndToEndTests
+{
+    private sealed class FakeMic(int actualRate, int channels, int reportedChannels, double tone, double seconds) : ScreenFlow.Infrastructure.Room.IVoiceInput
+    {
+        public string Description => "microfone de teste";
+        public event Action<float[]>? FrameReady;
+        public void Start()
+        {
+            var capture = new MicCapture(48_000, reportedChannels, f => FrameReady?.Invoke(f), holdMs);
+            var block = new float[480 * channels];
+            long position = 0;
+            for (var b = 0; b < (int)(seconds * actualRate / 480); b++)
+            {
+                for (var i = 0; i < 480; i++)
+                    for (var c = 0; c < channels; c++) block[i * channels + c] = (float)(0.5 * Math.Sin(2 * Math.PI * tone * (position + i) / actualRate));
+                position += 480;
+                capture.Push(block, position * 1_000_000L / actualRate);
+            }
+        }
+        private readonly int holdMs = 300;
+        public void Dispose() { }
+    }
+
+    private static (double Seconds, double Hz, int FrameMs, int Rate) Record(int actualRate, int channels, int reportedChannels)
+    {
+        var recorder = new ScreenFlow.Infrastructure.Room.VoiceNoteRecorder(new FakeMic(actualRate, channels, reportedChannels, 440, 3), autoGain: false);
+        recorder.Start();
+        var note = recorder.Finish() ?? throw new InvalidOperationException("gravação curta demais");
+        var parsed = ScreenFlow.Core.Media.VoiceNote.TryDecode(note.Data) ?? throw new InvalidOperationException("SFV1 inválido");
+        var pcm = ScreenFlow.Infrastructure.Room.VoiceNoteAudio.Decode(parsed);
+        var crossings = 0;
+        for (var i = 1; i < pcm.Length; i++) if (pcm[i - 1] < 0 && pcm[i] >= 0) crossings++;
+        return (pcm.Length / 48_000.0, crossings / (pcm.Length / 48_000.0), ScreenFlow.Core.Media.VoiceNote.FrameMs, ScreenFlow.Core.Media.VoiceNote.SampleRate);
+    }
+
+    [Theory]
+    [InlineData(48_000, 1, 1)] // aparelho certo
+    [InlineData(24_000, 1, 1)] // entrega a metade da taxa
+    [InlineData(44_100, 1, 1)] // entrega 44,1 kHz
+    [InlineData(48_000, 2, 1)] // entrega estéreo dizendo que é mono
+    public void The_sfv1_note_lasts_as_long_as_the_speech_and_keeps_the_pitch(int actualRate, int channels, int reportedChannels)
+    {
+        var (seconds, hz, frameMs, rate) = Record(actualRate, channels, reportedChannels);
+        Assert.Equal((20, 48_000), (frameMs, rate));          // o formato que o PC espera: Opus 48 kHz mono, quadros de 20 ms
+        Assert.InRange(seconds, 2.9, 3.1);                    // 3 s falados = 3 s no arquivo (antes: 6 s em câmera lenta)
+        Assert.InRange(hz, 425, 455);                         // o tom de 440 Hz volta como 440 Hz (antes: 220 Hz, voz grossa)
+    }
+}
