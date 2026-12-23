@@ -26,6 +26,8 @@ pub struct RemoteControlRequest {
     pub at: i64,
     pub address: Option<String>,
     pub identity_verified: bool,
+    /// A chave pública de quem pede, já conferida pela assinatura desta conexão. É o que "sempre permitir" reconhece.
+    pub key: Option<Vec<u8>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

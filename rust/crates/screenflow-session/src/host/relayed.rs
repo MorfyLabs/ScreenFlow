@@ -28,7 +28,7 @@ const OPENING: Duration = Duration::from_secs(10);
 
 enum State {
     Opening(Box<Pending>),
-    Open { channel: Box<Channel>, name: String, member: Option<Uuid> },
+    Open { channel: Box<Channel>, name: String, member: Option<Uuid>, key: Vec<u8> },
 }
 
 struct Peer {
@@ -104,13 +104,13 @@ pub(crate) fn on_tunnel(inner: &Arc<Inner>, conn: &Arc<Conn>, tunnel: Tunnel) {
                     (None, format!("{claimed} (código {})", signer::fingerprint(&key)))
                 }
             };
-            relayed.peers.insert(peer, Peer { id, state: State::Open { channel: Box::new(channel), name, member }, heard: Instant::now() });
+            relayed.peers.insert(peer, Peer { id, state: State::Open { channel: Box::new(channel), name, member, key }, heard: Instant::now() });
             drop(relayed);
             inner.emit(HostEvent::ViewersChanged);
         }
         Frame::Sealed { sequence, data } => {
             let Some(entry) = relayed.peers.get_mut(&peer) else { return };
-            let State::Open { channel, name, member } = &mut entry.state else { return };
+            let State::Open { channel, name, member, key } = &mut entry.state else { return };
             let Some(message) = channel.open(sequence, &data).and_then(|plain| serde_json::from_slice::<ControlMessage>(&plain).ok()) else {
                 log::warn(&format!("Controle remoto de {name} encerrado: quadro recusado."));
                 let id = entry.id;
@@ -121,7 +121,7 @@ pub(crate) fn on_tunnel(inner: &Arc<Inner>, conn: &Arc<Conn>, tunnel: Tunnel) {
                 return inner.emit(HostEvent::ViewersChanged);
             };
             entry.heard = Instant::now();
-            let (id, member, name) = (entry.id, *member, name.clone());
+            let (id, member, name, key) = (entry.id, *member, name.clone(), key.clone());
             let Some(control) = inner.remote_input() else { return };
             match message {
                 ControlMessage::Ping(ping) => {
@@ -145,6 +145,7 @@ pub(crate) fn on_tunnel(inner: &Arc<Inner>, conn: &Arc<Conn>, tunnel: Tunnel) {
                         at: super::viewer::epoch_ms(),
                         address: None,
                         identity_verified: member.is_some(),
+                        key: Some(key),
                     }));
                 }
                 ControlMessage::ControlInput(input) => {

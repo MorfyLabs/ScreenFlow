@@ -1129,6 +1129,9 @@ pub struct ControlRow {
     pub duration: usize,
     pub granted: bool,
     pub asked: bool,
+    /// A chave desta pessoa (já conferida): sem ela não dá para "sempre permitir".
+    pub key: Option<String>,
+    pub always: bool,
 }
 
 #[derive(Default)]
@@ -1141,10 +1144,16 @@ pub struct ControlView {
     /// O que aparece sem ninguém na lista.
     pub empty: &'static str,
     pub history: Vec<String>,
+    /// Quem controla sem perguntar: chave e nome.
+    pub trusted: Vec<(String, String)>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ControlAction {
+    /// Marcar ou desmarcar "sempre permitir" para quem está na lista.
+    Always(Uuid, bool),
+    /// Tirar alguém do "sempre permitir" (pela chave).
+    Forget(String),
     Close,
     Grant(Uuid),
     Deny(Uuid),
@@ -1163,7 +1172,7 @@ pub fn show_control(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, view:
         tile: Tile::Pink,
         glyph: "\u{E7F4}",
         title: "Controle remoto do seu PC",
-        message: "Quem você liberar mexe no seu PC como se estivesse na frente dele. Ninguém liga isso sozinho e você corta quando quiser. Tecla de pânico (corta todo mundo, até o controle de jogo e com jogo em tela cheia): Ctrl+Alt+F12.",
+        message: "Quem você liberar mexe no seu PC como se estivesse na frente dele. Só entra sem perguntar quem você marcar em \"Sempre permitir\", e você corta quando quiser. Tecla de pânico (corta todo mundo, até o controle de jogo e com jogo em tela cheia): Ctrl+Alt+F12.",
         confirm: "",
         cancel: "Fechar",
         width: 580.0,
@@ -1191,6 +1200,17 @@ pub fn show_control(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, view:
                     check_box(ui, theme, gradients, Rect::from_min_size(rect.min + vec2(0.0, 2.0), vec2(20.0, 20.0)), *on);
                     widgets::text(ui, pos2(x + 28.0, line.center().y), Align2::LEFT_CENTER, label, font(13.0, Weight::Regular), solid(theme, "Text"));
                     x += w + 18.0;
+                }
+                if row.key.is_some() {
+                    ui.add_space(10.0);
+                    let label = "Sempre permitir o controle total (não perguntar mais)";
+                    let (line, _) = ui.allocate_exact_size(vec2(ui.available_width(), 24.0), Sense::hover());
+                    let rect = Rect::from_min_size(line.min, vec2(28.0 + widgets::text_width(ui, label, font(13.0, Weight::Regular)), 24.0));
+                    if widgets::hit(ui, rect).clicked() {
+                        actions.push(ControlAction::Always(row.id, !row.always));
+                    }
+                    check_box(ui, theme, gradients, Rect::from_min_size(rect.min + vec2(0.0, 2.0), vec2(20.0, 20.0)), row.always);
+                    widgets::text(ui, pos2(line.min.x + 28.0, line.center().y), Align2::LEFT_CENTER, label, font(13.0, Weight::Regular), solid(theme, "Text"));
                 }
                 ui.add_space(12.0);
                 let (line, _) = ui.allocate_exact_size(vec2(ui.available_width(), 38.0), Sense::hover());
@@ -1247,6 +1267,19 @@ pub fn show_control(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, view:
                 let rect = Rect::from_min_size(pos2(x, line.min.y), vec2(widgets::button_width(ui, "Cortar tudo agora", 13.0, 16.0), 38.0));
                 if dialog::danger_button(ui, theme, rect, "Cortar tudo agora") {
                     actions.push(ControlAction::CutAll);
+                }
+            }
+            ui.add_space(12.0);
+        }
+        if !view.trusted.is_empty() {
+            form::label(ui, theme, "Entram sem perguntar");
+            for (key, name) in &view.trusted {
+                let (line, _) = ui.allocate_exact_size(vec2(ui.available_width(), 36.0), Sense::hover());
+                widgets::text(ui, pos2(line.min.x, line.center().y), Align2::LEFT_CENTER, name, font(13.0, Weight::Regular), solid(theme, "Text"));
+                let w = widgets::button_width(ui, "Remover", 13.0, 16.0);
+                let rect = Rect::from_min_size(pos2(line.max.x - w, line.min.y + 1.0), vec2(w, 34.0));
+                if widgets::button(ui, theme, rect, "Remover", 13.0).clicked() {
+                    actions.push(ControlAction::Forget(key.clone()));
                 }
             }
             ui.add_space(12.0);

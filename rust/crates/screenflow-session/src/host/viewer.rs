@@ -563,6 +563,7 @@ fn control_loop(inner: &Arc<Inner>, viewer: &Arc<RemoteViewer>, reader: &mut Rea
                         at: epoch_ms(),
                         address: Some(viewer.address.clone()),
                         identity_verified: viewer.member.is_some(),
+                        key: viewer.member_key.clone(),
                     }));
                 } else {
                     // (1.6.3) Antes o pedido sumia em silêncio e quem pediu ficava esperando para sempre.
