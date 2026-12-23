@@ -463,6 +463,14 @@ impl ControlGrant {
     pub const NOTE_DENIED: &str = "denied";
 }
 
+/// (2.0.3) A vibração que o jogo pediu ao controle virtual (motor pesado e motor leve). Zeros: parar.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Rumble {
+    pub large: u8,
+    pub small: u8,
+}
+
 /// Pedido para controlar o PC de quem transmite.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ControlRequest {
@@ -550,6 +558,7 @@ pub enum ControlMessage {
     #[serde(rename = "ctlask")] ControlRequest(ControlRequest),
     #[serde(rename = "ctlinput")] ControlInput(ControlInput),
     #[serde(rename = "tunnel")] Tunnel(Tunnel),
+    #[serde(rename = "rumble")] Rumble(Rumble),
 }
 
 const KNOWN_TYPES: &[&str] = &[

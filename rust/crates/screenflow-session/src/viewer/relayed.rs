@@ -105,6 +105,10 @@ impl Inner {
                         drop(guard);
                         self.set_control_grant(&grant);
                     }
+                    Some(ControlMessage::Rumble(rumble)) => {
+                        drop(guard);
+                        self.set_rumble(rumble);
+                    }
                     Some(_) => {}
                     None => {
                         relayed.channel = None;

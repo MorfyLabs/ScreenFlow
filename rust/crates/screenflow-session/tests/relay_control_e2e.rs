@@ -5,7 +5,7 @@ mod support;
 
 use screenflow_control::event::{GamepadState, RemoteInputEvent, RemoteInputKind};
 use screenflow_control::gate::RemoteControlScope;
-use screenflow_control::host::{InputInjector, RemoteControlHost, VirtualPad, VirtualPadFactory};
+use screenflow_control::host::{InputInjector, RemoteControlHost, RumbleSink, VirtualPad, VirtualPadFactory};
 use screenflow_media::quality::VideoCodec;
 use screenflow_security::signer::SpaceSigner;
 use screenflow_server::options::ServerOptions;
@@ -46,17 +46,23 @@ impl Injector {
     }
 }
 
-struct Pad(Arc<Mutex<Vec<GamepadState>>>);
+struct Pad(Arc<Mutex<Vec<GamepadState>>>, Rumbles);
+
+type Rumbles = Arc<Mutex<Vec<RumbleSink>>>;
 
 impl VirtualPad for Pad {
     fn submit(&mut self, state: GamepadState) -> Result<(), String> {
         self.0.lock().unwrap().push(state);
         Ok(())
     }
+
+    fn on_rumble(&mut self, rumble: RumbleSink) {
+        self.1.lock().unwrap().push(rumble);
+    }
 }
 
 #[derive(Clone, Default)]
-struct Pads(Arc<Mutex<Vec<GamepadState>>>);
+struct Pads(Arc<Mutex<Vec<GamepadState>>>, Rumbles);
 
 impl VirtualPadFactory for Pads {
     fn driver_available(&self) -> bool {
@@ -64,7 +70,7 @@ impl VirtualPadFactory for Pads {
     }
 
     fn create(&self) -> Option<Box<dyn VirtualPad>> {
-        Some(Box::new(Pad(self.0.clone())))
+        Some(Box::new(Pad(self.0.clone(), self.1.clone())))
     }
 }
 
@@ -272,6 +278,20 @@ fn keyboard_mouse_and_gamepad_reach_the_host_only_as_granted() {
     friend.send_control_input(&[RemoteInputEvent::key(W, 0x11, true, false), RemoteInputEvent::gamepad(pad)]);
     wait_until("a tecla e o controle", || host.injector.keys(true) == 1 && host.pads.0.lock().unwrap().contains(&pad));
 
+    // O jogo vibra o controle virtual: chega em quem está com o controle na mão, e só nele.
+    host.pads.1.lock().unwrap()[0](200, 60);
+    wait_until("a vibração", || friend.rumble() == (200, 60));
+    assert_eq!(stranger.rumble(), (0, 0));
+    host.pads.1.lock().unwrap()[0](0, 0);
+    wait_until("parar de vibrar", || friend.rumble() == (0, 0));
+    host.pads.1.lock().unwrap()[0](90, 90);
+    wait_until("vibrando de novo", || friend.rumble() == (90, 90));
+    host.session.revoke_control(id, true);
+    wait_until("cortar para a vibração", || friend.rumble() == (0, 0) && friend.control_scope().is_none());
+    host.session.grant_control(id, RemoteControlScope::ALL, None).unwrap();
+    wait_until("liberado de novo", || friend.control_scope() == RemoteControlScope::ALL);
+    friend.send_control_input(&[RemoteInputEvent::key(W, 0x11, true, false)]);
+
     // Outra pessoa não usa a liberação de quem foi liberado.
     stranger.send_control_input(&[RemoteInputEvent::mouse_button(0, true)]);
     assert!(stranger.request_control(RemoteControlScope::ALL));
@@ -282,15 +302,16 @@ fn keyboard_mouse_and_gamepad_reach_the_host_only_as_granted() {
     settle();
     assert_eq!(host.injector.clicks(), 1);
 
+    let released = host.injector.keys(false);
     // Parado com a tecla apertada, o canal continua vivo (sinal a cada segundo).
     std::thread::sleep(Duration::from_secs(6));
-    assert_eq!(host.injector.keys(false), 0, "não soltou a tecla de quem continua lá");
-    friend.send_control_input(&[RemoteInputEvent::mouse_button(0, true), RemoteInputEvent::mouse_button(0, false)]);
+    assert_eq!(host.injector.keys(false), released, "soltou a tecla de quem continua lá");
+    friend.send_control_input(&[RemoteInputEvent::mouse_move(20000, 20000), RemoteInputEvent::mouse_button(0, true), RemoteInputEvent::mouse_button(0, false)]);
     wait_until("o clique depois da pausa", || host.injector.clicks() == 2);
 
     // Saiu com a tecla apertada: o host solta.
     friend.stop();
-    wait_until("a tecla solta", || host.injector.keys(false) >= 1);
+    wait_until("a tecla solta", || host.injector.keys(false) > released);
     wait_until("sair da lista", || !host.session.relayed_viewers().iter().any(|v| v.id == id));
 
     stranger.stop();

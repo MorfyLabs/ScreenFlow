@@ -30,7 +30,7 @@ use screenflow_net::gate::{ConnectionGate, FailureThrottle};
 use screenflow_net::sender::MediaSender;
 use screenflow_protocol::clock::{now_us, RateMeter};
 use screenflow_protocol::control::{
-    AudioApps, Bye, ControlGrant, ControlMessage, MediaCommandResult, MediaState, RemoteState, StreamConfig, StreamMode,
+    AudioApps, Bye, ControlGrant, Rumble, ControlMessage, MediaCommandResult, MediaState, RemoteState, StreamConfig, StreamMode,
 };
 use screenflow_protocol::discovery::{DiscoveryAnnouncement, APP_NAME};
 use screenflow_protocol::media::MediaPacketType;
@@ -510,6 +510,18 @@ impl HostSession {
 
     /// O controle remoto de quem transmite (nada: o app não liga o recurso). Nada é liberado ao ligar.
     pub fn set_remote_input(&self, control: Option<Arc<RemoteControlHost>>) {
+        if let Some(control) = &control {
+            // (2.0.3) O jogo vibrou o controle virtual: volta para o controle que a pessoa tem na mão.
+            let inner = Arc::downgrade(&self.inner);
+            control.on_rumble(move |viewer_id, large, small| {
+                let Some(inner) = inner.upgrade() else { return };
+                let rumble = ControlMessage::Rumble(Rumble { large, small });
+                if let Some(viewer) = inner.viewer(viewer_id).filter(|v| v.rumble) {
+                    viewer.send(&rumble);
+                }
+                relayed::send_to(&inner, viewer_id, &rumble);
+            });
+        }
         *self.inner.remote_input.write().unwrap_or_else(|e| e.into_inner()) = control;
     }
 

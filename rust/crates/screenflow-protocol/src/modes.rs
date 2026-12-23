@@ -104,3 +104,5 @@ mod tests {
 /// (2.0.3) O controle remoto passa pelo servidor, cifrado entre as duas pontas. Quem transmite diz no Publish, o
 /// servidor no PublishAccepted e no Welcome, e quem assiste no Hello.
 pub const FEATURE_RELAY_CONTROL: &str = "relay-control";
+/// (2.0.3) Quem assiste sabe tremer o controle de jogo dele com o que o jogo manda para o controle virtual.
+pub const FEATURE_RUMBLE: &str = "rumble";

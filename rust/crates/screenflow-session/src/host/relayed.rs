@@ -209,6 +209,20 @@ pub(crate) fn find(inner: &Inner, id: Uuid) -> Option<(String, Option<Uuid>)> {
     })
 }
 
+/// Manda uma mensagem selada a quem tem este número, se for do controle pelo servidor.
+pub(crate) fn send_to(inner: &Inner, id: Uuid, message: &ControlMessage) {
+    let mut relayed = lock(&inner.relayed);
+    let Some(conn) = relayed.conn.clone() else { return };
+    for (number, peer) in relayed.peers.iter_mut() {
+        if peer.id == id
+            && let State::Open { channel, .. } = &mut peer.state
+            && let Some(frame) = seal(channel, message)
+        {
+            send(&conn, number, &frame);
+        }
+    }
+}
+
 /// Conta a uma pessoa (ou a todas, sem número) o que está liberado para ela agora.
 pub(crate) fn tell(inner: &Inner, id: Option<Uuid>, note: Option<&str>) {
     let control = inner.remote_input();

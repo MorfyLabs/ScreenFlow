@@ -23,7 +23,7 @@ use screenflow_net::conn::{Conn, Reader};
 use screenflow_net::local_networks;
 use screenflow_protocol::clock::now_us;
 use screenflow_protocol::control::{
-    framing, AudioApps, AudioAppsRequest, Auth, Bye, Challenge, ControlGrant, ControlInput, ControlMessage, ControlRequest, FramingError, Hello,
+    framing, AudioApps, AudioAppsRequest, Auth, Bye, Challenge, ControlGrant, ControlInput, ControlMessage, ControlRequest, Rumble, FramingError, Hello,
     MediaCommand, MediaCommandResult, MediaState, QualityRequest, Received, Rejected, RemoteState, StreamConfig, StreamMode,
 };
 use screenflow_protocol::{modes, remote};
@@ -38,7 +38,7 @@ use screenflow_security::{b64, session, PROTOCOL_VERSION};
 use screenflow_settings::settings::DEFAULT_CONTROL_PORT;
 use std::io;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpStream, ToSocketAddrs};
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -299,6 +299,8 @@ pub(crate) struct Inner {
     input_send: Mutex<()>,
     control_scope: AtomicU8,
     relative_mouse: AtomicBool,
+    /// A vibração pedida agora (pesado no byte de cima, leve no de baixo).
+    rumble: AtomicU16,
     volume: Mutex<f32>,
     speaker_id: Mutex<Option<String>>,
     receive_audio: AtomicBool,
@@ -391,10 +393,19 @@ impl Inner {
             scope = 0;
         }
         self.relative_mouse.store(scope != 0 && grant.relative_mouse, Ordering::SeqCst);
+        if !RemoteControlScope(scope).has(RemoteControlScope::GAMEPAD) {
+            self.rumble.store(0, Ordering::SeqCst);
+        }
         let changed = self.control_scope.swap(scope, Ordering::SeqCst) != scope;
         if changed || grant.note.is_some() {
             let note = grant.note.clone().filter(|n| n.chars().count() <= 64);
             self.emit(ViewerEvent::ControlChanged(RemoteControlScope(scope), note));
+        }
+    }
+
+    pub(super) fn set_rumble(&self, rumble: Rumble) {
+        if RemoteControlScope(self.control_scope.load(Ordering::SeqCst)).has(RemoteControlScope::GAMEPAD) {
+            self.rumble.store(u16::from_be_bytes([rumble.large, rumble.small]), Ordering::SeqCst);
         }
     }
 
@@ -458,6 +469,7 @@ impl ViewerSession {
             relayed: Mutex::new(None),
             control_scope: AtomicU8::new(0),
             relative_mouse: AtomicBool::new(false),
+            rumble: AtomicU16::new(0),
             receive_audio: AtomicBool::new(true),
             audio: Mutex::new(None),
             host_keys: Mutex::new(host_keys),
@@ -656,6 +668,12 @@ impl ViewerSession {
     /// (2.0.3) Quem transmite entende o movimento relativo (o modo de jogo do mouse).
     pub fn relative_mouse_available(&self) -> bool {
         self.inner.relative_mouse.load(Ordering::SeqCst)
+    }
+
+    /// (2.0.3) A vibração que o jogo está pedindo (motor pesado, motor leve). Zeros sem o controle de jogo liberado.
+    pub fn rumble(&self) -> (u8, u8) {
+        let [large, small] = self.inner.rumble.load(Ordering::SeqCst).to_be_bytes();
+        (large, small)
     }
 
     /// Conectado a um host que entende o controle remoto do PC.
@@ -978,6 +996,7 @@ fn handshake_and_run(
             if inner.options.signer.is_some() {
                 features.push(modes::FEATURE_RELAY_CONTROL.into());
             }
+            features.push(modes::FEATURE_RUMBLE.into());
             features
         }),
         stream_id: options.stream_id.clone(),

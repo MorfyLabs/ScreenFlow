@@ -35,7 +35,16 @@ pub trait InputInjector: Send + Sync {
 /// Um controle virtual de Xbox 360 no PC do host. Sai do Windows quando é solto (`Drop`).
 pub trait VirtualPad: Send {
     fn submit(&mut self, state: GamepadState) -> Result<(), String>;
+
+    /// (2.0.3) Avisa a vibração que o jogo pedir (motor pesado e motor leve), de outra thread, nunca de dentro do
+    /// [`Self::submit`].
+    fn on_rumble(&mut self, _rumble: RumbleSink) {}
 }
+
+/// Recebe a vibração de um controle virtual.
+pub type RumbleSink = Box<dyn FnMut(u8, u8) + Send>;
+/// Para onde vai a vibração: de quem é o controle, motor pesado e motor leve.
+pub type RumbleListener = Arc<dyn Fn(Uuid, u8, u8) + Send + Sync>;
 
 /// Cria controles virtuais (precisa do ViGEmBus instalado).
 pub trait VirtualPadFactory: Send + Sync {
@@ -232,6 +241,7 @@ struct Ctx<'a> {
     area: Option<&'a AreaSource>,
     version: &'a AtomicI64,
     clock: &'a (dyn Fn() -> i64 + Send + Sync),
+    rumble: &'a Arc<Mutex<Option<RumbleListener>>>,
 }
 
 impl Ctx<'_> {
@@ -320,6 +330,19 @@ impl State {
         }
         self.next_pad_create = now + PAD_CREATE_SPACING_MS;
         entry.pad = ctx.pads.create();
+        if let Some(pad) = entry.pad.as_mut() {
+            let (id, listener) = (entry.id, ctx.rumble.clone());
+            let mut last = (0, 0);
+            pad.on_rumble(Box::new(move |large, small| {
+                if (large, small) != last {
+                    last = (large, small);
+                    let to = listener.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
+                    if let Some(to) = to {
+                        to(id, large, small);
+                    }
+                }
+            }));
+        }
         if entry.pad.is_none() {
             entry.next_pad_try = now + 5_000;
         }
@@ -513,6 +536,7 @@ pub struct RemoteControlHost {
     state: Mutex<State>,
     pointer_version: AtomicI64,
     changed: Mutex<Option<Listener>>,
+    rumble: Arc<Mutex<Option<RumbleListener>>>,
 }
 
 impl RemoteControlHost {
@@ -541,6 +565,7 @@ impl RemoteControlHost {
             }),
             pointer_version: AtomicI64::new(0),
             changed: Mutex::new(None),
+            rumble: Arc::default(),
         }
     }
 
@@ -561,6 +586,11 @@ impl RemoteControlHost {
         *self.changed.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(listener));
     }
 
+    /// (2.0.3) Quem recebe a vibração dos controles virtuais.
+    pub fn on_rumble(&self, listener: impl Fn(Uuid, u8, u8) + Send + Sync + 'static) {
+        *self.rumble.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(listener));
+    }
+
     fn notify(&self) {
         let listener = self.changed.lock().unwrap_or_else(|e| e.into_inner()).clone();
         if let Some(listener) = listener {
@@ -573,7 +603,7 @@ impl RemoteControlHost {
     }
 
     fn ctx(&self) -> Ctx<'_> {
-        Ctx { injector: &*self.injector, pads: &*self.pads, area: self.area.as_ref(), version: &self.pointer_version, clock: &*self.clock }
+        Ctx { injector: &*self.injector, pads: &*self.pads, area: self.area.as_ref(), version: &self.pointer_version, clock: &*self.clock, rumble: &self.rumble }
     }
 
     pub fn gamepad_driver_available(&self) -> bool {

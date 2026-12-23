@@ -65,6 +65,8 @@ pub(crate) struct RemoteViewer {
     pub supports_media_seek: bool,
     /// Entende o controle remoto do PC (1.6.0).
     pub remote_input: bool,
+    /// (2.0.3) Sabe vibrar o controle dela.
+    pub rumble: bool,
     input: InputSealer,
     pub limiter: Mutex<RequestLimiter>,
     pub retransmit: Mutex<RetransmitBudget>,
@@ -384,6 +386,7 @@ pub(crate) fn serve_viewer(inner: &Arc<Inner>, peer: &Peer, reader: &mut Reader,
         remote: remote_control,
         supports_media_seek: remote_control && hello.supports(modes::FEATURE_MEDIA_SEEK),
         remote_input: hello.supports(modes::FEATURE_REMOTE_INPUT),
+        rumble: hello.supports(modes::FEATURE_RUMBLE),
         input: InputSealer::new(&key[..]),
         hello: Mutex::new(hello),
         is_server,

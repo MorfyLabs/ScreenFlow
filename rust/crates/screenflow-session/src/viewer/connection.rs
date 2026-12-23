@@ -306,6 +306,7 @@ impl Active {
                 ControlMessage::MediaCommandResult(result) => self.inner.emit(ViewerEvent::MediaResult(result)),
                 ControlMessage::ControlGrant(grant) if !self.inner.options.via_server => self.inner.set_control_grant(&grant),
                 ControlMessage::Tunnel(tunnel) => self.inner.on_tunnel(&self.conn, tunnel),
+                ControlMessage::Rumble(rumble) if !self.inner.options.via_server => self.inner.set_rumble(rumble),
                 ControlMessage::Bye(bye) if bye.can_resume() => return Err(Failure::HostLeft(bye)),
                 ControlMessage::Bye(bye) => return Err(Failure::Rejected { code: "bye".into(), message: bye.reason }),
                 _ => {}
