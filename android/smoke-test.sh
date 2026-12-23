@@ -23,6 +23,16 @@ tap() {
   adb shell input tap $((($1 + $3) / 2)) $((($2 + $4) / 2))
   sleep 3
 }
+# A primeira miniatura do seletor do Android (ela não tem nome na tela).
+tap_thumb() {
+  adb shell rm -f /sdcard/ui.xml
+  adb shell uiautomator dump /sdcard/ui.xml
+  bounds=$(adb shell cat /sdcard/ui.xml | tr '>' '\n' | grep 'id/icon_thumb"' | head -1 | sed -n 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]".*/\1 \2 \3 \4/p')
+  if [ -z "$bounds" ]; then echo "(opcional) sem miniatura no seletor"; return 0; fi
+  set -- $bounds
+  adb shell input tap $((($1 + $3) / 2)) $((($2 + $4) / 2))
+  sleep 3
+}
 shot() { adb exec-out screencap -p > "smoke-$1.png" || true; }
 missing=0
 alive() {
@@ -57,7 +67,7 @@ adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:
 tap "Seu perfil" optional
 tap "Trocar foto" optional
 shot seletor
-tap "smoke-foto.png" optional
+tap_thumb
 # Se o seletor do Android continuar na frente, volta para o app.
 adb shell dumpsys window | grep mCurrentFocus | grep -q $pkg || adb shell input keyevent KEYCODE_BACK
 sleep 3

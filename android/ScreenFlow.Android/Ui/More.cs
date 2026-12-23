@@ -179,7 +179,7 @@ public sealed class ProfilePage : ScrollPage
 
     private static string UserStatusText(UserStatus status) => status.ToString() switch
     {
-        "Available" => "Disponível", "Away" => "Ausente", "Busy" or "DoNotDisturb" => "Não perturbe", "Invisible" => "Invisível", var other => other,
+        "Available" => "Disponível", "Away" or "Idle" => "Ausente", "Busy" or "DoNotDisturb" => "Não perturbe", "Invisible" => "Invisível", var other => other,
     };
 }
 
