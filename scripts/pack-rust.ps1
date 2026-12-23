@@ -25,6 +25,8 @@ New-Item -ItemType Directory -Force -Path (Join-Path $Destination "ffmpeg"), (Jo
 Copy-Item (Join-Path $root "rust/target/release/ScreenFlow.exe") $Destination
 Copy-Item (Join-Path $root "rust/target/release/ScreenFlow-Transcrever.exe") $Destination
 Copy-Item (Join-Path $root "installer/licencas/*") (Join-Path $Destination "licenses")
+Copy-Item (Join-Path $root "LICENSE") (Join-Path $Destination "licenses/ScreenFlow-LICENSE.txt")
+Copy-Item (Join-Path $root "TERMOS.md") (Join-Path $Destination "licenses/ScreenFlow-TERMOS.txt")
 Copy-Item (Join-Path $root "third_party/native/*.dll") $Destination
 Copy-Item (Join-Path $root "third_party/native/licenses/*") (Join-Path $Destination "licenses")
 Copy-Item (Join-Path $root "rust/crates/screenflow-app/assets/fonts/OFL.txt") (Join-Path $Destination "licenses/Inter-OFL.txt")

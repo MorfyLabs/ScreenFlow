@@ -30,6 +30,8 @@ pub enum UpdatesAction {
     Auto(bool),
     /// A página dos releases no navegador.
     OpenReleases,
+    /// Os termos de uso no navegador.
+    OpenTerms,
 }
 
 /// O que a tela mostra.
@@ -347,6 +349,10 @@ fn preferences(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, view: &Upd
         ui.add_space(12.0);
         if form::link(ui, theme, "Ver todas as versões no GitHub", 14.0).clicked() {
             actions.push(UpdatesAction::OpenReleases);
+        }
+        ui.add_space(8.0);
+        if form::link(ui, theme, "Termos de uso e privacidade", 14.0).clicked() {
+            actions.push(UpdatesAction::OpenTerms);
         }
     });
 }

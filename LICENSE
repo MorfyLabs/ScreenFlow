@@ -1,0 +1,22 @@
+Licença do ScreenFlow
+
+Copyright (c) 2026 MorfyLabs. Todos os direitos reservados.
+
+1. Você pode baixar, instalar e usar o ScreenFlow de graça, para uso pessoal ou no trabalho, nos aparelhos que quiser.
+
+2. Você pode repassar o instalador oficial, sem alterar nada nele e sem cobrar.
+
+3. Sem autorização escrita da MorfyLabs, você não pode:
+   a) copiar, modificar ou distribuir o código-fonte, no todo ou em parte;
+   b) distribuir versões modificadas do programa;
+   c) vender, alugar ou cobrar pelo programa ou por partes dele;
+   d) usar o nome ou o logotipo do ScreenFlow em outro produto.
+
+4. O código publicado no GitHub pode ser lido ali, e o GitHub permite criar uma cópia (fork) dentro do próprio GitHub,
+   conforme os termos dele. Isso não dá nenhum dos direitos do item 3.
+
+5. Componentes de terceiros continuam sob as licenças deles (docs/TERCEIROS.md e a pasta "licenses" da instalação).
+   Esta licença não tira nenhum direito que essas licenças dão sobre esses componentes.
+
+6. O programa é fornecido como está, sem garantia de qualquer tipo, na medida permitida pela lei. O uso segue também os
+   Termos de Uso e Privacidade (TERMOS.md). Esta licença segue a lei brasileira.

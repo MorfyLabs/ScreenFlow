@@ -10,7 +10,7 @@
     <img src="https://img.shields.io/badge/Rust-stable-000000?style=for-the-badge&logo=rust&logoColor=white" alt="Rust" />
     <img src="https://img.shields.io/badge/Windows-10%20%2F%2011-0078D4?style=for-the-badge&logo=windows&logoColor=white" alt="Windows 10 e 11" />
     <img src="https://img.shields.io/badge/Android-8%2B-3DDC84?style=for-the-badge&logo=android&logoColor=white" alt="Android 8 ou mais novo" />
-    <img src="https://img.shields.io/badge/license-not%20declared-red?style=for-the-badge" alt="Licença do projeto não declarada" />
+    <img src="https://img.shields.io/badge/license-free%20to%20use%2C%20closed-2EE6A6?style=for-the-badge" alt="Uso grátis, código fechado" />
   </p>
 
   <p>
@@ -80,3 +80,11 @@ Desenvolvido por **KaykyFerro**. O repositório oficial é o da **MorfyLabs**.
 <p align="center">
   <sub>ScreenFlow · sua tela, seu áudio, sua sala.</sub>
 </p>
+
+## Termos de uso
+
+Ao instalar ou usar o ScreenFlow você concorda com os [Termos de Uso e Privacidade](TERMOS.md).
+
+## Licença
+
+Uso gratuito, código fechado: veja [LICENSE](LICENSE). © 2026 MorfyLabs.

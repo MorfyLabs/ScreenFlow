@@ -17,8 +17,12 @@
 #define ServerRoomPort "47812"
 ; O que o instalador pede ao ScreenFlow (StartupOptions.cs): o app lê na próxima vez que abrir e apaga o arquivo.
 #define RequestsFile "{localappdata}\ScreenFlow\instalador.txt"
+; Aceite dos termos na instalação: o app não pergunta de novo. O número é o de TERMS_VERSION no app.
+#define TermsFile "{localappdata}\ScreenFlow\termos.txt"
 
 [Setup]
+; Termos de uso: a tela de aceite da instalação (a atualização feita pelo app é silenciosa; o app mostra os termos ao abrir).
+LicenseFile=..\TERMOS.md
 ; Mesmo AppId da versão anterior (ScreenFlow Remote) para atualizar no lugar.
 AppId={{C67E4FCB-DF9E-4E61-AFC2-8E70F66AA5B0}
 AppName={#MyAppName}
@@ -42,7 +46,14 @@ SetupIconFile=..\rust\crates\screenflow-app\assets\screenflow.ico
 Compression=lzma2/ultra64
 SolidCompression=yes
 LZMAUseSeparateProcess=yes
-WizardStyle=modern
+; No estilo do app: escuro, com a logo e as cores dele (precisa do Inno Setup 6.6 ou mais novo).
+WizardStyle=modern dark includetitlebar
+WizardBackColor=#090E1C
+WizardImageFile=imagens\lateral.png
+WizardImageBackColor=#090E1C
+WizardSmallImageFile=imagens\canto-58.png,imagens\canto-97.png,imagens\canto-159.png
+WizardSmallImageBackColor=none
+DisableWelcomePage=no
 UninstallDisplayIcon={app}\{#MyAppExeName}
 UninstallDisplayName={#MyAppName}
 ChangesAssociations=yes
@@ -227,8 +238,33 @@ end;
 
 { ───────────── (1.4.1) Servidor ScreenFlow e VPN ───────────── }
 
+// O texto dos termos em cor clara, para ler no fundo escuro: a cor vai dentro do próprio texto.
+procedure LightTerms;
+var
+  I, C: Integer;
+  Text, Rtf: String;
+begin
+  Text := WizardForm.LicenseMemo.Text;
+  Rtf := '{\rtf1\ansi{\colortbl;\red230\green233\blue242;}\cf1\fs17 ';
+  for I := 1 to Length(Text) do
+  begin
+    C := Ord(Text[I]);
+    if (Text[I] = '\') or (Text[I] = '{') or (Text[I] = '}') then
+      Rtf := Rtf + '\' + Text[I]
+    else if C = 13 then
+      Rtf := Rtf + '\par '
+    else if C > 127 then
+      Rtf := Rtf + '\u' + IntToStr(C) + '?'
+    else if C <> 10 then
+      Rtf := Rtf + Text[I];
+  end;
+  WizardForm.LicenseMemo.UseRichEdit := True;
+  WizardForm.LicenseMemo.RTFText := AnsiString(Rtf + '}');
+end;
+
 procedure InitializeWizard;
 begin
+  LightTerms;
   ServerPage := CreateInputOptionPage(wpSelectTasks,
     'Servidor ScreenFlow', 'Como este PC vai usar o ScreenFlow?',
     'Com um servidor, todo mundo entra num PC só (o seu PC servidor no Tailscale, por exemplo): o chat, a voz e as transmissões passam por ele. ' +
@@ -369,6 +405,11 @@ end;
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if CurStep = ssInstall then RemoveDotNetApp;
+  if (CurStep = ssPostInstall) and not WizardSilent then
+  begin
+    ForceDirectories(ExpandConstant('{localappdata}\ScreenFlow'));
+    SaveStringToFile(ExpandConstant('{#TermsFile}'), '1', False);
+  end;
   if CurStep = ssPostInstall then
   begin
     if WizardIsTaskSelected('firewall') then
