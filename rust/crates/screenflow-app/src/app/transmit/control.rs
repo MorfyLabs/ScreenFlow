@@ -162,7 +162,7 @@ impl App {
 
     pub(super) fn control_viewers_changed(&mut self) {
         let Some(live) = &self.transmit.live else { return };
-        let here: HashSet<Uuid> = live.session.viewers().iter().map(|v| v.id).collect();
+        let here: HashSet<Uuid> = live.session.viewers().iter().chain(&live.session.relayed_viewers()).map(|v| v.id).collect();
         let requests = &mut self.transmit.control.requests;
         let gone: Vec<Uuid> = requests.pending().iter().map(|r| r.viewer_id).filter(|id| !here.contains(id)).collect();
         for id in &gone {
@@ -206,10 +206,12 @@ impl App {
         ctx.request_repaint_after(Duration::from_secs(1));
     }
 
-    /// Quem pode ser controlador: quem assiste direto (o servidor não entra).
+    /// Quem pode ser controlador: quem assiste direto e quem, assistindo pelo servidor, abriu o canal do controle.
     fn controllers(&self) -> Vec<ViewerInfo> {
         let Some(live) = self.transmit.live.as_ref().filter(|live| live.control.is_some()) else { return Vec::new() };
-        live.session.viewers().into_iter().filter(|v| v.state == ViewerState::Streaming && !v.is_server).collect()
+        let mut people: Vec<ViewerInfo> = live.session.viewers().into_iter().filter(|v| v.state == ViewerState::Streaming && !v.is_server).collect();
+        people.extend(live.session.relayed_viewers());
+        people
     }
 
     fn fill_control(&mut self) {
@@ -257,7 +259,7 @@ impl App {
         let view = &mut control.view;
         view.in_use = rows.iter().any(|row| row.granted);
         view.empty = if through_server {
-            "Quem está assistindo entrou pelo servidor, e o controle remoto ainda não funciona por ele. Para liberar o controle, a pessoa precisa assistir por conexão direta (Tailscale, Radmin ou a mesma rede)."
+            "Quem assiste pelo servidor aparece aqui quando pedir o controle, no botão do player. Precisa da versão 2.0.3 nos dois PCs e no servidor."
         } else if self.transmit.live.is_some() {
             "Ninguém está assistindo agora."
         } else {

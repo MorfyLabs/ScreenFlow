@@ -22,6 +22,7 @@ use screenflow_room::spaces::{clean_peer, parse_ipv4};
 use screenflow_room::status::UserStatus;
 use screenflow_protocol::discovery::DiscoveryAnnouncement;
 use screenflow_room::{call, channels, log, status, text};
+use screenflow_room::spaces::SpaceMemberDirectory;
 use screenflow_security::signer::SpaceSigner;
 use screenflow_session::stream_audio::OutputOpener;
 use screenflow_settings::settings::{AppSettings, SettingsStore};
@@ -519,6 +520,12 @@ impl RoomService {
     pub fn server_mut(&mut self, id: Option<Uuid>) -> Option<&mut Server> {
         self.changed = true;
         self.servers_mut().find(|server| server.id() == id)
+    }
+
+    /// (2.0.3) De quem é cada chave, pelo que os servidores guardaram (a fixada da primeira vez, nunca uma trocada). Serve
+    /// ao controle remoto pelo servidor de transmissões: quem transmite reconhece quem pede, e quem assiste, quem transmite.
+    pub fn known_people(&self) -> KnownPeople {
+        KnownPeople(self.servers().filter_map(|server| server.space.as_ref().map(|space| space.members.clone())).collect())
     }
 
     /// A chave com que este PC assina (a dos servidores e a da identidade de quem transmite).
@@ -1316,6 +1323,34 @@ fn split_peer(peer: &str) -> Option<(IpAddr, Option<u16>)> {
 }
 
 /// A chave de assinatura guardada, ou uma nova (guardada na hora).
+/// Os membros dos servidores deste PC, para achar a chave de uma pessoa ou a pessoa de uma chave.
+#[derive(Clone)]
+pub struct KnownPeople(Vec<Arc<std::sync::Mutex<SpaceMemberDirectory>>>);
+
+impl KnownPeople {
+    /// A pessoa dona desta chave. Nada se ninguém tiver, ou se mais de uma tiver.
+    pub fn owner(&self, key: &[u8]) -> Option<(Uuid, String)> {
+        let mut found: Option<(Uuid, String)> = None;
+        for members in &self.0 {
+            for member in super::space::lock(members).all() {
+                if member.key_changed || screenflow_security::signer::decode_public_key(member.signing_key.as_deref()).as_deref() != Some(key) {
+                    continue;
+                }
+                if found.as_ref().is_some_and(|(id, _)| *id != member.id) {
+                    return None;
+                }
+                found = Some((member.id, member.name));
+            }
+        }
+        found
+    }
+
+    /// A chave desta pessoa.
+    pub fn key_of(&self, person: Uuid) -> Option<Vec<u8>> {
+        self.0.iter().find_map(|members| super::space::lock(members).key_of(person))
+    }
+}
+
 fn open_signer(store: &mut SettingsStore) -> Arc<SpaceSigner> {
     let saved = store.current.signing_key.as_deref();
     let signer = saved.and_then(SpaceSigner::import).unwrap_or_else(|| {

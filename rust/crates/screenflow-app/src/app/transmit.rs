@@ -597,6 +597,9 @@ impl App {
             options.member_gate = Some(Arc::new(move |member, key| check(member, key).err()));
         }
 
+        let people = self.rooms.known_people();
+        options.remote_identity = Some(Arc::new(move |key| people.owner(key)));
+
         self.transmit.serial += 1;
         let serial = self.transmit.serial;
         let (events, approval) = (self.host_events(serial), self.approvals(serial));
