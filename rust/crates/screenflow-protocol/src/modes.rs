@@ -100,3 +100,7 @@ mod tests {
         assert_eq!(label(StreamMode::Screen, true), "Tela + câmera");
     }
 }
+
+/// (2.0.3) O controle remoto passa pelo servidor, cifrado entre as duas pontas. Quem transmite diz no Publish, o
+/// servidor no PublishAccepted e no Welcome, e quem assiste no Hello.
+pub const FEATURE_RELAY_CONTROL: &str = "relay-control";

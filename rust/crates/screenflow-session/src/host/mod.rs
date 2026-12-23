@@ -8,6 +8,7 @@
 mod pacer;
 mod pipeline;
 mod publish;
+mod relayed;
 mod viewer;
 
 use crate::discovery::DiscoveryAnnouncer;
@@ -65,6 +66,10 @@ pub struct ServerPublish {
 /// senão o motivo da recusa.
 pub type MemberGate = Arc<dyn Fn(Uuid, &[u8]) -> Option<String> + Send + Sync>;
 
+/// (2.0.3) De quem é uma chave, para o controle pelo servidor: a pessoa (e o nome dela) que este PC já conhece por
+/// aquela chave, ou `None`.
+pub type RemoteIdentity = Arc<dyn Fn(&[u8]) -> Option<(Uuid, String)> + Send + Sync>;
+
 #[derive(Clone)]
 pub struct HostOptions {
     pub device_name: String,
@@ -102,6 +107,7 @@ pub struct HostOptions {
     /// (1.6.0) A transmissão é só para quem está num servidor: entra na prova do PIN.
     pub server_access: Option<String>,
     pub member_gate: Option<MemberGate>,
+    pub remote_identity: Option<RemoteIdentity>,
 }
 
 impl HostOptions {
@@ -139,6 +145,7 @@ impl HostOptions {
             extra_bind_addresses: Vec::new(),
             server_access: None,
             member_gate: None,
+            remote_identity: None,
         }
     }
 }
@@ -300,6 +307,7 @@ pub(crate) struct Inner {
     source_size: Mutex<(i32, i32)>,
     server: Mutex<ServerLink>,
     remote_input: RwLock<Option<Arc<RemoteControlHost>>>,
+    relayed: relayed::Shared,
     published: Mutex<Published>,
     adaptive_paused_until_ms: AtomicI64,
     self_view_token: String,
@@ -382,6 +390,7 @@ impl HostSession {
             source_size: Mutex::new(source_size),
             server: Mutex::new(ServerLink::default()),
             remote_input: RwLock::new(None),
+            relayed: Default::default(),
             published: Mutex::new(Published::default()),
             adaptive_paused_until_ms: AtomicI64::new(0),
             self_view_token: token,
@@ -511,6 +520,11 @@ impl HostSession {
     /// Libera (ou muda) o controle de uma pessoa: vale exatamente `scope`. Só para quem está assistindo de verdade,
     /// direto e com um app que entende o recurso. `expires_at_ms`: prazo no relógio de [`tick_ms`].
     pub fn grant_control(&self, viewer_id: Uuid, scope: RemoteControlScope, expires_at_ms: Option<i64>) -> Option<GrantOutcome> {
+        if let Some((name, member)) = relayed::find(&self.inner, viewer_id) {
+            let outcome = self.inner.remote_input()?.grant(viewer_id, &name, scope, member, expires_at_ms);
+            self.inner.tell_relayed(viewer_id, outcome);
+            return Some(outcome);
+        }
         let (control, viewer) = self.inner.controllable(viewer_id)?;
         let outcome = control.grant(viewer_id, &viewer.name, scope, viewer.member, expires_at_ms);
         self.inner.send_grant_outcome(&control, &viewer, outcome);
@@ -519,6 +533,11 @@ impl HostSession {
 
     /// (1.7.7) Liga ou desliga só o controle de jogo de uma pessoa.
     pub fn set_gamepad_control(&self, viewer_id: Uuid, enabled: bool) -> Option<GrantOutcome> {
+        if let Some((name, member)) = relayed::find(&self.inner, viewer_id) {
+            let outcome = self.inner.remote_input()?.set_gamepad(viewer_id, &name, enabled, member);
+            self.inner.tell_relayed(viewer_id, outcome);
+            return Some(outcome);
+        }
         let (control, viewer) = self.inner.controllable(viewer_id)?;
         let outcome = control.set_gamepad(viewer_id, &viewer.name, enabled, viewer.member);
         self.inner.send_grant_outcome(&control, &viewer, outcome);
@@ -535,6 +554,7 @@ impl HostSession {
             let scope = control.map_or(RemoteControlScope::NONE, |c| c.scope_of(viewer_id));
             viewer.send(&grant_message(scope, None));
         }
+        relayed::tell(&self.inner, Some(viewer_id), None);
     }
 
     /// (Segurança) Quem transmite recusou o pedido desta pessoa: ela fica sabendo (o que já estava liberado não muda).
@@ -543,6 +563,7 @@ impl HostSession {
             let scope = self.inner.remote_input().map_or(RemoteControlScope::NONE, |c| c.scope_of(viewer_id));
             viewer.send(&grant_message(scope, Some(ControlGrant::NOTE_DENIED)));
         }
+        relayed::tell(&self.inner, Some(viewer_id), Some(ControlGrant::NOTE_DENIED));
     }
 
     /// Corta o controle de todo mundo (tecla de pânico), até o controle de jogo.
@@ -555,6 +576,12 @@ impl HostSession {
             let scope = control.as_ref().map_or(RemoteControlScope::NONE, |c| c.scope_of(viewer.id));
             viewer.send(&grant_message(scope, None));
         }
+        relayed::tell(&self.inner, None, None);
+    }
+
+    /// (2.0.3) Quem abriu o controle pelo servidor (assiste por ele).
+    pub fn relayed_viewers(&self) -> Vec<ViewerInfo> {
+        relayed::viewers(&self.inner)
     }
 
     /// (1.6.0, segurança) Onde o mouse do controle remoto pode andar agora. Nada fora da transmissão de tela.
@@ -922,6 +949,13 @@ impl Inner {
         if outcome != GrantOutcome::NotAllowed {
             let note = (outcome == GrantOutcome::GrantedWithoutGamepad).then_some(ControlGrant::NOTE_NO_GAMEPAD_DRIVER);
             viewer.send(&grant_message(control.scope_of(viewer.id), note));
+        }
+    }
+
+    fn tell_relayed(&self, viewer_id: Uuid, outcome: GrantOutcome) {
+        if outcome != GrantOutcome::NotAllowed {
+            let note = (outcome == GrantOutcome::GrantedWithoutGamepad).then_some(ControlGrant::NOTE_NO_GAMEPAD_DRIVER);
+            relayed::tell(self, Some(viewer_id), note);
         }
     }
 

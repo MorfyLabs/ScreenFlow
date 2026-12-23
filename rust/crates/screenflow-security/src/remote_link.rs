@@ -43,6 +43,9 @@ pub struct Accept {
 #[serde(rename_all = "camelCase")]
 pub struct Confirm {
     pub signature: String,
+    /// Como a pessoa se apresenta: não é prova de nada, só aparece para quem transmite junto do código da chave.
+    #[serde(default)]
+    pub name: String,
 }
 
 /// O que viaja dentro do repasse do servidor.
@@ -163,7 +166,7 @@ impl Offer {
             return None;
         }
         let shared = self.exchange.derive_shared_secret(&accept.ephemeral)?;
-        let confirm = Confirm { signature: b64::encode(me.sign(&statement(VIEWER, &transcript))) };
+        let confirm = Confirm { signature: b64::encode(me.sign(&statement(VIEWER, &transcript))), name: String::new() };
         Some((Channel::new(&shared, &transcript, VIEWER), confirm))
     }
 }
@@ -263,7 +266,7 @@ mod tests {
         let (_, mut open) = Offer::new("abc", &server);
         open.identity = viewer.public_key_text();
         let (pending, accept) = Pending::accept(&open, "abc", &host).unwrap();
-        let forged = Confirm { signature: b64::encode(server.sign(&accept.identity.as_bytes().to_vec())) };
+        let forged = Confirm { signature: b64::encode(server.sign(accept.identity.as_bytes())), name: String::new() };
         assert!(pending.confirm(&forged).is_none());
         // Outra transmissão não serve.
         let (_, open) = Offer::new("outra", &viewer);
@@ -275,7 +278,7 @@ mod tests {
         let me = SpaceSigner::create();
         let (_, open) = Offer::new("abc", &me);
         let (pending, accept) = Pending::accept(&open, "abc", &me).unwrap();
-        assert!(pending.confirm(&Confirm { signature: accept.signature }).is_none());
+        assert!(pending.confirm(&Confirm { signature: accept.signature, name: String::new() }).is_none());
     }
 
     #[test]

@@ -21,7 +21,7 @@ use screenflow_net::sender::MediaSender;
 use screenflow_protocol::clock::{now_us, ClockSync, RateMeter};
 use screenflow_protocol::control::{
     framing, Audience, AudioApps, Auth, BandwidthTestRequest, BandwidthTestResult, Bye, Challenge, ControlMessage, FramingError, Hello,
-    KeyframeRequest, MediaCommandResult, MediaState, Nack, PendingApproval, Ping, Pong, Publish, PublishAccepted, Received, Rejected,
+    KeyframeRequest, MediaCommandResult, MediaState, Nack, PendingApproval, Ping, Pong, Publish, PublishAccepted, Received, Rejected, Tunnel,
     RemoteState, Stats, StreamConfig, StreamMode, VideoCodec, Welcome,
 };
 use screenflow_protocol::discovery::{DiscoveryAnnouncement, APP_NAME};
@@ -139,6 +139,8 @@ struct Upstream {
     bytes: RateMeter,
     probe_bytes: AtomicI64,
     probe_count: AtomicI64,
+    /// Quem transmite sabe receber o controle remoto pelo servidor.
+    relays_control: bool,
 }
 
 impl Upstream {
@@ -214,6 +216,8 @@ struct Subscriber {
     last_stats: Mutex<Option<Stats>>,
     limiter: Mutex<RequestLimiter>,
     requests: Mutex<RequestDeduper>,
+    /// Os quadros do controle remoto desta pessoa (um orçamento só deles).
+    tunnel: Mutex<TunnelBudget>,
 }
 
 impl Subscriber {
@@ -233,6 +237,36 @@ impl Subscriber {
     fn tag(&self) -> String {
         self.id.simple().to_string()[..8].to_string()
     }
+}
+
+/// Folga para o mouse e o controle de jogo (no máximo uns 250 quadros por segundo) sem deixar alguém encher a fila de
+/// quem transmite.
+const TUNNEL_PER_SECOND: f64 = 400.0;
+const TUNNEL_BURST: f64 = 800.0;
+const TUNNEL_MAX_DATA: usize = 8 * 1024;
+
+#[derive(Default)]
+struct TunnelBudget {
+    used: bool,
+    tokens: f64,
+    at_ms: i64,
+}
+
+impl TunnelBudget {
+    fn take(&mut self, now_ms: i64) -> bool {
+        self.tokens = if self.used { (self.tokens + (now_ms - self.at_ms).max(0) as f64 / 1000.0 * TUNNEL_PER_SECOND).min(TUNNEL_BURST) } else { TUNNEL_BURST };
+        (self.used, self.at_ms) = (true, now_ms);
+        if self.tokens < 1.0 {
+            return false;
+        }
+        self.tokens -= 1.0;
+        true
+    }
+}
+
+/// O quadro que avisa uma ponta de que o canal do controle acabou.
+fn tunnel_closed(peer: String) -> ControlMessage {
+    ControlMessage::Tunnel(Tunnel { peer, data: "{\"f\":\"close\"}".into() })
 }
 
 struct StreamState {
@@ -375,6 +409,9 @@ impl RelayedStream {
             state.subscribers.iter().filter(|s| s.streaming()).cloned().collect()
         };
         for subscriber in streaming {
+            if subscriber.tunnel.lock().unwrap().used {
+                subscriber.send(&tunnel_closed(String::new()));
+            }
             self.left_behind(&subscriber);
         }
         self.signal();
@@ -510,6 +547,36 @@ impl RelayedStream {
             _ => return,
         };
         upstream.send(&forwarded);
+    }
+
+    /// Controle remoto de quem assiste para quem transmite. O conteúdo não é lido (nem daria: é cifrado). Passou do
+    /// orçamento: nada é engolido em silêncio (uma tecla ficaria presa), o canal é encerrado nas duas pontas.
+    fn forward_tunnel(&self, subscriber: &Subscriber, tunnel: Tunnel) {
+        let Some(upstream) = self.upstream().filter(|u| u.relays_control) else { return };
+        if !subscriber.streaming() || !subscriber.hello.supports(modes::FEATURE_RELAY_CONTROL) || tunnel.data.len() > TUNNEL_MAX_DATA {
+            return;
+        }
+        let peer = subscriber.id.simple().to_string();
+        if !subscriber.tunnel.lock().unwrap().take(tick_ms()) {
+            log::warn(&format!("Servidor: controle remoto de {} encerrado: quadros demais.", subscriber.name));
+            upstream.conn.send(&tunnel_closed(peer));
+            subscriber.send(&tunnel_closed(String::new()));
+            return;
+        }
+        upstream.send(&ControlMessage::Tunnel(Tunnel { peer, data: tunnel.data }));
+    }
+
+    /// Controle remoto de quem transmite para uma pessoa.
+    fn route_tunnel(&self, tunnel: Tunnel) {
+        let Ok(id) = Uuid::parse_str(&tunnel.peer) else { return };
+        let subscriber = self.lock().subscribers.iter().find(|s| s.id == id).cloned();
+        if let Some(subscriber) = subscriber
+            && subscriber.streaming()
+            && subscriber.hello.supports(modes::FEATURE_RELAY_CONTROL)
+            && tunnel.data.len() <= TUNNEL_MAX_DATA
+        {
+            subscriber.send(&ControlMessage::Tunnel(Tunnel { peer: String::new(), data: tunnel.data }));
+        }
     }
 
     fn route_result(&self, mut result: MediaCommandResult) {
@@ -1004,7 +1071,11 @@ fn handle_publisher(
     let host_name = clean_name(&publish.host_name, &ip);
     let Some((secret, _)) = authenticate(shared, conn, reader, &ip, &publish.public_key, &options.name, &pending)? else { return Ok(()) };
     drop(secret);
-    conn.send(&ControlMessage::PublishAccepted(PublishAccepted { server_name: options.name.clone(), server_version: DISPLAY_VERSION.into() }));
+    conn.send(&ControlMessage::PublishAccepted(PublishAccepted {
+        server_name: options.name.clone(),
+        server_version: DISPLAY_VERSION.into(),
+        features: Some(vec![modes::FEATURE_RELAY_CONTROL.into()]),
+    }));
 
     // Agora o servidor faz o papel de quem assiste, com o que todo mundo que já espera por esta transmissão aguenta.
     let existing = shared.streams.lock().unwrap().get(&id).cloned();
@@ -1063,6 +1134,7 @@ fn handle_publisher(
         window: Mutex::new(LossWindow::default()),
         bytes: RateMeter::default(),
         probe_bytes: AtomicI64::new(0),
+        relays_control: publish.features.iter().flatten().any(|f| f == modes::FEATURE_RELAY_CONTROL),
         probe_count: AtomicI64::new(0),
     });
 
@@ -1168,6 +1240,7 @@ fn publisher_loop(shared: &Arc<Shared>, relayed: &Arc<RelayedStream>, upstream: 
                 relayed.broadcast(&ControlMessage::AudioApps(apps), true);
             }
             ControlMessage::MediaCommandResult(result) => relayed.route_result(result),
+            ControlMessage::Tunnel(tunnel) => relayed.route_tunnel(tunnel),
             ControlMessage::BandwidthTestRequest(test) => measure_bandwidth(shared, upstream, test),
             ControlMessage::Bye(farewell) => {
                 *upstream.farewell.lock().unwrap() = Some(farewell);
@@ -1298,6 +1371,7 @@ fn handle_subscriber(
         left_behind: AtomicBool::new(false),
         last_stats: Mutex::new(None),
         limiter: Mutex::new(RequestLimiter::default()),
+        tunnel: Mutex::default(),
         requests: Mutex::new(RequestDeduper::default()),
     });
     relayed.lock().subscribers.push(subscriber.clone());
@@ -1309,7 +1383,13 @@ fn handle_subscriber(
             session_salt: base64::engine::general_purpose::STANDARD.encode(salt),
             media_port: shared.media_port.load(Ordering::SeqCst),
             stream: config,
-            features: Some(modes::host_features()),
+            features: Some({
+                let mut features = modes::host_features();
+                if relayed.upstream().is_some_and(|u| u.relays_control) {
+                    features.push(modes::FEATURE_RELAY_CONTROL.into());
+                }
+                features
+            }),
         }));
         subscriber.streaming.store(true, Ordering::SeqCst);
         // Quem transmite pode ter saído entre a resposta e agora: a pessoa recebe o mesmo aviso dos outros.
@@ -1332,6 +1412,11 @@ fn handle_subscriber(
     }
 
     relayed.lock().subscribers.retain(|s| s.id != subscriber.id);
+    if subscriber.tunnel.lock().unwrap().used
+        && let Some(upstream) = relayed.upstream()
+    {
+        upstream.send(&tunnel_closed(subscriber.id.simple().to_string()));
+    }
     let was_streaming = subscriber.streaming.swap(false, Ordering::SeqCst);
     relayed.audience_changed();
     subscriber.conn.close_after_pending_lingering();
@@ -1416,6 +1501,7 @@ fn subscriber_loop(shared: &Shared, relayed: &RelayedStream, subscriber: &Subscr
             message @ (ControlMessage::QualityRequest(_) | ControlMessage::MediaCommand(_) | ControlMessage::AudioAppsRequest(_)) => {
                 relayed.forward_request(subscriber, message);
             }
+            ControlMessage::Tunnel(tunnel) => relayed.forward_tunnel(subscriber, tunnel),
             ControlMessage::Bye(_) => return,
             _ => {}
         }

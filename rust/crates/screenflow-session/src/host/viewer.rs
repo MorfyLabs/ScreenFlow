@@ -226,7 +226,7 @@ fn handle_viewer(inner: &Arc<Inner>, stream: TcpStream, remote: SocketAddr, leas
     conn.close_after_pending_lingering();
 }
 
-fn epoch_ms() -> i64 {
+pub(super) fn epoch_ms() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
 }
 
@@ -567,6 +567,7 @@ fn control_loop(inner: &Arc<Inner>, viewer: &Arc<RemoteViewer>, reader: &mut Rea
                 }
             }
             ControlMessage::Audience(audience) if viewer.is_server => super::publish::on_server_audience(inner, viewer, &audience),
+            ControlMessage::Tunnel(tunnel) if viewer.is_server => super::relayed::on_tunnel(inner, &viewer.conn, tunnel),
             ControlMessage::Bye(bye) => {
                 if viewer.is_server {
                     log::info(&format!("O servidor encerrou a conexão: {}", bye.reason));
