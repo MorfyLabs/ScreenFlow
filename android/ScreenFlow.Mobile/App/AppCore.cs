@@ -75,6 +75,14 @@ public sealed class AppCore : IAsyncDisposable
     public ChatRoom Local { get; }
     public IReadOnlyList<ChatRoom> Spaces => _spaces;
     public IEnumerable<ChatRoom> Rooms => _spaces.Prepend(Local);
+
+    /// <summary>
+    /// O que aparece na lista de servidores e conta mensagens não lidas: os servidores (só quem recebeu o convite os tem) e
+    /// a sala da rede apenas quando é uma sala privada com código. A sala da rede aberta, com o chat "geral" de todo mundo,
+    /// não é mais mostrada: a conversa é direta com os amigos. Ela continua ligada por baixo (presença, computadores,
+    /// mensagens diretas e chamadas), e nada é apagado no servidor.
+    /// </summary>
+    public IEnumerable<ChatRoom> VisibleRooms => PrivateRoom is null ? _spaces : _spaces.Prepend(Local);
     public PlayerController? Player { get; private set; }
     public bool Started { get; private set; }
 
@@ -243,7 +251,7 @@ public sealed class AppCore : IAsyncDisposable
 
     internal bool IsReading(ChatRoom room, string channel) => _reading.Room == room && RoomChannels.SameName(room.Channel, channel);
     internal bool IsReading(Guid peer) => _reading.Peer == peer;
-    public int Unread => Rooms.Sum(r => r.Unread) + Direct.Unread;
+    public int Unread => VisibleRooms.Sum(r => r.Unread) + Direct.Unread;
     internal void OnBlob(string id) => Raise(Topic.Messages | Topic.Direct | Topic.Rooms);
 
     private readonly Dictionary<Guid, DateTimeOffset> _wentLive = [];

@@ -16,7 +16,7 @@ public sealed class ConversationList(Page page, Action refresh)
 
     /// <summary>O que a lista mostra: se não mudou, não precisa redesenhar (quem está digitando na busca não perde o campo).</summary>
     public static string State() => string.Join("|", Core.Direct.Conversations().Select(c => $"{c.Peer:N}{c.Name}{c.Avatar}{c.Online}{c.Friend}{c.Unread}{c.Last?.Id}{c.Last?.State}{c.KeyChanged}"))
-        + string.Join("|", Core.Direct.Contacts.Where(c => c.Friend == FriendState.Incoming).Select(c => c.Id)) + Core.Rooms.Sum(r => r.Unread);
+        + string.Join("|", Core.Direct.Contacts.Where(c => c.Friend == FriendState.Incoming).Select(c => c.Id)) + Core.VisibleRooms.Sum(r => r.Unread);
 
     public void Build(LinearLayout column)
     {

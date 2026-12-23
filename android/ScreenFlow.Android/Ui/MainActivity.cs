@@ -345,11 +345,11 @@ public sealed class MainActivity : Activity
 
         _nav.RemoveAllViews();
         var tab = _stack[0].Tab;
-        var rooms = Core.Rooms.Sum(r => r.Unread) + Core.Direct.Unread;
+        var rooms = Core.VisibleRooms.Sum(r => r.Unread) + Core.Direct.Unread;
         foreach (var (index, icon, label, text, badge) in new[]
         {
             (0, Resource.Drawable.ic_home, "Início", "Início", 0), (1, Resource.Drawable.ic_computer, "Computadores", "PCs", 0), (2, Resource.Drawable.ic_network, "Rede", "Rede", 0),
-            (3, Resource.Drawable.ic_chat, "Sala", "Sala", rooms), (4, Resource.Drawable.ic_more, "Mais", "Mais", 0),
+            (3, Resource.Drawable.ic_chat, "Conversas", "Conversas", rooms), (4, Resource.Drawable.ic_more, "Mais", "Mais", 0),
         })
         {
             var on = index == tab;

@@ -26,14 +26,15 @@ public sealed class RoomsPage : ScrollPage
 
     protected override void Build(LinearLayout column)
     {
-        int rooms = Core.Rooms.Sum(r => r.Unread), direct = Core.Direct.Unread;
+        int rooms = Core.VisibleRooms.Sum(r => r.Unread), direct = Core.Direct.Unread;
         void Show(bool servers) { _servers = servers; base.Refresh(); }
         column.AddView(K.Segments((direct > 0 ? $"Conversas  {direct}" : "Conversas", !_servers, () => Show(false), Resource.Drawable.ic_chat),
             (rooms > 0 ? $"Servidores  {rooms}" : "Servidores", _servers, () => Show(true), Resource.Drawable.ic_server)), K.Gap(6));
         _drawn = ConversationList.State();
         if (!_servers) { (_talks ??= new ConversationList(this, base.Refresh)).Build(column); return; }
-        K.Section(column, "Suas salas");
-        foreach (var room in Core.Rooms)
+        K.Section(column, "Seus servidores");
+        if (!Core.VisibleRooms.Any()) K.Empty(column, "Nenhum servidor ainda", "Servidores aparecem aqui para quem recebeu o convite. Crie o seu ou toque em “Usar convite”.", Resource.Drawable.ic_server);
+        foreach (var room in Core.VisibleRooms)
         {
             var icon = room.IconId is { } id ? Core.Blobs.Get(id) : null;
             var detail = !room.Running ? room.Problem ?? "Desconectado" : $"{room.Online} online" + (room.InVoice ? " · você está na voz" : "");

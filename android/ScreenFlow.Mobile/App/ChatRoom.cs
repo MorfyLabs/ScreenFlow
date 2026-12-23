@@ -427,8 +427,12 @@ public sealed class ChatRoom
         return true;
     }
 
+    /// <summary>Tem chat de texto para mostrar: servidores e sala privada, não a sala da rede aberta (sem chat "geral").</summary>
+    public bool ShowsChat => IsSpace || _app.PrivateRoom is not null;
+
     private void OnMessage(RoomChatMessage message)
     {
+        if (!ShowsChat) return; // o chat geral saiu do app; nada é guardado nem avisado (o servidor mantém o dele)
         if (!Add(message)) return;
         _history?.Append(message with { History = false });
         _app.Raise(Topic.Messages);

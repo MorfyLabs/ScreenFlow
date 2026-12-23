@@ -85,6 +85,17 @@ internal sealed class Phone : IAsyncDisposable
         await b.Until(c => c.Local.Peer(a.Core.Self) is not null, "Beto ver Ana");
         return (a, b);
     }
+
+    /// <summary>Dois celulares na mesma sala privada (com código): é a única sala da rede que mostra chat de texto.</summary>
+    public static async Task<(Phone A, Phone B)> PairInPrivateRoomAsync()
+    {
+        var (a, b) = await PairAsync();
+        var invite = a.Do(() => a.Core.CreatePrivateRoom());
+        b.Do(() => b.Core.UsePrivateRoom(invite));
+        await a.Until(c => c.Local.Peer(b.Core.Self) is not null, "Ana ver Beto na sala privada");
+        await b.Until(c => c.Local.Peer(a.Core.Self) is not null, "Beto ver Ana na sala privada");
+        return (a, b);
+    }
 }
 
 public class AppTests
@@ -101,7 +112,7 @@ public class AppTests
     [Fact]
     public async Task Room_chat_counts_unread_reacts_and_deletes()
     {
-        var (a, b) = await Phone.PairAsync();
+        var (a, b) = await Phone.PairInPrivateRoomAsync();
         await using var _ = a; await using var __ = b;
         Assert.Null(a.Do(() => a.Core.Local.Send("oi, @Beto!")));
         await b.Until(c => c.Local.Messages().Any(m => m.Caption == "oi, @Beto!"), "a mensagem chegar");
@@ -117,9 +128,27 @@ public class AppTests
     }
 
     [Fact]
-    public async Task Message_in_open_channel_does_not_notify()
+    public async Task Open_network_room_has_no_general_chat_and_is_not_listed()
     {
         var (a, b) = await Phone.PairAsync();
+        await using var _ = a; await using var __ = b;
+        Assert.Empty(a.Do(() => a.Core.VisibleRooms.ToList()));        // sem servidor nem sala privada: lista vazia
+        a.Do(() => a.Core.Local.Send("alguém aí?"));
+        await Task.Delay(1500);
+        Assert.Empty(b.Do(() => b.Core.Local.Messages()));             // o chat geral não chega
+        Assert.Equal(0, b.Do(() => b.Core.Unread));
+        Assert.Empty(b.Notices);
+        // As mensagens diretas e a presença continuam: Ana ainda enxerga o Beto.
+        Assert.NotNull(a.Do(() => a.Core.Local.Peer(b.Core.Self)));
+        // Um servidor criado por convite aparece.
+        var space = a.Do(() => a.Core.CreateSpace("Amigos").Room!);
+        Assert.Contains(space, a.Do(() => a.Core.VisibleRooms.ToList()));
+    }
+
+    [Fact]
+    public async Task Message_in_open_channel_does_not_notify()
+    {
+        var (a, b) = await Phone.PairInPrivateRoomAsync();
         await using var _ = a; await using var __ = b;
         b.Do(() => b.Core.Reading(b.Core.Local));
         a.Do(() => a.Core.Local.Send("lendo agora"));
@@ -258,7 +287,7 @@ public class AppTests
     [Fact]
     public async Task File_is_downloaded_whole_and_checked()
     {
-        var (a, b) = await Phone.PairAsync();
+        var (a, b) = await Phone.PairInPrivateRoomAsync();
         await using var _ = a; await using var __ = b;
         var content = new byte[3_000_000];
         new Random(7).NextBytes(content);
