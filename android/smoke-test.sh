@@ -11,6 +11,7 @@ tap() {
   adb shell uiautomator dump /sdcard/ui.xml
   bounds=$(adb shell cat /sdcard/ui.xml | tr '>' '\n' | grep -E "(text|content-desc)=\"$1\"" | head -1 | sed -n 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]".*/\1 \2 \3 \4/p')
   if [ -z "$bounds" ]; then
+    if [ "${2:-}" = "optional" ]; then echo "(opcional) '$1' não está na tela"; return 0; fi
     echo "FALTOU: não achei '$1' na tela"
     missing=$((missing + 1))
     adb shell dumpsys window | grep -E "mCurrentFocus|mFocusedApp"
@@ -37,11 +38,18 @@ sleep 25
 alive "ao abrir"
 shot 0-boas-vindas
 # O Android mostra os botões de diálogo em maiúsculas.
-tap "(Começar|COMEÇAR)"
-for tab in Computadores Rede Sala Mais Início; do
+# O diálogo de boas-vindas só aparece na primeira abertura: não é erro se não estiver lá.
+tap "(Começar|COMEÇAR)" optional
+for tab in Computadores Rede Conversas Mais Início; do
   tap "$tab"
   alive "na aba $tab"
   shot "aba-$tab"
+  if [ "$tab" = "Conversas" ]; then
+    # A aba tem as conversas diretas e a lista de servidores (sem chat geral).
+    tap "Servidores" optional
+    alive "na lista de servidores"
+    shot servidores
+  fi
 done
 # Sai (é quando o ícone do tema é aplicado) e volta pelo atalho da gaveta.
 adb shell input keyevent KEYCODE_HOME
