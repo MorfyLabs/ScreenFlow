@@ -586,6 +586,15 @@ impl NetworkRoom {
         &self, text: &str, image: Option<ChatImage>, channel: Option<&str>, file: Option<ChatFile>, voice: Option<ChatVoice>,
         sticker: Option<ChatSticker>, reply: Option<ChatReply>,
     ) -> Option<RoomChatMessage> {
+        self.send_chat_marked(text, image, channel, file, voice, sticker, reply, false)
+    }
+
+    /// (2.0.4) Como `send_chat`, dizendo se a mensagem foi encaminhada de outra conversa.
+    #[allow(clippy::too_many_arguments)]
+    pub fn send_chat_marked(
+        &self, text: &str, image: Option<ChatImage>, channel: Option<&str>, file: Option<ChatFile>, voice: Option<ChatVoice>,
+        sticker: Option<ChatSticker>, reply: Option<ChatReply>, forwarded: bool,
+    ) -> Option<RoomChatMessage> {
         let mut text = text::clean_text(Some(text), packet::MAX_TEXT_LENGTH);
         let file = file.filter(|f| f.is_valid());
         // Na sala a mensagem de voz e a figurinha vão sem chave (o arquivo é aberto, como as imagens).
@@ -629,6 +638,7 @@ impl NetworkRoom {
         message.voice = voice;
         message.sticker = sticker;
         message.reply = reply.filter(|r| r.is_valid());
+        message.forwarded = forwarded;
         let data = packet::chat(self_id, &message);
         let targets: Vec<(Uuid, SocketAddr)>;
         let stopped_typing;

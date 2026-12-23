@@ -13,7 +13,7 @@ use crate::stj::{self, Bad, Read};
 
 impl Serialize for RoomChatMessage {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        json!({
+        let mut value = json!({
             "AuthorId": self.author_id.hyphenated().to_string(),
             "AuthorName": self.author_name,
             "MessageId": self.message_id,
@@ -31,8 +31,12 @@ impl Serialize for RoomChatMessage {
                 "AuthorName": r.author_name,
                 "Snippet": r.snippet,
             })),
-        })
-        .serialize(serializer)
+        });
+        // Só quando é: o resto continua byte a byte como sempre.
+        if self.forwarded {
+            value["Forwarded"] = true.into();
+        }
+        value.serialize(serializer)
     }
 }
 
@@ -89,5 +93,6 @@ fn read(object: &Map<String, Value>) -> Read<RoomChatMessage> {
     if let Some(reply) = stj::object_field(object, "Reply")? {
         message.reply = read_reply(reply)?.filter(|r| r.is_valid());
     }
+    message.forwarded = object.get("Forwarded").and_then(Value::as_bool).unwrap_or(false);
     Ok(message)
 }

@@ -5,6 +5,8 @@
 //! O conteúdo é o JSON que o `System.Text.Json` escreve (os mesmos bytes da versão em C#), então as conversas da 1.8.5
 //! abrem aqui e as gravadas aqui abrem lá.
 
+use crate::archive::{read_reply, reply_json};
+use crate::attachments::ChatReply;
 use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -99,6 +101,8 @@ pub struct DirectRecord {
     pub voice: Option<ChatVoice>,
     pub sticker: Option<ChatSticker>,
     pub friend: FriendAction,
+    pub reply: Option<ChatReply>,
+    pub forwarded: bool,
 }
 
 impl DirectRecord {
@@ -115,6 +119,8 @@ impl DirectRecord {
             voice: None,
             sticker: None,
             friend: FriendAction::None,
+            reply: None,
+            forwarded: false,
         }
     }
 }
@@ -193,7 +199,7 @@ fn guid(id: Uuid) -> String {
 
 /// O JSON de uma mensagem guardada.
 pub fn record_json(record: &DirectRecord) -> String {
-    format!(
+    let mut json = format!(
         "{{\"Id\":{},\"Author\":{},\"Time\":{},\"Text\":{},\"Image\":{},\"State\":{},\"DeliveredAt\":{},\"File\":{},\"Voice\":{},\"Sticker\":{},\"Friend\":{}}}",
         record.id,
         guid(record.author),
@@ -206,7 +212,17 @@ pub fn record_json(record: &DirectRecord) -> String {
         record.voice.as_ref().map_or("null".into(), voice_json),
         record.sticker.as_ref().map_or("null".into(), sticker_json),
         record.friend as u8
-    )
+    );
+    // Os campos de 2.0.4 só aparecem quando existem: o resto continua como a versão em C# escreve.
+    let mut extra = String::new();
+    if let Some(reply) = record.reply.as_ref().filter(|r| r.is_valid()) {
+        extra.push_str(&format!(",\"Reply\":{}", reply_json(reply)));
+    }
+    if record.forwarded {
+        extra.push_str(",\"Forwarded\":true");
+    }
+    json.insert_str(json.len() - 1, &extra);
+    json
 }
 
 /// O JSON de uma lista de mensagens.
@@ -295,6 +311,11 @@ fn read_record(object: &Map<String, Value>) -> Read<DirectRecord> {
             None => None,
         },
         friend,
+        reply: match nested("Reply")? {
+            Some(o) => read_reply(o)?.filter(|r| r.is_valid()),
+            None => None,
+        },
+        forwarded: object.get("Forwarded").and_then(Value::as_bool).unwrap_or(false),
     })
 }
 

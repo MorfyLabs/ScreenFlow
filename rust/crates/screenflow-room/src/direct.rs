@@ -16,7 +16,7 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
-use crate::attachments::{self, ChatFile, ChatSticker, ChatVoice};
+use crate::attachments::{self, ChatFile, ChatReply, ChatSticker, ChatVoice};
 use crate::blob;
 use crate::call::{self, CallSignal};
 use crate::packet::{self, RoomPacketType};
@@ -155,6 +155,9 @@ pub struct DirectPayload {
     pub sticker: Option<ChatSticker>,
     pub friend: FriendAction,
     pub call: Option<CallSignal>,
+    /// (2.0.4) A mensagem respondida e a marca de encaminhada. Versões antigas pulam os dois.
+    pub reply: Option<ChatReply>,
+    pub forwarded: bool,
 }
 
 impl DirectPayload {
@@ -342,6 +345,12 @@ pub fn text_budget(payload: &DirectPayload) -> usize {
     if payload.call.is_some() {
         room -= 3 + 160;
     }
+    if let Some(reply) = payload.reply.as_ref().filter(|r| r.is_valid()) {
+        room -= 3 + attachments::encode_reply(reply).len() as i64;
+    }
+    if payload.forwarded {
+        room -= 3;
+    }
     room.clamp(0, MAX_TEXT_BYTES as i64) as usize
 }
 
@@ -379,6 +388,12 @@ pub fn encode_payload(payload: &DirectPayload) -> Vec<u8> {
     }
     if let Some(signal) = payload.call.as_ref().and_then(CallSignal::encode) {
         attachments::fields::write(&mut out, CALL_FIELD, &signal);
+    }
+    if let Some(reply) = payload.reply.as_ref().filter(|r| r.is_valid()) {
+        attachments::fields::write(&mut out, attachments::REPLY_FIELD, &attachments::encode_reply(reply));
+    }
+    if payload.forwarded {
+        attachments::fields::write(&mut out, attachments::FORWARD_FIELD, &[]);
     }
     out
 }
@@ -431,6 +446,8 @@ pub fn decode_payload(plain: &[u8]) -> Option<DirectPayload> {
                     payload.sticker = Some(sticker);
                 }
             }
+            attachments::REPLY_FIELD => payload.reply = attachments::decode_reply(value),
+            attachments::FORWARD_FIELD => payload.forwarded = true,
             FRIEND_FIELD if size == 1 && (1..=3).contains(&value[0]) => {
                 payload.friend = [FriendAction::Request, FriendAction::Accept, FriendAction::Remove][value[0] as usize - 1];
             }

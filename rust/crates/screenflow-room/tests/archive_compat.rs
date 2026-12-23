@@ -78,6 +78,7 @@ fn parse_msg(desc: &str) -> RoomChatMessage {
         sticker: parse_sticker(p[9]),
         reply: parse_reply(p[10]),
         history: p[11] == "1",
+        forwarded: false,
     }
 }
 

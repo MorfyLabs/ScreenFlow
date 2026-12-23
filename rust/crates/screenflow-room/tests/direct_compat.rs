@@ -82,6 +82,7 @@ fn parse_payload(desc: &str) -> Option<DirectPayload> {
         sticker: parse_sticker(p[4]),
         friend,
         call: parse_call(p[6])?,
+        ..DirectPayload::default()
     })
 }
 
