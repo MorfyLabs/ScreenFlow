@@ -617,8 +617,15 @@ impl App {
         let (id, post) = (watched.id, self.jobs.post());
         let notify = move |note| {
             post.send(move |app, ctx| match note {
+                CaptureNote::GameMode(on) => {
+                    if let Some(watched) = app.watching.get(id) {
+                        watched.player.game_mode = on;
+                        ctx.request_repaint();
+                    }
+                }
                 CaptureNote::Exit => {
                     if let Some(watched) = app.watching.get(id) {
+                        watched.player.game_mode = false;
                         watched.capture = None;
                     }
                 }

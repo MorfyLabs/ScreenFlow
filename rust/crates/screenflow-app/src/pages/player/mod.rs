@@ -149,6 +149,8 @@ pub struct Player {
     control: Control,
     /// Mouse e teclado deste PC estão indo para o host.
     pub controlling: bool,
+    /// (2.0.3) Controlando no modo de jogo: o ponteiro fica parado e escondido.
+    pub game_mode: bool,
     /// Controlando, o menu flutuante só aparece quando pedido (Ctrl+Alt+M).
     control_menu: bool,
     /// Quando o menu pedido foi visto pela última vez com o mouse perto (nada: acabou de ser pedido).
@@ -228,6 +230,7 @@ impl Player {
             spectrum: Spectrum::default(),
             control: Control::default(),
             controlling: false,
+            game_mode: false,
             control_menu: false,
             menu_seen: None,
             control_since: None,
@@ -401,7 +404,12 @@ impl Player {
         let text = if let Some((hint, _)) = &self.control.hint {
             Some(hint.clone())
         } else if self.controlling {
-            Some(format!("Controlando ({}) · Ctrl+Alt+Home para sair · Ctrl+Alt+M esconde", stats::scope(scope)))
+            let game = match (self.game_mode, scope.has(RemoteControlScope::MOUSE) && self.session.relative_mouse_available()) {
+                (true, _) => " · Modo de jogo (Ctrl+Alt+G sai)",
+                (false, true) => " · Ctrl+Alt+G: modo de jogo",
+                (false, false) => "",
+            };
+            Some(format!("Controlando ({}){game} · Ctrl+Alt+Home para sair · Ctrl+Alt+M esconde", stats::scope(scope)))
         } else if !scope.is_none() {
             Some(format!("Liberado: {}. Clique no botão para controlar", stats::scope(scope)))
         } else if note == Some(ControlGrant::NOTE_NOT_ALLOWED) {

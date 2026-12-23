@@ -7,23 +7,22 @@ use crate::platform::{CaptureNote, Spot};
 use screenflow_control::area::ScreenRect;
 use screenflow_control::event::{GamepadState, MAX_EVENTS_PER_PACKET, RemoteInputEvent};
 use screenflow_control::gate::RemoteControlScope;
-use screenflow_control::mapping::{GamepadSampler, video_point};
+use screenflow_control::mapping::{GamepadSampler, InputQueue, video_point};
 use screenflow_room::log;
 use screenflow_session::viewer::ViewerSession;
 use std::cell::RefCell;
-use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, mpsc};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
-use windows::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
+use windows::Win32::Foundation::{LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::{GetCurrentProcessId, GetCurrentThreadId};
-use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_CONTROL, VK_HOME, VK_M, VK_MENU};
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_CONTROL, VK_G, VK_HOME, VK_M, VK_MENU};
 use windows::Win32::UI::Input::XboxController::{XINPUT_STATE, XInputGetState};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, GetForegroundWindow, GetMessageW, GetWindowThreadProcessId, KBDLLHOOKSTRUCT, LLKHF_EXTENDED, LLKHF_INJECTED, LLMHF_INJECTED,
-    MSG, MSLLHOOKSTRUCT, PostThreadMessageW, SetWindowsHookExW, UnhookWindowsHookEx, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_KEYDOWN, WM_KEYUP,
+    CallNextHookEx, GetCursorPos, GetForegroundWindow, GetMessageW, GetWindowThreadProcessId, KBDLLHOOKSTRUCT, LLKHF_EXTENDED, LLKHF_INJECTED, LLMHF_INJECTED,
+    MSG, MSLLHOOKSTRUCT, PostThreadMessageW, SetCursorPos, SetWindowsHookExW, UnhookWindowsHookEx, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_KEYDOWN, WM_KEYUP,
     WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEHWHEEL, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_QUIT, WM_RBUTTONDOWN,
     WM_RBUTTONUP, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_XBUTTONDOWN, WM_XBUTTONUP,
 };
@@ -40,13 +39,16 @@ struct Shared {
     notify: Arc<dyn Fn(CaptureNote) + Send + Sync>,
     /// A janela do player e onde ele está nela.
     spot: Mutex<Option<(isize, Spot)>>,
-    queue: Mutex<VecDeque<RemoteInputEvent>>,
+    queue: Mutex<InputQueue>,
     /// O último movimento ainda não mandado (negativo: nenhum).
     pending_move: AtomicI64,
     buttons: [AtomicBool; 5],
     stop: AtomicBool,
     /// O M do Ctrl+Alt+M está apertado (segurar a tecla repete a descida).
     menu_key: AtomicBool,
+    /// (2.0.3) Modo de jogo: onde o ponteiro ficou parado. Enquanto existe, só o quanto o mouse andou vai para o host.
+    anchor: Mutex<Option<(i32, i32)>>,
+    game_key: AtomicBool,
 }
 
 thread_local! {
@@ -84,7 +86,27 @@ impl Shared {
     }
 
     fn push(&self, event: RemoteInputEvent) {
-        lock(&self.queue).push_back(event);
+        lock(&self.queue).push(event);
+    }
+
+    /// Liga o modo de jogo (ponteiro parado no meio do vídeo) ou desliga.
+    fn set_game_mode(&self, on: bool) {
+        let mut anchor = lock(&self.anchor);
+        let wanted = if on {
+            self.front().filter(|_| self.session.relative_mouse_available() && self.session.control_scope().has(RemoteControlScope::MOUSE)).and_then(|spot| {
+                let view = spot.view;
+                unsafe { SetCursorPos(view.x + view.width / 2, view.y + view.height / 2) }.ok()?;
+                let mut at = POINT::default();
+                unsafe { GetCursorPos(&mut at) }.ok()?;
+                Some((at.x, at.y))
+            })
+        } else {
+            None
+        };
+        if anchor.is_some() != wanted.is_some() {
+            (self.notify)(CaptureNote::GameMode(wanted.is_some()));
+        }
+        *anchor = wanted;
     }
 
     /// Uma tecla. Devolve se ela não deve chegar a este PC.
@@ -113,6 +135,17 @@ impl Shared {
             }
             return true;
         }
+        // Ctrl+Alt+G: o modo de jogo. Também não vai para o host.
+        if key == VK_G.0 && !down && self.game_key.swap(false, Ordering::SeqCst) {
+            return true;
+        }
+        if key == VK_G.0 && down && is_down(VK_CONTROL.0) && is_down(VK_MENU.0) {
+            if !self.game_key.swap(true, Ordering::SeqCst) {
+                let on = lock(&self.anchor).is_none();
+                self.set_game_mode(on);
+            }
+            return true;
+        }
         // Sem o teclado liberado, ou com o foco no chat da chamada, a tecla fica neste PC.
         if !self.session.control_scope().has(RemoteControlScope::KEYBOARD) || !spot.keys_to_host {
             return false;
@@ -130,7 +163,13 @@ impl Shared {
         }
         let (x, y) = (data.pt.x, data.pt.y);
         let over = |r: &ScreenRect| !r.is_empty() && x >= r.x && y >= r.y && x < r.right() && y < r.bottom();
-        let spot = self.front().filter(|spot| !spot.pass_through.iter().any(over));
+        let anchor = *lock(&self.anchor);
+        // No modo de jogo o ponteiro não sai do lugar: nada flutuando por cima atrapalha.
+        let spot = self.front().filter(|spot| anchor.is_some() || !spot.pass_through.iter().any(over));
+        if let (Some((ax, ay)), WM_MOUSEMOVE, true) = (anchor, message, spot.is_some()) {
+            lock(&self.queue).movement(x - ax, y - ay);
+            return true;
+        }
         let point = spot.as_ref().and_then(|spot| video_point(x, y, spot.view, spot.video.0, spot.video.1));
         if message == WM_MOUSEMOVE {
             // O ponteiro daqui anda normalmente; o do host segue a posição sobre o vídeo.
@@ -160,7 +199,7 @@ impl Shared {
             }
             held.store(down, Ordering::SeqCst);
             // O clique vai no lugar certo: a posição vai antes do botão.
-            if let Some((x, y)) = point {
+            if let Some((x, y)) = point.filter(|_| anchor.is_none()) {
                 self.push(RemoteInputEvent::mouse_move(x, y));
             }
             if down && spot.is_some_and(|spot| !spot.keys_to_host) {
@@ -204,6 +243,10 @@ impl Shared {
                 self.session.send_control_input(&[RemoteInputEvent::RELEASE_ALL]);
             }
             was_front = in_front;
+            // Saiu da frente ou perdeu o mouse: o ponteiro volta a andar.
+            if lock(&self.anchor).is_some() && (!in_front || !self.session.control_scope().has(RemoteControlScope::MOUSE)) {
+                self.set_game_mode(false);
+            }
             if !in_front {
                 lock(&self.queue).clear();
                 continue;
@@ -219,12 +262,13 @@ impl Shared {
             if position >= 0 {
                 batch.push(RemoteInputEvent::mouse_move((position >> 16) as u16, position as u16));
             }
-            batch.extend(lock(&self.queue).drain(..));
+            batch.extend(lock(&self.queue).take());
             for packet in batch.chunks(MAX_EVENTS_PER_PACKET) {
                 self.session.send_control_input(packet);
             }
         }
         // Solta tudo no PC do host.
+        self.set_game_mode(false);
         self.forget();
         self.session.send_control_input(&[RemoteInputEvent::RELEASE_ALL]);
     }
@@ -336,6 +380,8 @@ impl Capture {
             buttons: Default::default(),
             stop: AtomicBool::new(false),
             menu_key: AtomicBool::new(false),
+            anchor: Mutex::default(),
+            game_key: AtomicBool::new(false),
         });
         let hook_id = Arc::new(AtomicU32::new(0));
         let named = |name: &str| std::thread::Builder::new().name(name.into());

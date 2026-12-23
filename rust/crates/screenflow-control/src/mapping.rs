@@ -2,8 +2,46 @@
 //! assiste cai sobre o vídeo, como uma tecla vira entrada no PC de quem transmite e o que o controle de jogo manda.
 
 use crate::area::ScreenRect;
-use crate::event::GamepadState;
+use crate::event::{GamepadState, RemoteInputEvent};
 use screenflow_media::fmt;
+
+/// (2.0.3) O que foi pego e ainda não saiu. No modo de jogo os movimentos se somam (nunca vale só o último), e o que
+/// andou vai sempre antes do clique ou da tecla que veio depois.
+#[derive(Debug, Default)]
+pub struct InputQueue {
+    events: std::collections::VecDeque<RemoteInputEvent>,
+    moved: (i32, i32),
+}
+
+impl InputQueue {
+    pub fn movement(&mut self, dx: i32, dy: i32) {
+        self.moved = (self.moved.0.saturating_add(dx), self.moved.1.saturating_add(dy));
+    }
+
+    pub fn push(&mut self, event: RemoteInputEvent) {
+        self.settle();
+        self.events.push_back(event);
+    }
+
+    pub fn take(&mut self) -> Vec<RemoteInputEvent> {
+        self.settle();
+        self.events.drain(..).collect()
+    }
+
+    pub fn clear(&mut self) {
+        self.events.clear();
+        self.moved = (0, 0);
+    }
+
+    fn settle(&mut self) {
+        let limit = i32::from(i16::MAX);
+        while self.moved != (0, 0) {
+            let step = (self.moved.0.clamp(-limit, limit), self.moved.1.clamp(-limit, limit));
+            self.events.push_back(RemoteInputEvent::mouse_delta(step.0 as i16, step.1 as i16));
+            self.moved = (self.moved.0 - step.0, self.moved.1 - step.1);
+        }
+    }
+}
 
 /// A posição do mouse na tela de quem assiste (pixels físicos) vira 0..65535 sobre o vídeo. `view` é a área do player;
 /// o vídeo fica centralizado nela mantendo a proporção, com faixas pretas nas sobras. `None`: fora do vídeo.
@@ -67,5 +105,29 @@ impl GamepadSampler {
     /// Esquece o último estado (o host já soltou tudo).
     pub fn reset(&mut self) {
         self.last = GamepadState::NEUTRAL;
+    }
+}
+
+#[cfg(test)]
+mod queue_tests {
+    use super::*;
+
+    #[test]
+    fn movement_adds_up_and_stays_before_what_came_after() {
+        let mut queue = InputQueue::default();
+        queue.movement(3, -1);
+        queue.movement(4, -1);
+        queue.push(RemoteInputEvent::mouse_button(0, true));
+        queue.movement(40_000, 0);
+        assert_eq!(
+            queue.take(),
+            [
+                RemoteInputEvent::mouse_delta(7, -2),
+                RemoteInputEvent::mouse_button(0, true),
+                RemoteInputEvent::mouse_delta(i16::MAX, 0),
+                RemoteInputEvent::mouse_delta(7233, 0),
+            ]
+        );
+        assert!(queue.take().is_empty());
     }
 }
