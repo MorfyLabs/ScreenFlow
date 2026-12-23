@@ -42,8 +42,12 @@ internal static class Records
     }
 }
 
-/// <summary>A voz da sala e das chamadas (mono, 20 ms), com o cancelamento de eco e de ruído do aparelho.</summary>
-public sealed class MicrophoneInput : IVoiceInput
+/// <summary>
+/// A voz da sala, das chamadas e das mensagens de voz (mono, 20 ms), com o cancelamento de eco e de ruído do aparelho.
+/// O que o AudioRecord entrega nem sempre é o que se pediu (taxa ou canais diferentes tocam em câmera lenta e distorcidos
+/// no PC): <see cref="MicCapture"/> mede o ritmo real pelo relógio e entrega sempre 48 kHz mono em quadros de 960 amostras.
+/// </summary>
+public sealed class MicrophoneInput(int holdFirstMs = 0) : IVoiceInput
 {
     private readonly AudioRecord _record = Records.Microphone(ChannelIn.Mono, AudioSource.VoiceCommunication);
     private readonly List<AudioEffect> _effects = [];
@@ -57,14 +61,27 @@ public sealed class MicrophoneInput : IVoiceInput
     {
         if (AcousticEchoCanceler.IsAvailable && AcousticEchoCanceler.Create(_record.AudioSessionId) is { } echo) { echo.SetEnabled(true); _effects.Add(echo); }
         if (NoiseSuppressor.IsAvailable && NoiseSuppressor.Create(_record.AudioSessionId) is { } noise) { noise.SetEnabled(true); _effects.Add(noise); }
+        // O que o aparelho diz que entrega (vale só como ponto de partida; o ritmo real é medido).
+        var rate = _record.SampleRate;
+        var channels = Math.Max(1, _record.ChannelCount);
         _record.StartRecording();
         _thread = new Thread(() =>
         {
-            var frame = new float[VoiceFormat.FrameSamples];
-            while (!_stop && Records.Fill(_record, frame))
+            var capture = new MicCapture(rate, channels, frame =>
             {
                 try { FrameReady?.Invoke(frame); }
                 catch (Exception exception) { Log.Debug($"Voz: {exception.Message}"); }
+            }, holdFirstMs);
+            var block = new float[rate / 100 * channels]; // 10 ms
+            var logged = false;
+            while (!_stop && Records.Fill(_record, block))
+            {
+                capture.Push(block, MediaClock.NowUs);
+                if (!logged && capture.MeasuredRate > 0)
+                {
+                    logged = true;
+                    Log.Debug($"Microfone: informado {rate} Hz x {channels} canal(is); medido {capture.MeasuredRate:0} Hz, {capture.InputChannels} canal(is) intercalados; usando {capture.InputRate} Hz.");
+                }
             }
         }) { IsBackground = true, Name = "ScreenFlow microfone" };
         _thread.Start();
