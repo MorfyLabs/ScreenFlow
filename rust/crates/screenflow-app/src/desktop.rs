@@ -34,6 +34,16 @@ pub fn run(args: &[String]) -> i32 {
     // Antes de qualquer leitura das configurações: sem isto a senha do servidor, o PIN e as chaves deste PC não são
     // gravados nem abertos (e os que a 1.8.5 guardou somem no primeiro salvamento).
     screenflow_security::secret::register(Some(Arc::new(screenflow_security::secret::Dpapi)));
+    // Antes de conferir se já há outra cópia aberta: uma cópia sem permissão não alcança a que tem.
+    let wanted = screenflow_settings::settings::SettingsStore::open(&data.join("settings.json")).current.run_as_admin;
+    if screenflow_update::elevation::should_elevate(wanted, screenflow_update::elevation::is_limited_admin()) {
+        log::info("Pedindo a permissão de administrador para abrir.");
+        log::flush();
+        if screenflow_update::elevation::relaunch(args) {
+            return 0;
+        }
+        log::warn("A permissão de administrador não foi dada: o ScreenFlow abre sem ela.");
+    }
     // Um link screenflow:// nunca entrega opções ao app: se veio um, todos os argumentos são descartados.
     let args: &[String] = if args.iter().any(|a| a.trim_start().to_ascii_lowercase().starts_with("screenflow:")) { &[] } else { args };
     let Some(_instance) = instance::acquire() else {

@@ -357,7 +357,7 @@ pub fn merge(edited: AppSettings, settings: &mut AppSettings) {
     copy!(
         adaptive_quality, approve_each_viewer, audio_bitrate_kbps, bitrate_kbps, camera_fps, camera_resolution, control_port, device_name,
         discovery_port, fec_group_size, file_port, fps, gpu_video_renderer, hosted_server_name, hosted_server_password, keep_stream_volume,
-        live_overlay, max_viewers, media_port, message_sounds, mic_gain_db, microphone_id, minimize_to_tray, music_bitrate_kbps,
+        live_overlay, max_viewers, media_port, message_sounds, mic_gain_db, microphone_id, minimize_to_tray, run_as_admin, music_bitrate_kbps,
         notification_speaker_id, pin, player_in_own_window, preferred_encoder, preferred_network, push_to_talk, push_to_talk_key, resolution,
         separate_app_audio, server_address, server_password, server_role, show_stats_overlay, show_window_when_session_ends, speaker_id,
         sticker_animate, sticker_auto_play_sound, sticker_max_audio_seconds, sticker_max_kb, sticker_max_seconds, stream_speaker_id,
@@ -869,6 +869,7 @@ fn appearance_card(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, view: 
         form::caption(ui, theme, "O tema e a cor valem na hora e só neste PC: cada pessoa escolhe os seus.", 16.0);
         form::switch(ui, theme, gradients, &mut view.start_with_windows, "Abrir o ScreenFlow junto com o Windows quando ligar o PC (ele começa escondido na bandeja, perto do relógio)", 14.0);
         let d = &mut view.draft;
+        form::switch(ui, theme, gradients, &mut d.run_as_admin, "Abrir sempre como administrador: o controle remoto alcança também as janelas de administrador. O Windows pede permissão a cada abertura e arrastar arquivos para o chat deixa de funcionar (o botão de anexar continua). Vale na próxima vez que abrir", 14.0);
         form::switch(ui, theme, gradients, &mut d.minimize_to_tray, "Fechar (X) leva o ScreenFlow para a bandeja, perto do relógio (a transmissão, a voz e o chat continuam). Minimizar deixa na barra de tarefas", 14.0);
         form::switch(ui, theme, gradients, &mut d.show_window_when_session_ends, "Abrir o ScreenFlow de novo quando a transmissão acabar ou o player fechar (se ele estiver na bandeja)", 14.0);
         form::switch(ui, theme, gradients, &mut d.player_in_own_window, "Abrir as transmissões numa janela separada. Desligado, elas aparecem dentro da chamada, no quadro de quem transmite (o botão do player também abre numa janela)", 14.0);

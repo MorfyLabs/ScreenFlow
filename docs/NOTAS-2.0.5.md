@@ -1,5 +1,7 @@
 ## ScreenFlow 2.0.5
 
+- Controle remoto: **Sempre permitir**. Na janela "Controle remoto do seu PC", marque quem pode controlar sem você confirmar. A pessoa é reconhecida pela chave dela, não pelo nome. Vale enquanto você transmite; cortar ou Ctrl+Alt+F12 param, e a lista tem "Remover". A tela de permissão do Windows (UAC) continua sem poder ser controlada.
+- **O ScreenFlow passa a abrir como administrador.** O Windows pede permissão a cada abertura (também ao ligar o PC, se ele abre junto). Arrastar arquivos do Explorer para o chat deixa de funcionar; use o botão de anexar. Dá para desligar em Configurações, na mesma aba do "Abrir junto com o Windows".
 - Chat: clicar na citação de uma resposta leva até a mensagem original.
 - Chat: **Transcrever** uma mensagem de voz. Botão direito no áudio, "Transcrever". O texto aparece embaixo do player.
 - A transcrição é feita no seu PC: o áudio não é enviado a lugar nenhum, e o texto não é gravado.
