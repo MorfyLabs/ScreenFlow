@@ -12,7 +12,7 @@ use screenflow_server::options::ServerOptions;
 use screenflow_server::stream_relay::StreamRelay;
 use screenflow_server::Listeners;
 use screenflow_session::host::{HostEvent, HostOptions, HostSession, ServerPublish};
-use screenflow_session::viewer::{ViewerHooks, ViewerOptions, ViewerSession};
+use screenflow_session::viewer::{ViewerEvent, ViewerHooks, ViewerOptions, ViewerSession};
 use std::net::Ipv4Addr;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -122,6 +122,10 @@ fn publisher(relay: &StreamRelay, stream_id: Uuid, key: Arc<SpaceSigner>, friend
 }
 
 fn watch(relay: &StreamRelay, stream_id: Uuid, name: &str, key: Arc<SpaceSigner>, host_key: Option<Vec<u8>>) -> ViewerSession {
+    watch_with(relay, stream_id, name, key, host_key, ViewerHooks::default())
+}
+
+fn watch_with(relay: &StreamRelay, stream_id: Uuid, name: &str, key: Arc<SpaceSigner>, host_key: Option<Vec<u8>>, hooks: ViewerHooks) -> ViewerSession {
     let mut options = ViewerOptions::new("127.0.0.1", name);
     options.control_port = i32::from(relay.control_port() as u16);
     options.decoders = vec![VideoCodec::H264];
@@ -131,10 +135,42 @@ fn watch(relay: &StreamRelay, stream_id: Uuid, name: &str, key: Arc<SpaceSigner>
     options.audio_output = false;
     options.signer = Some(key);
     options.host_key = host_key;
-    let session = ViewerSession::new(options, ViewerHooks::default());
+    let session = ViewerSession::new(options, hooks);
     session.start();
     wait_until("o controle disponível", || session.control_available());
     session
+}
+
+#[test]
+fn losing_the_connection_tells_the_viewer_the_control_ended() {
+    if !support::ffmpeg_ready() {
+        return;
+    }
+    let relay = relay();
+    let stream_id = Uuid::new_v4();
+    let host = publisher(&relay, stream_id, Arc::new(SpaceSigner::create()), None);
+    let scopes = Arc::new(Mutex::new(Vec::new()));
+    let seen = scopes.clone();
+    let hooks = ViewerHooks {
+        events: Some(Arc::new(move |event| {
+            if let ViewerEvent::ControlChanged(scope, _) = event {
+                seen.lock().unwrap().push(scope);
+            }
+        })),
+        ..ViewerHooks::default()
+    };
+    let viewer = watch_with(&relay, stream_id, "Ana", Arc::new(SpaceSigner::create()), None, hooks);
+    viewer.request_control(RemoteControlScope::MOUSE);
+    wait_until("o pedido", || !host.requests().is_empty());
+    host.session.grant_control(host.requests()[0].0, RemoteControlScope::MOUSE, None).unwrap();
+    wait_until("liberado", || !viewer.control_scope().is_none());
+
+    relay.stop();
+    wait_until("o aviso de que o controle acabou", || scopes.lock().unwrap().last() == Some(&RemoteControlScope::NONE));
+    assert!(viewer.control_scope().is_none());
+
+    viewer.stop();
+    host.session.stop();
 }
 
 fn wait_until(what: &str, mut done: impl FnMut() -> bool) {

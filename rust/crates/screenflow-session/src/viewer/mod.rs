@@ -655,6 +655,13 @@ impl ViewerSession {
         (lock(&self.inner.input_sealer).is_some() || self.inner.relay_available()) && lock(&self.inner.connection).is_some() && !self.is_self_view()
     }
 
+    /// (2.0.3) Pelo servidor: o código da chave deste PC. Quem transmite vê o mesmo código em quem não conhece; se forem
+    /// diferentes, alguém no meio trocou a chave.
+    pub fn control_code(&self) -> Option<String> {
+        let signer = self.inner.options.signer.as_ref()?;
+        self.inner.relay_available().then(|| screenflow_security::signer::fingerprint(signer.public_key()))
+    }
+
     /// (1.7.6) Quem transmite vendo a própria tela: não há o que controlar.
     pub fn is_self_view(&self) -> bool {
         self.inner.is_self_view()

@@ -409,7 +409,10 @@ impl Player {
         } else if note == Some(ControlGrant::NOTE_DENIED) {
             Some("Quem transmite recusou o pedido. Dá para pedir de novo em alguns segundos".into())
         } else if self.control.asked {
-            Some("Pedido enviado: quem transmite decide".into())
+            Some(match self.session.control_code() {
+                Some(code) => format!("Pedido enviado: quem transmite decide. Seu código: {code}"),
+                None => "Pedido enviado: quem transmite decide".into(),
+            })
         } else if self.control.cut {
             Some("Quem transmite cortou o controle".into())
         } else if self.gamepad_on {

@@ -8,7 +8,6 @@ use screenflow_protocol::control::{ControlGrant, ControlMessage, ControlRequest,
 use screenflow_room::log;
 use screenflow_security::remote_link::{Channel, Frame, Offer};
 use screenflow_security::signer;
-use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 /// Existe enquanto o servidor e quem transmite aceitarem o controle repassado.
@@ -57,7 +56,16 @@ impl Inner {
 
     /// Manda pelo canal aberto. `None`: não se assiste pelo servidor (vale o caminho direto).
     pub(super) fn relay_send(&self, conn: &Conn, message: &ControlMessage) -> Option<bool> {
-        lock(&self.relayed).as_mut().map(|relayed| relayed.send(conn, message))
+        let mut guard = lock(&self.relayed);
+        let relayed = guard.as_mut()?;
+        let open = relayed.channel.is_some();
+        let sent = relayed.send(conn, message);
+        drop(guard);
+        // O canal caiu agora: sem isto o teclado e o mouse continuariam presos, mandando para o nada.
+        if open && !sent {
+            self.set_control_grant(&ControlGrant { scope: 0, note: None });
+        }
+        Some(sent)
     }
 
     /// Um sinal por segundo: sem ele, quem transmite solta tudo e fecha o canal.
@@ -118,8 +126,5 @@ impl Inner {
     /// Ao conectar (`enabled`) e ao sair.
     pub(super) fn reset_relayed(&self, enabled: bool) {
         *lock(&self.relayed) = enabled.then(Relayed::default);
-        if !enabled {
-            self.control_scope.store(0, Ordering::SeqCst);
-        }
     }
 }
