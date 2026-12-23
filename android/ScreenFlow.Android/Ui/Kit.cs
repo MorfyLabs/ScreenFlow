@@ -430,7 +430,7 @@ public sealed class Kit
             return pill;
         }
         // A bolinha tem uma margem transparente para não encostar na borda do trilho.
-        toggle.ThumbDrawable = new InsetDrawable(Pill(d => d.SetColor(new ColorStateList([[Android.Resource.Attribute.StateChecked], []], [unchecked((int)0xFFFFFFFF), unchecked((int)P.TextMuted)])), 28, 28), Dp(4));
+        toggle.ThumbDrawable = new ThumbDrawable(Pill(d => d.SetColor(new ColorStateList([[Android.Resource.Attribute.StateChecked], []], [unchecked((int)0xFFFFFFFF), unchecked((int)P.TextMuted)])), 20, 20), Dp(4));
         var track = new StateListDrawable();
         track.AddState([Android.Resource.Attribute.StateChecked], Pill(d => { d.SetOrientation(GradientDrawable.Orientation.LeftRight); d.SetColors(P.AccentGradient.Select(c => unchecked((int)c)).ToArray()); }, 50, 28));
         track.AddState([], Pill(d => { d.SetColor(C(P.SurfaceSunken)); d.SetStroke(Math.Max(1, Dp(1)), C(P.BorderStrong)); }, 50, 28));
@@ -576,4 +576,17 @@ public sealed class Kit
             first = false;
         }
     }).Show();
+}
+
+/// <summary>A bolinha do liga/desliga com folga em volta. O Switch desconta a margem de um InsetDrawable comum; esta não é informada a ele.</summary>
+internal sealed class ThumbDrawable(Drawable drawable, int inset) : InsetDrawable(drawable, inset)
+{
+    public override bool GetPadding(Android.Graphics.Rect padding)
+    {
+        padding.Set(0, 0, 0, 0);
+        return false;
+    }
+
+    [System.Runtime.Versioning.SupportedOSPlatform("android29.0")]
+    public override Android.Graphics.Insets OpticalInsets => Android.Graphics.Insets.None!;
 }
