@@ -4,6 +4,7 @@
 mod asks;
 mod chat;
 mod files;
+mod forward;
 mod gifs;
 mod live_preview;
 mod viewer;
@@ -140,6 +141,8 @@ pub struct App {
     drafts: HashMap<Uuid, chat::Compose>,
     /// O que ficou escrito em cada servidor (nada: a sala da rede).
     server_drafts: HashMap<Option<Uuid>, chat::Compose>,
+    /// A mensagem do cartão cujo menu vai abrir (áudio, figurinha, arquivo).
+    card_message: Option<String>,
     /// O que está pronto para mandar no canal e na conversa privada abertos.
     compose: [chat::Compose; 2],
     pictures: chat::ChatPictures,
@@ -300,6 +303,7 @@ impl App {
             direct,
             drafts: HashMap::new(),
             server_drafts: HashMap::new(),
+            card_message: None,
             compose: Default::default(),
             pictures: Default::default(),
             files,
@@ -1125,6 +1129,20 @@ mod tests {
             found
         }
 
+        /// O meio de um texto desenhado (o de cima, quando há mais de um igual).
+        fn find(&self, wanted: &str) -> Pos2 {
+            fn walk(shape: &egui::Shape, wanted: &str, found: &mut Option<Pos2>) {
+                match shape {
+                    egui::Shape::Text(text) if text.galley.text() == wanted => *found = Some(text.galley.rect.translate(text.pos.to_vec2()).center()),
+                    egui::Shape::Vec(list) => list.iter().for_each(|shape| walk(shape, wanted, found)),
+                    _ => {}
+                }
+            }
+            let mut found = None;
+            self.shapes.iter().for_each(|clipped| walk(&clipped.shape, wanted, &mut found));
+            found.unwrap_or_else(|| panic!("\"{wanted}\" não está na tela: {:?}", self.words(0.0)))
+        }
+
         /// Gira a roda do mouse com o ponteiro em `at`.
         fn wheel(&mut self, at: Pos2, points: f32) {
             let turn = Event::MouseWheel { source: egui::MouseWheelSource::Wheel, unit: egui::MouseWheelUnit::Point, delta: vec2(0.0, points), phase: egui::TouchPhase::Move, modifiers: Default::default() };
@@ -1430,6 +1448,10 @@ mod tests {
         }
     }
 
+    fn free_port() -> i32 {
+        std::net::TcpListener::bind("127.0.0.1:0").and_then(|listener| listener.local_addr()).map(|address| i32::from(address.port())).unwrap()
+    }
+
     fn quiet() -> Bench {
         Bench::new(false, |store| {
             store.current.check_updates_on_start = false;
@@ -1499,6 +1521,157 @@ mod tests {
         assert_eq!(ana.app.model.servers[0].unread, 1);
         ana.open_room();
         assert_eq!(ana.app.model.servers[0].unread, 0);
+    }
+
+    #[test]
+    fn replies_work_in_private_and_forwarding_goes_elsewhere_without_leaving() {
+        use crate::pages::chat::ChatAction;
+        // Uma porta de arquivos só deste teste: os outros abrem a padrão ao mesmo tempo.
+        let mut ana = Bench::new(false, |store| {
+            store.current.check_updates_on_start = false;
+            store.current.device_name = "Ana".into();
+            store.current.file_port = free_port();
+        });
+        let mut bia = Pc::with_identity("Bia");
+        let mut caio = Pc::with_identity("Caio");
+        ana.open_room();
+        bia.call(&ana.app.rooms);
+        caio.call(&ana.app.rooms);
+        ana.with(&mut bia, "Bia aparecer", |a, _| a.app.rooms.active().people().iter().any(|p| p.name == "Bia" && p.can_message));
+        ana.with(&mut caio, "Caio aparecer", |a, _| a.app.rooms.active().people().iter().any(|p| p.name == "Caio" && p.can_message));
+        let id = |bench: &Bench, name: &str| bench.app.rooms.active().people().iter().find(|p| p.name == name).unwrap().id;
+        let (bia_id, caio_id) = (id(&ana, "Bia"), id(&ana, "Caio"));
+        let ctx = ana.ctx.clone();
+
+        // Na privada: responder a uma mensagem específica.
+        ana.app.open_direct(&ctx, caio_id, "Caio");
+        ana.app.open_direct(&ctx, bia_id, "Bia");
+        ana.frame(vec![]);
+        ana.app.chat_action(&ctx, ChatAction::Send("segredo da Bia".into()));
+        ana.frame(vec![]);
+        let first = ana.app.model.direct_chat.messages[0].id.clone();
+        ana.app.chat_action(&ctx, ChatAction::Reply(first.clone()));
+        assert_eq!(ana.app.model.direct_chat.reply, Some(("Respondendo a Ana".into(), "segredo da Bia".into())));
+
+        // A citação fica na conversa dela: não vai para a do Caio, e volta quando se volta.
+        ana.app.open_direct(&ctx, caio_id, "Caio");
+        assert_eq!((ana.app.model.direct_chat.reply.clone(), ana.app.compose(true).reply.clone()), (None, None));
+        ana.app.open_direct(&ctx, bia_id, "Bia");
+        assert!(ana.app.model.direct_chat.reply.is_some());
+        ana.app.chat_action(&ctx, ChatAction::Send("respondendo".into()));
+        ana.frame(vec![]);
+        assert_eq!(ana.app.model.direct_chat.reply, None);
+        let row = ana.app.model.direct_chat.messages.last().unwrap();
+        assert_eq!((row.body.as_str(), row.reply.clone(), row.forwarded), ("respondendo", Some(("Ana".into(), "segredo da Bia".into())), false));
+        let answer = row.id.clone();
+
+        // Encaminhar a resposta para o Caio e para o canal, sem sair da conversa com a Bia.
+        let message = ana.app.message_at(&answer).unwrap();
+        let content = ana.app.forward_content(&answer, &message).unwrap();
+        let all = ana.app.forward_destinations();
+        let pick = |name: &str| all.iter().find(|d| d.name == name).unwrap_or_else(|| panic!("sem {name}: {:?}", all.iter().map(|d| &d.name).collect::<Vec<_>>())).clone();
+        ana.app.forward_to(content, vec![pick("Caio"), pick("#geral")]);
+        ana.frame(vec![]);
+        assert_eq!(ana.app.direct.current(), Some(bia_id), "continua na conversa de antes");
+        assert_eq!(ana.app.model.direct_chat.messages.len(), 2);
+        ana.with(&mut bia, "chegar no canal", |_, b| b.texts() == ["respondendo"]);
+        let got = &bia.server().current().talk.messages()[0];
+        assert!(got.forwarded && got.reply.is_none(), "sem a citação da conversa de onde veio: {got:?}");
+        ana.app.open_direct(&ctx, caio_id, "Caio");
+        ana.frame(vec![]);
+        let row = ana.app.model.direct_chat.messages.last().unwrap();
+        assert_eq!((row.body.as_str(), row.reply.clone(), row.forwarded), ("respondendo", None, true));
+        ana.frame(vec![]);
+        assert!(ana.words(0.0).iter().any(|(text, _)| text == "Encaminhada"), "{:?}", ana.words(0.0));
+
+        // Uma imagem e um arquivo do canal vão para a privada, abertos e cifrados de novo.
+        ana.open_room();
+        let picture = crate::pictures::make_chat_image(&image::DynamicImage::new_rgb8(64, 48)).unwrap();
+        ana.app.compose(false).image = Some(picture.clone());
+        ana.app.chat_action(&ctx, ChatAction::Send("olha".into()));
+        let attached = ana.folder.join("relatorio.txt");
+        std::fs::write(&attached, b"conteudo do arquivo").unwrap();
+        ana.app.attach_files(false, vec![attached]);
+        ana.until("o arquivo ficar pronto", |b| b.app.compose[0].files.iter().all(|f| f.is_ready()));
+        ana.app.chat_action(&ctx, ChatAction::Send(String::new()));
+        ana.frame(vec![]);
+        let channel: Vec<String> = ana.app.model.chat.messages.iter().map(|m| m.id.clone()).collect();
+        assert_eq!(channel.len(), 3, "{:?}", ana.texts());
+        let caio_row = vec![ana.app.forward_destinations().into_iter().find(|d| d.name == "Caio").unwrap()];
+        for id in &channel[1..] {
+            let message = ana.app.message_at(id).unwrap();
+            let content = ana.app.forward_content(id, &message).unwrap();
+            ana.app.forward_to(content, caio_row.clone());
+        }
+        ana.app.open_direct(&ctx, caio_id, "Caio");
+        ana.until("o arquivo encaminhado", |b| b.app.direct.messages().iter().any(|m| m.file.is_some()));
+        let records: Vec<_> = ana.app.direct.messages().to_vec();
+        assert!(records.iter().all(|m| m.forwarded && m.reply.is_none()));
+        let sent = records.iter().find(|m| m.file.is_none() && m.image.is_some()).unwrap();
+        let sealed = sent.image.as_ref().unwrap();
+        let opened = screenflow_room::direct::open_blob(&ana.app.rooms.blob(&sealed.blob_id).unwrap(), &sealed.key).unwrap();
+        assert_eq!((opened, sent.text.as_str()), (picture.data.to_vec(), "olha"));
+        let file = records.iter().find_map(|m| m.file.clone()).unwrap();
+        assert_eq!((file.name.as_str(), file.size), ("relatorio.txt", 19));
+        assert!(ana.app.files.local(&file.share).is_some() || { ana.frame(vec![]); ana.app.files.local(&file.share).is_some() });
+    }
+
+    #[test]
+    fn the_forward_window_sends_to_what_was_ticked() {
+        use crate::pages::chat::ChatAction;
+        let mut ana = Bench::new(false, |store| {
+            store.current.check_updates_on_start = false;
+            store.current.device_name = "Ana".into();
+            store.current.file_port = free_port();
+        });
+        let mut bia = Pc::open("Bia", |_| {});
+        ana.open_room();
+        bia.call(&ana.app.rooms);
+        ana.with(&mut bia, "os dois se verem", |a, b| a.app.model.chat.groups[0].members.len() == 2 && !b.names().is_empty());
+        let ctx = ana.ctx.clone();
+        ana.app.chat_action(&ctx, ChatAction::Send("passa adiante".into()));
+        ana.frame(vec![]);
+        let id = ana.app.model.chat.messages[0].id.clone();
+        ana.app.model.chat.composer = "rascunho".into();
+        ana.app.start_forward(&id);
+        for _ in 0..3 {
+            ana.frame(vec![]);
+        }
+        // Marca o canal e confirma com Enter.
+        let at = ana.find("#geral");
+        ana.click(at);
+        ana.key(egui::Key::Enter, egui::Modifiers::NONE);
+        ana.with(&mut bia, "a cópia chegar", |_, b| b.texts().len() == 2);
+        assert!(bia.server().current().talk.messages().iter().any(|m| m.forwarded));
+        assert_eq!((ana.app.model.chat.composer.as_str(), bia.texts().len()), ("rascunho", 2), "o que estava sendo escrito não vai junto");
+
+        // Um GIF que toca sem ter sido baixado: vale a cópia da pasta dos GIFs.
+        let original = ana.folder.join("festa.gif");
+        std::fs::write(&original, b"GIF89a de mentira").unwrap();
+        ana.app.model.chat.composer.clear();
+        ana.app.attach_files(false, vec![original.clone()]);
+        ana.until("o GIF ficar pronto", |b| b.app.compose[0].files.iter().all(|f| f.is_ready()));
+        ana.app.chat_action(&ctx, ChatAction::Send(String::new()));
+        ana.frame(vec![]);
+        let row = ana.app.model.chat.messages.last().unwrap();
+        let (gif, file) = (row.id.clone(), row.file.as_ref().expect("a mensagem com o GIF").file.clone());
+        let message = ana.app.message_at(&gif).unwrap();
+        std::fs::rename(&original, ana.folder.join("outro-nome")).unwrap();
+        assert!(ana.app.forward_content(&gif, &message).is_err(), "sem cópia nenhuma, não há o que mandar");
+        let cached = ana.app.files.gif(&file.share).unwrap().2;
+        std::fs::create_dir_all(cached.parent().unwrap()).unwrap();
+        std::fs::copy(ana.folder.join("outro-nome"), &cached).unwrap();
+        assert!(ana.app.forward_content(&gif, &message).is_ok());
+    }
+
+    #[test]
+    fn a_hidden_general_room_is_never_a_destination() {
+        let mut ana = quiet();
+        ana.open_room();
+        ana.app.hide_network_room = false;
+        assert!(!ana.app.forward_destinations().is_empty());
+        ana.app.hide_network_room = true;
+        assert_eq!(ana.app.forward_destinations().iter().map(|d| d.name.as_str()).collect::<Vec<_>>(), Vec::<&str>::new());
     }
 
     #[test]

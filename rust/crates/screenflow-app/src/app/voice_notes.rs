@@ -373,6 +373,7 @@ impl App {
                 let ready = state == VoiceState::Ready;
                 let (start, back, forward) = (id.to_owned(), id.to_owned(), id.to_owned());
                 let mut menu = MenuRows::default();
+                self.card_quote_items(&mut menu);
                 menu.item_if(ready, "Ouvir do começo", "", move |app, _| {
                     app.voices.seek(&start, Duration::ZERO);
                     let playing = app.voices.playing.as_ref().is_some_and(|playing| playing.id == start && playing.paused.is_none());

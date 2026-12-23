@@ -60,6 +60,16 @@ pub(super) struct PendingFile {
 }
 
 impl PendingFile {
+    /// Um arquivo que já está neste PC, conferido e pronto para mandar (encaminhar). Demora: fora da tela.
+    pub fn ready_from(path: &Path, name: &str, video: Option<VideoPreview>) -> Result<PendingFile, String> {
+        let (size, written) = facts(path).ok_or("O arquivo não existe mais.")?;
+        let name = files::clean(Some(name));
+        let kind = files::kind_of(&name);
+        let ready = prepare(path, (size, written), kind, &AtomicU32::new(0), video)?;
+        let (hash, preview, duration) = (Some(ready.hash), ready.preview, ready.duration);
+        Ok(PendingFile { id: 0, path: path.to_owned(), name, size, written, kind, progress: Arc::default(), hash, preview, duration, error: None })
+    }
+
     pub fn is_ready(&self) -> bool {
         self.hash.is_some() && self.error.is_none()
     }
@@ -743,8 +753,10 @@ impl App {
             FileAct::Menu => {
                 let mut menu = MenuRows::default();
                 let (show, stop, hash) = (share.to_owned(), share.to_owned(), item.file.hash.clone());
-                menu.item_if(item.local().is_some(), "Mostrar na pasta", "\u{E838}", move |app, _| app.show_file(&show));
-                if item.mine && !item.stopped && item.shared.is_some() {
+                let (mine, stopped, shared, local) = (item.mine, item.stopped, item.shared.is_some(), item.local().is_some());
+                self.card_quote_items(&mut menu);
+                menu.item_if(local, "Mostrar na pasta", "\u{E838}", move |app, _| app.show_file(&show));
+                if mine && !stopped && shared {
                     menu.item("Parar de compartilhar", "\u{E711}", move |app, ctx| app.file_action(ctx, &stop, FileAct::Stop));
                 }
                 menu.item("Copiar o nome", "\u{E8C8}", move |app, ctx| app.copy_text(ctx, name, "Nome copiado."));

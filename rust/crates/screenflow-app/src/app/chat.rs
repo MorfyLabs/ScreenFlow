@@ -172,13 +172,15 @@ impl App {
     /// Manda uma mensagem na conversa aberta. A resposta vai na primeira.
     fn send_one(&mut self, direct: bool, text: String, image: Option<&Prepared>, file: Option<ChatFile>) -> Result<(), String> {
         if direct {
-            let mut payload = DirectPayload { file, ..DirectPayload::text(text) };
+            let mut payload = DirectPayload { file, reply: self.compose[1].reply.clone(), ..DirectPayload::text(text) };
             if let Some(image) = image {
                 // Vai cifrada com uma chave só dela, que viaja dentro da mensagem: quem baixa da sala não vê nada.
                 let (blob_id, size, key) = self.seal(&image.data).ok_or("A imagem é grande demais para mandar.")?;
                 payload.image = Some(DirectImage { blob_id, size, width: image.width as i32, height: image.height as i32, key });
             }
-            return self.direct.send(&payload);
+            self.direct.send(&payload)?;
+            self.compose[1].reply = None;
+            return Ok(());
         }
         let image = match image {
             Some(image) => {
@@ -196,7 +198,11 @@ impl App {
     /// Manda uma mensagem de voz ou uma figurinha, sozinha na mensagem.
     pub(super) fn send_attachment(&mut self, direct: bool, voice: Option<ChatVoice>, sticker: Option<ChatSticker>) -> Result<(), String> {
         if direct {
-            return self.direct.send(&DirectPayload { voice, sticker, ..DirectPayload::text("") });
+            let reply = self.compose[1].reply.clone();
+            self.direct.send(&DirectPayload { voice, sticker, reply, ..DirectPayload::text("") })?;
+            self.compose[1].reply = None;
+            self.show_compose(true);
+            return Ok(());
         }
         let reply = self.compose[0].reply.clone();
         self.rooms.active_mut().send_with("", Extras { voice, sticker, ..Default::default() }, reply)?;
@@ -388,7 +394,7 @@ impl App {
     }
 
     /// A imagem de uma mensagem da conversa aberta.
-    fn image_of(&self, message: &str) -> Option<Shown> {
+    pub(super) fn image_of(&self, message: &str) -> Option<Shown> {
         let (author, id) = parse_message_id(message)?;
         if self.in_direct() {
             let image = self.direct.message(author, id)?.image.as_ref()?;
@@ -408,7 +414,8 @@ impl App {
     fn image_menu(&mut self, ctx: &Context, message: &str) {
         let mut menu = MenuRows::default();
         let id = message.to_owned();
-        menu.item("Abrir no visualizador", "", move |app, _| app.open_viewer(&id));
+        Self::quote_items(&mut menu, message);
+        menu.separator().item("Abrir no visualizador", "", move |app, _| app.open_viewer(&id));
         for (label, save) in [("Salvar como…", true), ("Copiar a imagem", false)] {
             let id = message.to_owned();
             menu.item(label, "", move |app, _| match app.gif_of(&id).filter(|_| save).or_else(|| app.image_of(&id).and_then(|shown| app.image_bytes(&shown))) {
@@ -450,11 +457,39 @@ impl App {
         self.rooms.active().find_message(author, number)
     }
 
+    /// Uma mensagem da conversa aberta, num canal ou privada (a privada sai como as dos canais).
+    pub(super) fn message_at(&self, id: &str) -> Option<RoomChatMessage> {
+        if !self.in_direct() {
+            return self.channel_message_at(id).cloned();
+        }
+        let (author, number) = parse_message_id(id)?;
+        let record = self.direct.message(author, number)?;
+        let name = if author == self.rooms.self_id() { self.store.current.device_name.clone() } else { self.direct.current().map(|peer| self.direct.name_of(peer))? };
+        Some(crate::room::direct::as_room_message(record, &name))
+    }
+
     fn start_reply(&mut self, id: &str) {
-        let Some(reply) = self.channel_message_at(id).map(RoomChatMessage::reply_quote) else { return };
-        self.compose(false).reply = Some(reply);
-        self.show_compose(false);
-        self.model.chat.focus = true;
+        let direct = self.in_direct();
+        let Some(reply) = self.message_at(id).map(|message| message.reply_quote()) else { return };
+        self.compose(direct).reply = Some(reply);
+        self.show_compose(direct);
+        self.view(direct).focus = true;
+    }
+
+    /// "Responder" e "Encaminhar…", nos menus das mensagens e dos cartões delas.
+    fn quote_items(menu: &mut MenuRows, id: &str) {
+        let reply = id.to_owned();
+        menu.item("Responder", "\u{E97A}", move |app, _| app.start_reply(&reply));
+        let forward = id.to_owned();
+        menu.item("Encaminhar…", "\u{E72D}", move |app, _| app.start_forward(&forward));
+    }
+
+    /// Junta ao menu de um cartão (áudio, figurinha, arquivo) o que vale para a mensagem em que ele está.
+    pub(super) fn card_quote_items(&mut self, menu: &mut MenuRows) {
+        if let Some(id) = self.card_message.take() {
+            Self::quote_items(menu, &id);
+            menu.separator();
+        }
     }
 
     fn toggle_reaction(&mut self, id: &str, emoji: i32) {
@@ -481,8 +516,8 @@ impl App {
         if !direct {
             let server = self.rooms.active();
             let mine = self.rooms.pins().contains(author, number);
-            let (reply, react) = (key(), key());
-            menu.item("Responder", "\u{E97A}", move |app, _| app.start_reply(&reply));
+            let react = key();
+            Self::quote_items(&mut menu, id);
             menu.item("Reagir…", "\u{E76E}", move |app, ctx| app.open_window(ReactionPicker::new(ctx, react)));
             menu.item(if mine { "Soltar a mensagem" } else { "Fixar a mensagem (só para você)" }, "\u{E718}", move |app, _| {
                 let pinned = app.rooms.toggle_pin(author, number);
@@ -495,6 +530,9 @@ impl App {
             if social::has_replies(server, author, number) {
                 menu.item("Ver as respostas", "\u{E8F2}", move |app, _| app.model.chat.info = social::replies(app.rooms.active(), &Clock::local(), author, number));
             }
+        }
+        if direct {
+            Self::quote_items(&mut menu, id);
         }
         if !row.body.is_empty() {
             let body = row.body.clone();
@@ -612,6 +650,7 @@ impl App {
             }
             ChatAction::OpenImage(id) => self.open_viewer(&id),
             ChatAction::ImageMenu(id) => self.image_menu(ctx, &id),
+            ChatAction::CardOf(id) => self.card_message = Some(id),
             ChatAction::RetryImage(id) => self.retry_image(&id),
             ChatAction::OpenLink(url) => {
                 if let Err(problem) = self.platform.open(&url) {

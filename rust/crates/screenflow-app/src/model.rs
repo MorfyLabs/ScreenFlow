@@ -492,6 +492,8 @@ pub struct Message {
     /// A primeira de um grupo (mostra a foto e o nome); as seguintes do mesmo autor ficam só com o texto.
     pub show_header: bool,
     pub body: String,
+    /// Veio de outra conversa.
+    pub forwarded: bool,
     /// A mensagem respondida: autor e um pedaço do texto.
     pub reply: Option<(String, String)>,
     /// Uma imagem anexada: o tamanho mostrado (o espaço fica reservado enquanto baixa).
@@ -511,7 +513,7 @@ pub struct Message {
     /// Um link que toca aqui dentro (YouTube, TikTok…).
     pub embed: Option<Box<EmbedCard>>,
     pub reactions: Vec<Reaction>,
-    /// Dá para reagir e responder (só nos canais).
+    /// Dá para reagir (só nos canais; responder vale em toda conversa).
     pub can_react: bool,
     pub pinned: bool,
     pub mentions_me: bool,
