@@ -394,7 +394,7 @@ impl App {
     }
 
     /// A imagem de uma mensagem da conversa aberta.
-    fn image_of(&self, message: &str) -> Option<Shown> {
+    pub(super) fn image_of(&self, message: &str) -> Option<Shown> {
         let (author, id) = parse_message_id(message)?;
         if self.in_direct() {
             let image = self.direct.message(author, id)?.image.as_ref()?;
@@ -458,7 +458,7 @@ impl App {
     }
 
     /// Uma mensagem da conversa aberta, num canal ou privada (a privada sai como as dos canais).
-    fn message_at(&self, id: &str) -> Option<RoomChatMessage> {
+    pub(super) fn message_at(&self, id: &str) -> Option<RoomChatMessage> {
         if !self.in_direct() {
             return self.channel_message_at(id).cloned();
         }
@@ -476,10 +476,12 @@ impl App {
         self.view(direct).focus = true;
     }
 
-    /// "Responder", nos menus das mensagens e dos cartões delas.
+    /// "Responder" e "Encaminhar…", nos menus das mensagens e dos cartões delas.
     fn quote_items(menu: &mut MenuRows, id: &str) {
         let reply = id.to_owned();
         menu.item("Responder", "\u{E97A}", move |app, _| app.start_reply(&reply));
+        let forward = id.to_owned();
+        menu.item("Encaminhar…", "\u{E72D}", move |app, _| app.start_forward(&forward));
     }
 
     /// Junta ao menu de um cartão (áudio, figurinha, arquivo) o que vale para a mensagem em que ele está.

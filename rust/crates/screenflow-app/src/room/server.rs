@@ -897,6 +897,16 @@ impl Server {
         room.send_chat(text, extras.image, name, extras.file, extras.voice, extras.sticker, reply).map(|_| ()).ok_or_else(refused)
     }
 
+    /// Encaminhar: manda num canal de texto que não precisa ser o aberto.
+    pub fn forward(&self, channel_key: &str, text: &str, extras: Extras) -> Result<(), String> {
+        let row = self.text.get(channel_key).ok_or("esse canal não existe mais.")?;
+        let room = self.room.as_ref().filter(|room| room.is_running()).ok_or("o servidor não está conectado.")?;
+        let name = (!row.channel.is_default()).then_some(row.channel.name.as_str());
+        room.send_chat_marked(text, extras.image, name, extras.file, extras.voice, extras.sticker, None, true)
+            .map(|_| ())
+            .ok_or_else(|| "o canal não aceitou (travado, modo lento ou sua escrita está bloqueada).".into())
+    }
+
     /// Chegou uma mensagem (inclusive as suas e as antigas de antes de você entrar). Devolve a que conta como nova.
     pub fn receive(&mut self, settings: &AppSettings, message: RoomChatMessage, front: bool) -> Option<Arrived> {
         let known = self.find_message(message.author_id, message.message_id).is_some();

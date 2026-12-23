@@ -355,6 +355,22 @@ impl DirectService {
         chat.send(peer, payload, NetTime::now()).map(|_| ()).ok_or_else(|| "A mensagem está vazia.".into())
     }
 
+    /// Encaminhar: manda para alguém sem abrir a conversa.
+    pub fn send_to(&mut self, peer: Uuid, payload: &DirectPayload) -> Result<(), String> {
+        let chat = self.chat.as_mut().ok_or(self.problem.unwrap_or(NOT_WORKING))?;
+        chat.send(peer, payload, NetTime::now()).map(|_| ()).ok_or_else(|| "a conversa não existe mais.".into())
+    }
+
+    /// Para quem dá para encaminhar: fora quem só pediu amizade, quem você bloqueou e quem está com a chave trocada.
+    pub fn forward_contacts(&self) -> Vec<(Uuid, String)> {
+        let contacts = self.chat.as_ref().map(|chat| chat.store().contacts()).unwrap_or_default();
+        contacts
+            .iter()
+            .filter(|c| !is_request_only(c) && c.friend != FriendState::Blocked && c.changed_key.is_none())
+            .map(|c| (c.id, display_name(c)))
+            .collect()
+    }
+
     pub fn accept_key(&mut self) {
         if let (Some(peer), Some(chat)) = (self.current, &mut self.chat) {
             chat.accept_key(peer, NetTime::now());

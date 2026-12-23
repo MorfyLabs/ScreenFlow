@@ -60,6 +60,16 @@ pub(super) struct PendingFile {
 }
 
 impl PendingFile {
+    /// Um arquivo que já está neste PC, conferido e pronto para mandar (encaminhar). Demora: fora da tela.
+    pub fn ready_from(path: &Path, name: &str, video: Option<VideoPreview>) -> Result<PendingFile, String> {
+        let (size, written) = facts(path).ok_or("O arquivo não existe mais.")?;
+        let name = files::clean(Some(name));
+        let kind = files::kind_of(&name);
+        let ready = prepare(path, (size, written), kind, &AtomicU32::new(0), video)?;
+        let (hash, preview, duration) = (Some(ready.hash), ready.preview, ready.duration);
+        Ok(PendingFile { id: 0, path: path.to_owned(), name, size, written, kind, progress: Arc::default(), hash, preview, duration, error: None })
+    }
+
     pub fn is_ready(&self) -> bool {
         self.hash.is_some() && self.error.is_none()
     }

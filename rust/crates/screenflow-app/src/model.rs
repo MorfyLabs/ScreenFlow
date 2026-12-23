@@ -492,6 +492,8 @@ pub struct Message {
     /// A primeira de um grupo (mostra a foto e o nome); as seguintes do mesmo autor ficam só com o texto.
     pub show_header: bool,
     pub body: String,
+    /// Veio de outra conversa.
+    pub forwarded: bool,
     /// A mensagem respondida: autor e um pedaço do texto.
     pub reply: Option<(String, String)>,
     /// Uma imagem anexada: o tamanho mostrado (o espaço fica reservado enquanto baixa).

@@ -177,6 +177,9 @@ fn show_chip(ui: &mut Ui, theme: &Theme, at: Pos2, chip: &Chip) -> bool {
     response.clicked()
 }
 
+/// A linha "Encaminhada".
+const FORWARDED: f32 = 17.0;
+
 /// Desenha a mensagem e devolve o lugar dela.
 pub(super) fn show(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect, message: &Message, actions: &mut Vec<ChatAction>) -> Rect {
     let left = rect.min.x + LEFT;
@@ -185,6 +188,9 @@ pub(super) fn show(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: 
     let mut height = 0.0;
     if message.show_header {
         height += 19.0 + 1.0;
+    }
+    if message.forwarded {
+        height += FORWARDED;
     }
     let reply = message.reply.as_ref().map(|(author, snippet)| (author, snippet, 5.0 + 16.0 + 1.0 + 15.0 + 5.0 + 4.0));
     if let Some((_, _, h)) = reply {
@@ -243,6 +249,12 @@ pub(super) fn show(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: 
     } else if hovered {
         // Nas seguintes de um grupo, a hora aparece ao lado ao passar o mouse.
         widgets::text(ui, pos2(left - 14.0, y + 3.0), Align2::RIGHT_TOP, &message.time_text, font(11.0, Weight::Regular), solid(theme, "TextSubtle"));
+    }
+    if message.forwarded {
+        let cy = y + FORWARDED / 2.0;
+        let mark = widgets::text(ui, pos2(left, cy), Align2::LEFT_CENTER, "\u{E72D}", icon(11.0), solid(theme, "TextSubtle"));
+        widgets::text(ui, pos2(mark.max.x + 5.0, cy), Align2::LEFT_CENTER, "Encaminhada", font(11.5, Weight::Medium), solid(theme, "TextSubtle"));
+        y += FORWARDED;
     }
     if let Some((author, snippet, h)) = reply {
         quote(ui, theme, Rect::from_min_size(pos2(left, y), vec2(width.min(460.0), h - 4.0)), author, snippet);
