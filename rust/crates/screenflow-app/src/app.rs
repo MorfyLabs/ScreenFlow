@@ -1619,7 +1619,12 @@ mod tests {
     #[test]
     fn the_forward_window_sends_to_what_was_ticked() {
         use crate::pages::chat::ChatAction;
-        let (mut ana, mut bia) = (quiet(), Pc::open("Bia", |_| {}));
+        let mut ana = Bench::new(false, |store| {
+            store.current.check_updates_on_start = false;
+            store.current.device_name = "Ana".into();
+            store.current.file_port = free_port();
+        });
+        let mut bia = Pc::open("Bia", |_| {});
         ana.open_room();
         bia.call(&ana.app.rooms);
         ana.with(&mut bia, "os dois se verem", |a, b| a.app.model.chat.groups[0].members.len() == 2 && !b.names().is_empty());
@@ -1627,6 +1632,7 @@ mod tests {
         ana.app.chat_action(&ctx, ChatAction::Send("passa adiante".into()));
         ana.frame(vec![]);
         let id = ana.app.model.chat.messages[0].id.clone();
+        ana.app.model.chat.composer = "rascunho".into();
         ana.app.start_forward(&id);
         for _ in 0..3 {
             ana.frame(vec![]);
@@ -1637,7 +1643,35 @@ mod tests {
         ana.key(egui::Key::Enter, egui::Modifiers::NONE);
         ana.with(&mut bia, "a cópia chegar", |_, b| b.texts().len() == 2);
         assert!(bia.server().current().talk.messages().iter().any(|m| m.forwarded));
-        assert_eq!(ana.app.model.chat.composer, "");
+        assert_eq!((ana.app.model.chat.composer.as_str(), bia.texts().len()), ("rascunho", 2), "o que estava sendo escrito não vai junto");
+
+        // Um GIF que toca sem ter sido baixado: vale a cópia da pasta dos GIFs.
+        let original = ana.folder.join("festa.gif");
+        std::fs::write(&original, b"GIF89a de mentira").unwrap();
+        ana.app.model.chat.composer.clear();
+        ana.app.attach_files(false, vec![original.clone()]);
+        ana.until("o GIF ficar pronto", |b| b.app.compose[0].files.iter().all(|f| f.is_ready()));
+        ana.app.chat_action(&ctx, ChatAction::Send(String::new()));
+        ana.frame(vec![]);
+        let row = ana.app.model.chat.messages.last().unwrap();
+        let (gif, file) = (row.id.clone(), row.file.as_ref().expect("a mensagem com o GIF").file.clone());
+        let message = ana.app.message_at(&gif).unwrap();
+        std::fs::rename(&original, ana.folder.join("outro-nome")).unwrap();
+        assert!(ana.app.forward_content(&gif, &message).is_err(), "sem cópia nenhuma, não há o que mandar");
+        let cached = ana.app.files.gif(&file.share).unwrap().2;
+        std::fs::create_dir_all(cached.parent().unwrap()).unwrap();
+        std::fs::copy(ana.folder.join("outro-nome"), &cached).unwrap();
+        assert!(ana.app.forward_content(&gif, &message).is_ok());
+    }
+
+    #[test]
+    fn a_hidden_general_room_is_never_a_destination() {
+        let mut ana = quiet();
+        ana.open_room();
+        ana.app.hide_network_room = false;
+        assert!(!ana.app.forward_destinations().is_empty());
+        ana.app.hide_network_room = true;
+        assert_eq!(ana.app.forward_destinations().iter().map(|d| d.name.as_str()).collect::<Vec<_>>(), Vec::<&str>::new());
     }
 
     #[test]

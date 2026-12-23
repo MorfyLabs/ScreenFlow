@@ -89,7 +89,8 @@ impl App {
         };
         // Um arquivo vem antes da imagem: a imagem dele é só a prévia.
         let media = if let Some(file) = &message.file {
-            let path = self.files.local(&file.share).ok_or("Baixe o arquivo antes de encaminhar.")?;
+            // Um GIF recebido toca sem ser baixado: vale a cópia dele na pasta dos GIFs.
+            let path = self.files.local(&file.share).or_else(|| self.files.gif(&file.share)?.1).ok_or("Baixe o arquivo antes de encaminhar.")?;
             Media::File { path, file: file.clone() }
         } else if let Some(voice) = &message.voice {
             let data = open(self, &voice.id, voice.key.as_deref()).ok_or(MISSING)?;
@@ -120,11 +121,12 @@ impl App {
         all.sort_by(|a, b| rows::by_name(&a.name, &b.name));
         let has_spaces = !self.rooms.spaces().is_empty();
         for server in self.rooms.servers() {
-            // Com servidores na lista, a sala da rede não tem conversa na tela.
-            if server.error().is_some() || (has_spaces && server.id().is_none()) {
+            // A sala da rede escondida (ou com servidores na lista) não tem conversa na tela: nada vai para lá.
+            if server.error().is_some() || (server.id().is_none() && (self.hide_network_room || has_spaces)) {
                 continue;
             }
-            for row in server.text_channels() {
+            // Os servidores não têm o "geral".
+            for row in server.text_channels().filter(|row| !(server.is_space() && row.channel.is_default())) {
                 all.push(Destination {
                     target: Target::Channel(server.id(), row.channel.key()),
                     name: format!("#{}", server.display_name(&row.channel)),
