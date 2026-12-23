@@ -71,8 +71,8 @@ pub fn definitions(icons: Option<Vec<u8>>) -> FontDefinitions {
     if let Some(bytes) = icons {
         defs.font_data.insert(ICONS.to_string(), Arc::new(FontData::from_owned(bytes)));
     }
-    // Os emojis do texto (🎮 no chat): a Segoe UI Emoji do Windows, como reserva depois da Inter. O egui desenha só o
-    // contorno, sem as cores da fonte, como o WPF.
+    // Os emojis do texto (🎮 no chat): a Segoe UI Emoji do Windows, como reserva depois da Inter, com as cores dela
+    // (a opção "color_fonts" do epaint).
     let has_emoji = match system_emoji() {
         Some(bytes) => {
             defs.font_data.insert(EMOJI.to_string(), Arc::new(FontData::from_owned(bytes)));
@@ -129,4 +129,36 @@ fn system_emoji() -> Option<Vec<u8>> {
 #[cfg(not(windows))]
 fn system_emoji() -> Option<Vec<u8>> {
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Com uma fonte de emojis colorida instalada, o emoji sai colorido (e não só o contorno).
+    #[test]
+    fn emoji_keeps_the_colors_of_the_font() {
+        let windows = "C:\\Windows\\Fonts\\seguiemj.ttf";
+        let linux = "/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf";
+        let Ok(bytes) = std::fs::read(windows).or_else(|_| std::fs::read(linux)) else { return };
+        let mut defs = FontDefinitions::empty();
+        defs.font_data.insert(EMOJI.to_string(), Arc::new(FontData::from_owned(bytes)));
+        defs.families.insert(FontFamily::Proportional, vec![EMOJI.to_string()]);
+        defs.families.insert(FontFamily::Monospace, vec![EMOJI.to_string()]);
+        let context = egui::Context::default();
+        context.set_fonts(defs);
+        let mut colored = false;
+        for _ in 0..2 {
+            let output = context.run_ui(egui::RawInput::default(), |ui| {
+                ui.painter().text(egui::pos2(40.0, 40.0), egui::Align2::CENTER_CENTER, "😀", FontId::proportional(32.0), egui::Color32::WHITE);
+            });
+            for (_, delta) in &output.textures_delta.set {
+                for update in delta {
+                    let egui::ImageData::Color(image) = &update.image;
+                    colored |= image.pixels().iter().any(|p| p.a() > 200 && p.r() > 180 && p.b() < 100);
+                }
+            }
+        }
+        assert!(colored, "o emoji saiu sem cor");
+    }
 }
