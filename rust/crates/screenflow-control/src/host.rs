@@ -118,6 +118,8 @@ struct Entry {
     next_pad_try: i64,
     last_input_ms: i64,
     has_pointer: bool,
+    /// (2.0.3) Está no modo de jogo: mexe o ponteiro real a partir de onde ele está; cliques não o levam a lugar nenhum.
+    relative: bool,
     pointer_x: u16,
     pointer_y: u16,
 }
@@ -135,6 +137,7 @@ impl Entry {
             next_pad_try: 0,
             last_input_ms: 0,
             has_pointer: false,
+            relative: false,
             pointer_x: 0,
             pointer_y: 0,
         }
@@ -350,6 +353,36 @@ impl State {
         Ok(())
     }
 
+    /// Os cantos de onde o ponteiro pode andar (nada: a área de trabalho inteira).
+    fn bounds(ctx: &Ctx) -> Option<((u16, u16), (u16, u16))> {
+        let area = ctx.area?()?;
+        Some((area.map(0, 0)?, area.map(u16::MAX, u16::MAX)?))
+    }
+
+    /// O ponto mais perto de `at` dentro da área transmitida. A folga (uns dois pixels) é do arredondamento.
+    fn clamped(ctx: &Ctx, at: (u16, u16)) -> (u16, u16) {
+        const SLACK: u16 = 64;
+        let Some((from, to)) = Self::bounds(ctx) else { return at };
+        let clamp = |v: u16, low: u16, high: u16| if v < low.saturating_sub(SLACK) { low } else if v > high.saturating_add(SLACK) { high } else { v };
+        (clamp(at.0, from.0, to.0), clamp(at.1, from.1, to.1))
+    }
+
+    fn cursor_inside(&self, ctx: &Ctx) -> Result<bool, String> {
+        Ok(ctx.injector.cursor_position()?.is_none_or(|at| Self::clamped(ctx, at) == at))
+    }
+
+    /// (2.0.3) O movimento relativo não passa por [`RemoteInputArea::map`]: se levou o ponteiro para fora do que é
+    /// transmitido, volta para a beirada.
+    fn keep_inside(&self, ctx: &Ctx) -> Result<(), String> {
+        if let Some(at) = ctx.injector.cursor_position()? {
+            let back = Self::clamped(ctx, at);
+            if back != at {
+                ctx.inject(&RemoteInputEvent::desk_move(back.0, back.1));
+            }
+        }
+        Ok(())
+    }
+
     fn execute(&mut self, ctx: &Ctx, entry: &mut Entry, e: &RemoteInputEvent) {
         if let Err(message) = self.execute_core(ctx, entry, e) {
             log::warn(&format!("Controle remoto: {message}"));
@@ -382,6 +415,7 @@ impl State {
                 };
                 (entry.pointer_x, entry.pointer_y) = point;
                 entry.has_pointer = true;
+                entry.relative = false;
                 ctx.bump();
                 // Só quem está segurando um botão (arrastando) leva o ponteiro real junto.
                 if self.holder == Some(entry.id) {
@@ -389,11 +423,24 @@ impl State {
                     ctx.inject(&RemoteInputEvent::desk_move(point.0, point.1));
                 }
             }
+            RemoteInputKind::MouseDelta => {
+                if ctx.no_area_now() || self.holder.is_some_and(|busy| busy != entry.id && !self.take_stale_hold(ctx, busy)) {
+                    return Ok(());
+                }
+                if !entry.relative {
+                    entry.relative = true;
+                    // Quem estava arrastando passa a girar a câmera: o ponteiro não volta para onde estava antes.
+                    self.host_cursor = None;
+                    self.last_parked = None;
+                }
+                ctx.inject(e);
+                self.keep_inside(ctx)?;
+            }
             RemoteInputKind::MouseButton => {
                 let bit = 1u32 << (e.button & 31);
                 if e.down {
                     // Sem seta ainda, sem área transmitida ou com outra pessoa segurando um botão: o clique não vale.
-                    if !entry.has_pointer || ctx.no_area_now() {
+                    if !(entry.has_pointer || entry.relative) || ctx.no_area_now() || (entry.relative && !self.cursor_inside(ctx)?) {
                         return Ok(());
                     }
                     if let Some(other) = self.holder
@@ -403,7 +450,9 @@ impl State {
                         return Ok(());
                     }
                     if self.holder.is_none() {
-                        self.move_real_cursor_to(ctx, entry)?;
+                        if !entry.relative {
+                            self.move_real_cursor_to(ctx, entry)?;
+                        }
                         self.hold_started_ms = self.now;
                     }
                     self.holder = Some(entry.id);
@@ -424,13 +473,17 @@ impl State {
                 }
             }
             RemoteInputKind::Wheel => {
-                if !entry.has_pointer || ctx.no_area_now() {
+                if !(entry.has_pointer || entry.relative) || ctx.no_area_now() {
                     return Ok(());
                 }
                 if self.holder.is_some_and(|busy| busy != entry.id) {
                     return Ok(());
                 }
-                if self.holder.is_none() {
+                if entry.relative {
+                    if self.cursor_inside(ctx)? {
+                        ctx.inject(e);
+                    }
+                } else if self.holder.is_none() {
                     self.move_real_cursor_to(ctx, entry)?;
                     ctx.inject(e);
                     self.end_hold(ctx);

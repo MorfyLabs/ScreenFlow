@@ -142,6 +142,49 @@ fn watch_with(relay: &StreamRelay, stream_id: Uuid, name: &str, key: Arc<SpaceSi
 }
 
 #[test]
+fn game_camera_movement_arrives_whole_and_never_jumps_the_cursor() {
+    if !support::ffmpeg_ready() {
+        return;
+    }
+    let relay = relay();
+    let stream_id = Uuid::new_v4();
+    let host = publisher(&relay, stream_id, Arc::new(SpaceSigner::create()), None);
+    let viewer = watch(&relay, stream_id, "Ana", Arc::new(SpaceSigner::create()), None);
+    viewer.request_control(RemoteControlScope::POINTER_OR_KEYS);
+    wait_until("o pedido", || !host.requests().is_empty());
+    let id = host.requests()[0].0;
+    host.session.grant_control(id, RemoteControlScope::POINTER_OR_KEYS, None).unwrap();
+    wait_until("o modo de jogo", || viewer.relative_mouse_available());
+
+    // Um segundo de mouse mexendo, um envio a cada 4 ms: o canal não pode cair e nada pode se perder.
+    for i in 0..250 {
+        assert!(viewer.send_control_input(&[RemoteInputEvent::mouse_delta(3, -2)]), "envio {i}");
+        std::thread::sleep(Duration::from_millis(4));
+    }
+    // Atirar no meio do movimento: a ordem é mantida e o ponteiro não é levado a lugar nenhum.
+    viewer.send_control_input(&[RemoteInputEvent::mouse_button(0, true), RemoteInputEvent::mouse_delta(7, 7), RemoteInputEvent::mouse_button(0, false)]);
+    wait_until("o tiro", || host.injector.count(|e| e.kind == RemoteInputKind::MouseButton) == 2);
+
+    let log = host.injector.0.lock().unwrap().clone();
+    let total = log.iter().filter(|e| e.kind == RemoteInputKind::MouseDelta).map(RemoteInputEvent::delta_of).fold((0i64, 0i64), |a, d| (a.0 + i64::from(d.0), a.1 + i64::from(d.1)));
+    assert_eq!(total, (757, -493));
+    assert!(log.iter().all(|e| e.kind != RemoteInputKind::MouseMove), "o ponteiro foi reposicionado");
+    let tail: Vec<_> = log[log.len() - 3..].iter().map(|e| (e.kind, e.down)).collect();
+    assert_eq!(tail, [(RemoteInputKind::MouseButton, true), (RemoteInputKind::MouseDelta, false), (RemoteInputKind::MouseButton, false)]);
+
+    // Só teclado liberado: o mouse não anda.
+    host.session.grant_control(id, RemoteControlScope::KEYBOARD, None).unwrap();
+    wait_until("só teclado", || viewer.control_scope() == RemoteControlScope::KEYBOARD);
+    let before = host.injector.count(|e| e.kind == RemoteInputKind::MouseDelta);
+    viewer.send_control_input(&[RemoteInputEvent::mouse_delta(50, 50)]);
+    settle();
+    assert_eq!(host.injector.count(|e| e.kind == RemoteInputKind::MouseDelta), before);
+
+    viewer.stop();
+    host.session.stop();
+}
+
+#[test]
 fn losing_the_connection_tells_the_viewer_the_control_ended() {
     if !support::ffmpeg_ready() {
         return;

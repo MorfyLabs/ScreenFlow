@@ -63,7 +63,7 @@ impl Inner {
         drop(guard);
         // O canal caiu agora: sem isto o teclado e o mouse continuariam presos, mandando para o nada.
         if open && !sent {
-            self.set_control_grant(&ControlGrant { scope: 0, note: None });
+            self.set_control_grant(&ControlGrant::default());
         }
         Some(sent)
     }
@@ -110,14 +110,14 @@ impl Inner {
                         relayed.channel = None;
                         send_frame(conn, &Frame::Close);
                         drop(guard);
-                        self.set_control_grant(&ControlGrant { scope: 0, note: None });
+                        self.set_control_grant(&ControlGrant::default());
                     }
                 }
             }
             Frame::Close => {
                 *relayed = Relayed::default();
                 drop(guard);
-                self.set_control_grant(&ControlGrant { scope: 0, note: None });
+                self.set_control_grant(&ControlGrant::default());
             }
             Frame::Open(_) | Frame::Confirm(_) => {}
         }

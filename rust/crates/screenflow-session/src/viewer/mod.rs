@@ -13,7 +13,7 @@ use crate::media::{AudioPlayer, PlaybackBackend};
 pub(crate) use crate::mark_session_thread;
 use crate::{on_session_thread, Signal, DISPLAY_VERSION};
 use connection::Active;
-use screenflow_control::event::RemoteInputEvent;
+use screenflow_control::event::{RemoteInputEvent, RemoteInputKind};
 use screenflow_control::gate::RemoteControlScope;
 use screenflow_ffmpeg::video::SharedFrame;
 use screenflow_media::quality::VideoCodec;
@@ -298,6 +298,7 @@ pub(crate) struct Inner {
     /// Selar e mandar juntos, um pacote por vez: o host só aceita número maior que o último (1.6.3).
     input_send: Mutex<()>,
     control_scope: AtomicU8,
+    relative_mouse: AtomicBool,
     volume: Mutex<f32>,
     speaker_id: Mutex<Option<String>>,
     receive_audio: AtomicBool,
@@ -389,6 +390,7 @@ impl Inner {
         if grant.scope < 0 || (lock(&self.input_sealer).is_none() && !self.relay_available()) {
             scope = 0;
         }
+        self.relative_mouse.store(scope != 0 && grant.relative_mouse, Ordering::SeqCst);
         let changed = self.control_scope.swap(scope, Ordering::SeqCst) != scope;
         if changed || grant.note.is_some() {
             let note = grant.note.clone().filter(|n| n.chars().count() <= 64);
@@ -455,6 +457,7 @@ impl ViewerSession {
             input_send: Mutex::new(()),
             relayed: Mutex::new(None),
             control_scope: AtomicU8::new(0),
+            relative_mouse: AtomicBool::new(false),
             receive_audio: AtomicBool::new(true),
             audio: Mutex::new(None),
             host_keys: Mutex::new(host_keys),
@@ -650,6 +653,11 @@ impl ViewerSession {
         RemoteControlScope(self.inner.control_scope.load(Ordering::SeqCst))
     }
 
+    /// (2.0.3) Quem transmite entende o movimento relativo (o modo de jogo do mouse).
+    pub fn relative_mouse_available(&self) -> bool {
+        self.inner.relative_mouse.load(Ordering::SeqCst)
+    }
+
     /// Conectado a um host que entende o controle remoto do PC.
     pub fn control_available(&self) -> bool {
         (lock(&self.inner.input_sealer).is_some() || self.inner.relay_available()) && lock(&self.inner.connection).is_some() && !self.is_self_view()
@@ -688,8 +696,11 @@ impl ViewerSession {
             return false;
         }
         let Some(connection) = lock(&self.inner.connection).clone() else { return false };
-        let events = &events[..events.len().min(screenflow_control::event::MAX_EVENTS_PER_PACKET)];
-        let Ok(plain) = screenflow_control::event::write(events) else { return false };
+        // Um tipo que o outro lado não conhece derrubaria o pacote inteiro.
+        let relative = self.relative_mouse_available();
+        let events: Vec<RemoteInputEvent> =
+            events.iter().filter(|e| relative || e.kind != RemoteInputKind::MouseDelta).take(screenflow_control::event::MAX_EVENTS_PER_PACKET).copied().collect();
+        let Ok(plain) = screenflow_control::event::write(&events) else { return false };
         // Pelo servidor vai no canal cifrado com quem transmite.
         if self.inner.relay_available() {
             let input = ControlMessage::ControlInput(ControlInput { sequence: 0, data: b64::encode(plain) });
@@ -1064,7 +1075,7 @@ fn handshake_and_run(
     let direct = !inner.options.via_server && welcome.supports(modes::HOST_FEATURE_REMOTE_INPUT);
     *lock(&inner.input_sealer) = direct.then(|| Arc::new(InputSealer::new(&key[..])));
     inner.reset_relayed(inner.options.via_server && inner.options.signer.is_some() && inner.options.stream_id.is_some() && welcome.supports(modes::FEATURE_RELAY_CONTROL));
-    inner.set_control_grant(&ControlGrant { scope: 0, note: None });
+    inner.set_control_grant(&ControlGrant::default());
     inner.reset_remote(welcome.supports(modes::HOST_FEATURE_REMOTE_CONTROL));
     let text = if welcome.stream.mode == StreamMode::AudioOnly {
         format!("Na festa de música de {}.", welcome.host_name)
@@ -1076,7 +1087,7 @@ fn handshake_and_run(
     lock(&inner.connection).take();
     lock(&inner.input_sealer).take();
     inner.reset_relayed(false);
-    inner.set_control_grant(&ControlGrant { scope: 0, note: None });
+    inner.set_control_grant(&ControlGrant::default());
     inner.reset_remote(false);
     result
 }

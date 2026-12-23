@@ -139,6 +139,11 @@ impl RemoteInputGate {
                         continue;
                     }
                 }
+                RemoteInputKind::MouseDelta => {
+                    if !granted.has(RemoteControlScope::MOUSE) || e.delta_of() == (0, 0) {
+                        continue;
+                    }
+                }
                 RemoteInputKind::MouseButton => {
                     let index = e.button as usize;
                     if !granted.has(RemoteControlScope::MOUSE) || index >= self.buttons.len() {

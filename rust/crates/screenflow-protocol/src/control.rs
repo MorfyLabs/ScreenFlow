@@ -452,6 +452,9 @@ pub struct AudioAppsRequest {
 pub struct ControlGrant {
     pub scope: i32,
     pub note: Option<String>,
+    /// (2.0.3) Quem transmite entende o movimento relativo do mouse (o modo de jogo).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub relative_mouse: bool,
 }
 
 impl ControlGrant {
