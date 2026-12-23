@@ -145,6 +145,30 @@ public class SettingsTests
     }
 
     [Fact]
+    public void Server_address_and_password_stay_saved_after_an_update()
+    {
+        var folder = Directory.CreateTempSubdirectory("sf-").FullName;
+        var before = new MobileSettingsStore(folder);
+        before.Current.ServerAddress = "vps.exemplo.com:47810";
+        before.Current.Secrets.ServerPassword = "segredo-da-vps";
+        before.Save();
+
+        // Atualizar o app = abrir o mesmo arquivo com o código novo (a pasta de dados do app não é apagada).
+        // Um arquivo gravado por versão antiga, sem campos que a nova tem, e com um campo que a nova não conhece mais:
+        var path = Path.Combine(folder, "settings.json");
+        var json = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(path))!.AsObject();
+        json["Settings"]!.AsObject().Remove("TransmitViaServer");
+        json["Settings"]!.AsObject()["CampoDeUmaVersaoAntiga"] = 7;
+        File.WriteAllText(path, json.ToJsonString());
+
+        var after = new MobileSettingsStore(folder);
+        Assert.False(after.SecretsLost);
+        Assert.Equal("vps.exemplo.com:47810", after.Current.ServerAddress);
+        Assert.Equal("segredo-da-vps", after.Current.Secrets.ServerPassword);
+        Assert.Equal(before.Current.InstanceId, after.Current.InstanceId); // mesma identidade: os amigos ainda o reconhecem
+    }
+
+    [Fact]
     public void Damaged_file_starts_over_and_is_kept()
     {
         var folder = Directory.CreateTempSubdirectory("sf-").FullName;

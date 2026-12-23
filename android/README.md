@@ -4,7 +4,7 @@ Aplicativo nativo Android (.NET 10) para o ScreenFlow 2.x: assistir e controlar 
 
 ## Estado desta versão
 
-**2.0.0 (versionCode 6).** O que funciona, o que é parcial e o que não existe está em [docs/MOBILE_CHECKLIST.md](../docs/MOBILE_CHECKLIST.md). As notas da versão estão em [docs/NOTAS-ANDROID-2.0.0.md](../docs/NOTAS-ANDROID-2.0.0.md).
+**2.2.0 (versionCode 9).** O que funciona, o que é parcial e o que não existe está em [docs/MOBILE_CHECKLIST.md](../docs/MOBILE_CHECKLIST.md). As notas da versão estão em [docs/NOTAS-ANDROID-2.0.0.md](../docs/NOTAS-ANDROID-2.0.0.md).
 
 A lógica foi testada no Linux (inclusive contra o servidor Rust). As telas e as peças do Android **precisam ser conferidas em um celular de verdade**.
 
@@ -48,6 +48,40 @@ No repositório `Morfy3D/ScreenFlow`, abra **Settings → Secrets and variables 
 | `ANDROID_KEYSTORE_PASSWORD` | Senha da keystore |
 | `ANDROID_KEY_ALIAS` | Alias da chave |
 | `ANDROID_KEY_PASSWORD` | Senha da chave |
+
+### Passo a passo para criar os quatro secrets (uma vez só)
+
+1. **Criar a keystore** (num PC com JDK; troque `MinhaSenha` por uma senha forte e guarde-a):
+
+   ```bash
+   keytool -genkeypair -v -storetype PKCS12 -keystore screenflow.p12 -alias screenflow \
+     -keyalg RSA -keysize 4096 -validity 36500 -storepass MinhaSenha -keypass MinhaSenha \
+     -dname "CN=ScreenFlow"
+   ```
+
+2. **Converter para uma linha de Base64** (é o valor de `ANDROID_KEYSTORE_BASE64`):
+
+   ```bash
+   base64 -w0 screenflow.p12        # Linux / Git Bash
+   ```
+
+   No PowerShell: `[Convert]::ToBase64String([IO.File]::ReadAllBytes("screenflow.p12"))`.
+3. No GitHub, abra o repositório → **Settings** → **Secrets and variables** → **Actions** → **New repository secret** e crie os quatro:
+
+   | Nome | Valor |
+   |---|---|
+   | `ANDROID_KEYSTORE_BASE64` | a linha de Base64 do passo 2 |
+   | `ANDROID_KEYSTORE_PASSWORD` | `MinhaSenha` (o `-storepass`) |
+   | `ANDROID_KEY_ALIAS` | `screenflow` (o `-alias`) |
+   | `ANDROID_KEY_PASSWORD` | `MinhaSenha` (o `-keypass`) |
+
+4. Guarde o `screenflow.p12` e as senhas num lugar privado (gerenciador de senhas). **Se perder a chave, ninguém consegue atualizar por cima: todos teriam de desinstalar e perder login e servidor.** Nunca coloque o arquivo no repositório.
+
+### A cada atualização
+
+- Aumente `<ApplicationVersion>` (o versionCode, sempre um número maior que o anterior) e `<ApplicationDisplayVersion>` em `ScreenFlow.Android/ScreenFlow.Android.csproj`. Sem versionCode maior o Android recusa a atualização.
+- Com a mesma chave e o mesmo `ApplicationId`, o Android atualiza por cima e mantém os dados do app: endereço do servidor (VPS), login e senha continuam salvos (a senha fica cifrada com uma chave do Android Keystore que também sobrevive à atualização). O teste `Server_address_and_password_stay_saved_after_an_update` cobre a leitura dos dados salvos por versões anteriores.
+- A atualização pelo próprio app baixa o APK da Release do GitHub e o instala por cima.
 
 O workflow Android valida a keystore antes de publicar. Builds de Pull Request podem usar a chave temporária do runner apenas para teste; builds de `main`, release e workflow_dispatch exigem os quatro secrets e publicam APK assinado com a chave fixa.
 
