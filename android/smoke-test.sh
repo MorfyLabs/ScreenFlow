@@ -91,6 +91,12 @@ sleep 4
 adb shell monkey -p $pkg -c android.intent.category.LAUNCHER 1 > /dev/null 2>&1 || { echo "FALHA: sem atalho na gaveta"; exit 1; }
 sleep 5
 alive "ao voltar"
+# O serviço de toque (controle pelo PC) precisa ligar sem derrubar o app.
+adb shell settings put secure enabled_accessibility_services $pkg/com.morfy3d.screenflow.RemoteTouchService
+adb shell settings put secure accessibility_enabled 1
+sleep 4
+alive "ao ligar o serviço de acessibilidade"
+adb shell dumpsys accessibility | grep -q "RemoteTouchService\|controlar o celular pelo PC" || { echo "FALHA: o serviço de toque não ligou"; adb shell dumpsys accessibility | head -40; exit 1; }
 # Transmitir a tela e usar o aviso com botões (permissões dadas por fora para não depender dos diálogos do Android).
 adb shell pm grant $pkg android.permission.POST_NOTIFICATIONS > /dev/null 2>&1 || true
 adb shell pm grant $pkg android.permission.RECORD_AUDIO > /dev/null 2>&1 || true
