@@ -214,7 +214,7 @@ sleep 25
 tap "Android SDK built for x86_64" optional
 adb shell input keyevent KEYCODE_MOVE_END
 for i in $(seq 1 40); do adb shell input keyevent KEYCODE_DEL; done
-adb shell input text Kayky
+adb shell input text Alex
 tap "(Começar|COMEÇAR)" optional
 sleep 4
 shot readme-inicio
