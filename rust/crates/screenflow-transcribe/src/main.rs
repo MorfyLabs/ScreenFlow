@@ -35,7 +35,7 @@ fn transcribe(folder: &Path) -> Result<(), String> {
     }
     let mut bytes = Vec::new();
     std::io::stdin().take(MAX_INPUT).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
-    let audio: Vec<f32> = bytes.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect();
+    let audio: Vec<f32> = bytes.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect();
     drop(bytes);
     // De dentro da pasta, só com os nomes: o motor não precisa lidar com acentos no caminho do usuário.
     std::env::set_current_dir(folder).map_err(|e| e.to_string())?;

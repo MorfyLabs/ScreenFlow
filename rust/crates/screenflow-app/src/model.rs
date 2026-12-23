@@ -587,6 +587,15 @@ pub struct VoiceCard {
     pub progress: f32,
     pub time: String,
     pub speed: String,
+    pub transcript: Option<Transcript>,
+}
+
+/// O texto de uma mensagem de voz transcrita neste PC (ou em que pé está).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Transcript {
+    Working(String),
+    Done(String),
+    Failed(String),
 }
 
 /// A barra de gravar uma mensagem de voz, no lugar da caixa de escrever.

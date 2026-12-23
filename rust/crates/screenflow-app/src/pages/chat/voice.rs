@@ -1,12 +1,13 @@
 //! As mensagens de voz na conversa: o player de cada uma e a barra de gravar no lugar da caixa de escrever.
 
 use super::{ChatAction, VoiceAct, strips};
-use crate::model::{VoiceBar, VoiceCard, VoiceState};
+use crate::model::{Transcript, VoiceBar, VoiceCard, VoiceState};
 use crate::theme::Theme;
 use crate::ui::fonts::{Weight, font, icon};
 use crate::ui::paint::Gradients;
 use crate::ui::widgets::{self, solid};
-use egui::{Align2, Color32, CursorIcon, EventFilter, Key, Modifiers, Pos2, Rect, Sense, Stroke, Ui, pos2, vec2};
+use egui::{Align2, Color32, CursorIcon, EventFilter, Galley, Key, Modifiers, Pos2, Rect, Sense, Stroke, Ui, pos2, vec2};
+use std::sync::Arc;
 
 /// O player: a onda (26), o tempo e as margens.
 pub(super) const HEIGHT: f32 = 62.0;
@@ -16,6 +17,16 @@ const BAR_GAP: f32 = 2.0;
 /// A barra com a gravação andando e com a prévia.
 const RECORDING: f32 = 54.0;
 const PREVIEWING: f32 = HEIGHT + 14.0;
+
+/// O texto embaixo do player, já quebrado em linhas.
+pub(super) fn transcript(ui: &Ui, theme: &Theme, width: f32, card: &VoiceCard) -> Option<Arc<Galley>> {
+    let (text, color) = match card.transcript.as_ref()? {
+        Transcript::Done(text) => (text, "Text"),
+        Transcript::Working(status) => (status, "TextMuted"),
+        Transcript::Failed(problem) => (problem, "TextMuted"),
+    };
+    Some(ui.painter().layout(text.clone(), font(13.0, Weight::Regular), solid(theme, color), width.min(460.0) - 4.0))
+}
 
 /// O player de uma mensagem de voz.
 pub(super) fn show(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, at: Pos2, width: f32, card: &VoiceCard, actions: &mut Vec<ChatAction>) {

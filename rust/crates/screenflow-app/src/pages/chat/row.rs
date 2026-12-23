@@ -216,8 +216,12 @@ pub(super) fn show(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: 
     if let Some(file) = &file {
         height += 2.0 + file.height() + 6.0;
     }
+    let transcript = message.voice.as_ref().and_then(|card| voice::transcript(ui, theme, width, card));
     if message.voice.is_some() {
         height += 2.0 + voice::HEIGHT + 6.0;
+    }
+    if let Some(text) = &transcript {
+        height += text.size().y + 4.0;
     }
     if let Some(card) = &message.sticker {
         height += 2.0 + sticker::size(card).y + 6.0;
@@ -297,6 +301,11 @@ pub(super) fn show(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: 
     if let Some(card) = &message.voice {
         voice::show(ui, theme, gradients, pos2(left, y + 2.0), width, card, actions);
         y += 2.0 + voice::HEIGHT + 6.0;
+    }
+    if let Some(text) = transcript {
+        let h = text.size().y;
+        ui.painter().galley(pos2(left + 2.0, y - 2.0), text, solid(theme, "Text"));
+        y += h + 4.0;
     }
     if let Some(card) = &message.sticker {
         let size = sticker::size(card);

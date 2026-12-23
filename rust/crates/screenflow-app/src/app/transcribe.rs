@@ -1,0 +1,257 @@
+//! Transcrever uma mensagem de voz neste PC. O reconhecimento roda num programa à parte (`ScreenFlow-Transcrever`), que
+//! sai quando termina e devolve a memória. O texto fica só na memória: não é gravado nem registrado.
+
+use super::App;
+use crate::model::Transcript;
+use crate::ui::dialog::Dialog;
+use crate::ui::toast::ToastKind;
+use screenflow_ffmpeg::audio::{Resampler, SampleFormat};
+use screenflow_media::voice_note;
+use screenflow_update::speech_model::Package;
+use std::collections::HashMap;
+use std::io::{Read, Write};
+use std::path::PathBuf;
+use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
+
+const RATE: i32 = 16_000;
+
+/// Para interromper: o aviso e, se o programa de fora estiver rodando, o processo dele.
+#[derive(Clone, Default)]
+pub(super) struct Stop {
+    asked: Arc<AtomicBool>,
+    child: Arc<Mutex<Option<Child>>>,
+}
+
+impl Stop {
+    #[cfg(test)]
+    pub(super) fn asked(&self) -> bool {
+        self.asked.load(Ordering::SeqCst)
+    }
+
+    fn now(&self) {
+        self.asked.store(true, Ordering::SeqCst);
+        if let Some(child) = self.child.lock().unwrap_or_else(PoisonError::into_inner).as_mut() {
+            let _ = child.kill();
+        }
+    }
+}
+
+/// Quem transforma o som em texto (nos testes, um de mentira).
+pub(super) trait Speech: Send + Sync {
+    /// O modelo já está neste PC.
+    fn ready(&self) -> bool;
+    /// Baixa e abre o modelo, contando em que pé está.
+    fn fetch(&self, status: &dyn Fn(String), stop: &Stop) -> Result<(), String>;
+    /// `audio`: mono, 16 kHz.
+    fn transcribe(&self, audio: &[f32], stop: &Stop) -> Result<String, String>;
+}
+
+/// O de verdade: o programa ao lado do ScreenFlow e o modelo na pasta de dados.
+pub(super) struct Helper {
+    pub program: PathBuf,
+    pub folder: PathBuf,
+}
+
+impl Helper {
+    pub(super) fn new(data: &std::path::Path) -> Self {
+        let name = if cfg!(windows) { "ScreenFlow-Transcrever.exe" } else { "ScreenFlow-Transcrever" };
+        let program = std::env::current_exe().ok().and_then(|exe| exe.parent().map(|folder| folder.join(name))).unwrap_or_else(|| name.into());
+        Helper { program, folder: data.join("transcricao").join("parakeet-v3") }
+    }
+
+    /// Roda o programa de fora, entrega `input` e devolve o que ele escreveu.
+    fn run(&self, args: &[&std::ffi::OsStr], input: Vec<u8>, stop: &Stop) -> Result<String, String> {
+        let mut command = Command::new(&self.program);
+        command.args(args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            // Sem janela preta, e com prioridade abaixo do normal para não atrapalhar o jogo nem a chamada.
+            command.creation_flags(0x0800_0000 | 0x0000_4000);
+        }
+        let mut child = command.spawn().map_err(|e| format!("O transcritor não abriu ({e}). Reinstale o ScreenFlow."))?;
+        let (stdin, stdout) = (child.stdin.take(), child.stdout.take());
+        *stop.child.lock().unwrap_or_else(PoisonError::into_inner) = Some(child);
+        let writer = std::thread::spawn(move || {
+            if let Some(mut stdin) = stdin {
+                let _ = stdin.write_all(&input);
+            }
+        });
+        let reader = std::thread::spawn(move || {
+            let mut text = String::new();
+            stdout.map(|mut out| out.read_to_string(&mut text));
+            text
+        });
+        let status = loop {
+            let mut slot = stop.child.lock().unwrap_or_else(PoisonError::into_inner);
+            let Some(child) = slot.as_mut() else { break None };
+            if stop.asked.load(Ordering::SeqCst) {
+                let _ = child.kill();
+            }
+            match child.try_wait() {
+                Ok(None) => {}
+                done => {
+                    *slot = None;
+                    break done.ok().flatten();
+                }
+            }
+            drop(slot);
+            std::thread::sleep(Duration::from_millis(100));
+        };
+        let _ = writer.join();
+        let text = reader.join().unwrap_or_default();
+        match status {
+            _ if stop.asked.load(Ordering::SeqCst) => Err("Cancelado.".into()),
+            Some(status) if status.success() => Ok(text),
+            _ => Err("O transcritor parou antes de terminar. Pode ser falta de memória (ele usa 1,3 GB).".into()),
+        }
+    }
+}
+
+impl Speech for Helper {
+    fn ready(&self) -> bool {
+        ["encoder.int8.onnx", "decoder.int8.onnx", "joiner.int8.onnx", "tokens.txt"].iter().all(|name| self.folder.join(name).is_file())
+    }
+
+    fn fetch(&self, status: &dyn Fn(String), stop: &Stop) -> Result<(), String> {
+        let archive = self.folder.with_extension("tar.bz2");
+        let package = Package::parakeet();
+        let version = crate::updates::current_version();
+        let mut shown = u64::MAX;
+        package.download(
+            version,
+            &archive,
+            &mut |read| {
+                let percent = read * 100 / package.bytes;
+                if percent != shown {
+                    shown = percent;
+                    status(format!("Baixando o reconhecimento de fala… {percent}%"));
+                }
+            },
+            &stop.asked,
+        )?;
+        status("Preparando o reconhecimento de fala…".into());
+        let result = self.run(&["extrair".as_ref(), archive.as_os_str(), self.folder.as_os_str()], Vec::new(), stop);
+        let _ = std::fs::remove_file(&archive);
+        result.map(drop)
+    }
+
+    fn transcribe(&self, audio: &[f32], stop: &Stop) -> Result<String, String> {
+        let input = audio.iter().flat_map(|s| s.to_le_bytes()).collect();
+        self.run(&["transcrever".as_ref(), self.folder.as_os_str()], input, stop)
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Transcripts {
+    pub(super) engine: Option<Arc<dyn Speech>>,
+    states: HashMap<String, Transcript>,
+    /// A que está sendo feita (uma de cada vez).
+    running: Option<(String, Stop)>,
+    changed: bool,
+}
+
+impl Transcripts {
+    pub(super) fn new(engine: Option<Arc<dyn Speech>>) -> Self {
+        Transcripts { engine, ..Default::default() }
+    }
+
+    pub(super) fn state(&self, id: &str) -> Option<&Transcript> {
+        self.states.get(id)
+    }
+
+    pub(super) fn take_changed(&mut self) -> bool {
+        std::mem::take(&mut self.changed)
+    }
+
+    fn set(&mut self, id: &str, state: Transcript) {
+        self.states.insert(id.to_owned(), state);
+        self.changed = true;
+    }
+
+    pub(super) fn hide(&mut self, id: &str) {
+        self.changed |= self.states.remove(id).is_some();
+    }
+
+    /// Interrompe a que está sendo feita.
+    pub(super) fn cancel(&mut self) {
+        if let Some((id, stop)) = self.running.take() {
+            stop.now();
+            self.hide(&id);
+        }
+    }
+}
+
+impl App {
+    /// "Transcrever": na primeira vez, pergunta antes de baixar o modelo.
+    pub(super) fn transcribe_voice(&mut self, id: &str) {
+        let Some(engine) = self.transcripts.engine.clone() else { return };
+        if self.transcripts.running.is_some() {
+            return self.toasts.push(ToastKind::Warning, "Espere a transcrição que está em andamento terminar.");
+        }
+        if engine.ready() {
+            return self.start_transcription(id.to_owned());
+        }
+        let text = "Na primeira vez o ScreenFlow baixa o reconhecimento de fala: 466 MB (ocupa 640 MB no disco).\n\nA transcrição é feita neste PC: o áudio não é enviado a lugar nenhum.";
+        let id = id.to_owned();
+        self.confirm(Dialog::confirm("Baixar para transcrever?", text, "Baixar", false), move |app, _| app.start_transcription(id));
+    }
+
+    fn start_transcription(&mut self, id: String) {
+        let Some(engine) = self.transcripts.engine.clone() else { return };
+        let Some((voice, local)) = self.voice_source(&id) else { return };
+        let blobs = self.rooms.blobs();
+        if self.transcripts.running.is_some() {
+            return;
+        }
+        let stop = Stop::default();
+        self.transcripts.running = Some((id.clone(), stop.clone()));
+        self.transcripts.set(&id, Transcript::Working("Transcrevendo…".into()));
+        let post = self.jobs.post();
+        let key = id.clone();
+        let working = stop.clone();
+        self.jobs.run(
+            "transcrever",
+            move || {
+                let data = local.or_else(|| blobs.and_then(|blobs| blobs.get(&voice.id))).ok_or("O áudio não está mais neste PC.")?;
+                let samples = super::voice_notes::decode(&data, &voice).ok_or("Este áudio não abre.")?;
+                let report = |text: String| {
+                    let (key, stop) = (key.clone(), working.clone());
+                    post.send(move |app, _| {
+                        if !stop.asked.load(Ordering::SeqCst) {
+                            app.transcripts.set(&key, Transcript::Working(text));
+                        }
+                    });
+                };
+                if !engine.ready() {
+                    engine.fetch(&report, &working)?;
+                    report("Transcrevendo…".into());
+                }
+                engine.transcribe(&to_16k(&samples)?, &working)
+            },
+            move |app, ctx, result: Result<String, String>| {
+                // Cancelada: outra pode já ter começado.
+                if stop.asked.load(Ordering::SeqCst) {
+                    return;
+                }
+                app.transcripts.running = None;
+                let state = match result {
+                    Ok(text) if text.trim().is_empty() => Transcript::Failed("Não encontrei fala neste áudio.".into()),
+                    Ok(text) => Transcript::Done(text.trim().to_owned()),
+                    Err(problem) => Transcript::Failed(problem),
+                };
+                app.transcripts.set(&id, state);
+                ctx.request_repaint();
+            },
+        );
+    }
+}
+
+fn to_16k(samples: &[f32]) -> Result<Vec<f32>, String> {
+    let mut resampler = Resampler::new(voice_note::SAMPLE_RATE, 1, SampleFormat::F32, RATE, 1)?;
+    let bytes: Vec<u8> = samples.iter().flat_map(|s| s.to_le_bytes()).collect();
+    Ok(resampler.convert(&bytes))
+}

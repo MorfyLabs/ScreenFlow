@@ -1,0 +1,7 @@
+A transcrição das mensagens de voz roda neste PC, pelo programa ScreenFlow-Transcrever.exe.
+
+Motor: sherpa-onnx (https://github.com/k2-fsa/sherpa-onnx), licença Apache 2.0 (sherpa-onnx-LICENSE.txt), com o
+ONNX Runtime da Microsoft, licença MIT (OnnxRuntime-LICENSE.txt).
+
+Modelo (baixado só na primeira transcrição, não vem no instalador): Parakeet TDT 0.6b v3, da NVIDIA, licença
+CC-BY-4.0 (https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3), convertido e quantizado pelo projeto sherpa-onnx.

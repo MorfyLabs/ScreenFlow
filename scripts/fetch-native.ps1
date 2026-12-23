@@ -36,3 +36,19 @@ foreach ($package in $packages) {
     }
 }
 Get-ChildItem $Destination -Recurse -File | ForEach-Object { Write-Host "  $($_.Name)" }
+
+# A biblioteca do reconhecimento de fala (sherpa-onnx), que o ScreenFlow-Transcrever liga por dentro: baixada aqui para ser
+# conferida, e a compilação usa este arquivo (SHERPA_ONNX_ARCHIVE_DIR) em vez de baixar sozinha.
+$version = "2.0.4"
+$sha256 = "e20324f24f74efd6977b7b17bd21f0304e019c49f57f03fc81b40302c29a2be3"
+$sherpa = Join-Path $Destination "sherpa"
+$archive = Join-Path $sherpa "sherpa-onnx-v$version-win-x64-static-MT-Release-lib.tar.bz2"
+New-Item -ItemType Directory -Force -Path $sherpa | Out-Null
+if (-not (Test-Path $archive)) {
+    Write-Host "Baixando o sherpa-onnx $version..."
+    Invoke-WebRequest -Uri "https://github.com/k2-fsa/sherpa-onnx/releases/download/v$version/$(Split-Path $archive -Leaf)" -OutFile $archive -MaximumRetryCount 3 -RetryIntervalSec 5
+}
+$hash = (Get-FileHash $archive -Algorithm SHA256).Hash.ToLower()
+if ($hash -ne $sha256) { Remove-Item $archive; throw "O sherpa-onnx não confere: esperado $sha256, veio $hash" }
+$env:SHERPA_ONNX_ARCHIVE_DIR = (Resolve-Path $sherpa).Path
+if ($env:GITHUB_ENV) { "SHERPA_ONNX_ARCHIVE_DIR=$env:SHERPA_ONNX_ARCHIVE_DIR" | Out-File -Encoding utf8 -Append $env:GITHUB_ENV }
