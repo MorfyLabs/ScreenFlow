@@ -152,7 +152,7 @@ mod tests {
             let output = context.run_ui(egui::RawInput::default(), |ui| {
                 ui.painter().text(egui::pos2(40.0, 40.0), egui::Align2::CENTER_CENTER, "😀", FontId::proportional(32.0), egui::Color32::WHITE);
             });
-            for (_, delta) in &output.textures_delta.set {
+            for delta in output.textures_delta.set.values() {
                 for update in delta {
                     let egui::ImageData::Color(image) = &update.image;
                     colored |= image.pixels().iter().any(|p| p.a() > 200 && p.r() > 180 && p.b() < 100);

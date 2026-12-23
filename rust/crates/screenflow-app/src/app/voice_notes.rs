@@ -192,7 +192,7 @@ pub(super) fn samples(note: &VoiceNote, name: &str) -> Option<Vec<f32>> {
         } else {
             // O decodificador da voz devolve estéreo (o mesmo som nos dois lados); a mensagem toca como mono. Levar os
             // dois lados fazia o som sair na metade da velocidade e distorcido.
-            samples.extend(decoded.chunks_exact(2).map(|pair| pair[0]));
+            samples.extend(decoded.iter().step_by(2).copied());
         }
     }
     Some(samples)

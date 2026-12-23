@@ -214,6 +214,7 @@ impl App {
 
     fn fill_control(&mut self) {
         let viewers = self.controllers();
+        let through_server = self.transmit.live.as_ref().is_some_and(|live| live.session.viewers().iter().any(|v| v.is_server && v.audience > 0));
         let control = &mut self.transmit.control;
         let host = self.transmit.live.as_ref().and_then(|live| live.control.as_ref()).map(|c| c.host.clone());
         let mut before = std::mem::take(&mut control.view.rows);
@@ -255,7 +256,13 @@ impl App {
         rows.sort_by_key(|row| !row.asked);
         let view = &mut control.view;
         view.in_use = rows.iter().any(|row| row.granted);
-        view.empty = if self.transmit.live.is_some() { "Ninguém está assistindo agora." } else { "Comece uma transmissão para liberar o controle de alguém." };
+        view.empty = if through_server {
+            "Quem está assistindo entrou pelo servidor, e o controle remoto ainda não funciona por ele. Para liberar o controle, a pessoa precisa assistir por conexão direta (Tailscale, Radmin ou a mesma rede)."
+        } else if self.transmit.live.is_some() {
+            "Ninguém está assistindo agora."
+        } else {
+            "Comece uma transmissão para liberar o controle de alguém."
+        };
         view.driver_missing = host.is_some_and(|h| !h.gamepad_driver_available()) && !control.installing;
         view.rows = rows;
         view.history = control
