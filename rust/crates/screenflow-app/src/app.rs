@@ -1570,6 +1570,13 @@ mod tests {
         assert_eq!((row.body.as_str(), row.reply.clone(), row.forwarded), ("respondendo", Some(("Ana".into(), "segredo da Bia".into())), false));
         let answer = row.id.clone();
 
+        // A citação leva à mensagem respondida (e a tela rola até ela no quadro seguinte).
+        assert_eq!(row.reply_to, first);
+        ana.app.chat_action(&ctx, ChatAction::GoTo(first.clone()));
+        assert_eq!(ana.app.model.direct_chat.go_to.as_ref(), Some(&first));
+        ana.frame(vec![]);
+        assert_eq!(ana.app.model.direct_chat.go_to, None);
+
         // Encaminhar a resposta para o Caio e para o canal, sem sair da conversa com a Bia.
         let message = ana.app.message_at(&answer).unwrap();
         let content = ana.app.forward_content(&answer, &message).unwrap();

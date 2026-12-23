@@ -496,6 +496,8 @@ pub struct Message {
     pub forwarded: bool,
     /// A mensagem respondida: autor e um pedaço do texto.
     pub reply: Option<(String, String)>,
+    /// O id da mensagem respondida, para ir até ela.
+    pub reply_to: String,
     /// Uma imagem anexada: o tamanho mostrado (o espaço fica reservado enquanto baixa).
     pub image: Option<(f32, f32)>,
     /// O arquivo da imagem e "1920 × 1080 · 320 KB".
