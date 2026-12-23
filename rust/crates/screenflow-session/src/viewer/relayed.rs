@@ -87,7 +87,7 @@ impl Inner {
                     log::warn("Controle remoto: a resposta não veio de quem transmite. Nada foi enviado.");
                     relayed.wanted = None;
                     drop(guard);
-                    return self.emit(ViewerEvent::ControlChanged(RemoteControlScope::NONE, Some(ControlGrant::NOTE_DENIED.into())));
+                    return self.emit(ViewerEvent::ControlChanged(RemoteControlScope::NONE, Some(ControlGrant::NOTE_KEY_CHANGED.into())));
                 };
                 confirm.name = self.options.device_name.clone();
                 if !send_frame(conn, &Frame::Confirm(confirm)) {

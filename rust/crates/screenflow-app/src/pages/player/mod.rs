@@ -356,7 +356,7 @@ impl Player {
 
     /// Dá para pedir, usar ou largar o controle remoto nesta transmissão.
     pub fn can_control(&self) -> bool {
-        self.connected() && self.mode == StreamMode::Screen && self.session.control_available()
+        self.connected() && self.mode == StreamMode::Screen && (self.session.control_available() || self.session.control_needs_update())
     }
 
     fn control_changed(&mut self, note: Option<String>) {
@@ -364,7 +364,7 @@ impl Player {
         // Quem transmite cortou: fica escrito, para não parecer que travou.
         self.control.cut = scope.is_none() && !self.control.last.is_none();
         self.control.last = scope;
-        if !scope.is_none() || matches!(note.as_deref(), Some(ControlGrant::NOTE_NOT_ALLOWED | ControlGrant::NOTE_DENIED)) {
+        if !scope.is_none() || matches!(note.as_deref(), Some(ControlGrant::NOTE_NOT_ALLOWED | ControlGrant::NOTE_DENIED | ControlGrant::NOTE_KEY_CHANGED)) {
             self.control.asked = false;
         }
         // Só a resposta mais nova vale (um "não pode" antigo some quando o host libera).
@@ -376,6 +376,10 @@ impl Player {
     /// Pede o controle ao host. Pedir de novo tem intervalo, para não encher a tela dele de avisos.
     /// O host já vê se há um controle de jogo ligado (aí ele vem marcado na janela dele).
     pub fn ask_control(&mut self, gamepad: bool) {
+        if !self.session.control_available() {
+            self.control.hint = Some(("Para controlar pelo servidor, ele e o PC de quem transmite precisam ser da versão 2.0.3".into(), Instant::now()));
+            return;
+        }
         if let Some(since) = self.control.asked_at.map(|at| at.elapsed()).filter(|since| *since < ASK_EVERY) {
             let left = (ASK_EVERY - since).as_secs_f64().ceil();
             self.control.hint = Some((format!("Espere {left:.0} s para pedir de novo"), Instant::now()));
@@ -416,6 +420,8 @@ impl Player {
             Some("Seu cargo neste servidor não deixa pedir controle remoto".into())
         } else if note == Some(ControlGrant::NOTE_DENIED) {
             Some("Quem transmite recusou o pedido. Dá para pedir de novo em alguns segundos".into())
+        } else if note == Some(ControlGrant::NOTE_KEY_CHANGED) {
+            Some("A chave de quem transmite mudou: nada foi enviado. Confira com a pessoa e aceite a chave nova no perfil dela, no servidor".into())
         } else if self.control.asked {
             Some(match self.session.control_code() {
                 Some(code) => format!("Pedido enviado: quem transmite decide. Seu código: {code}"),

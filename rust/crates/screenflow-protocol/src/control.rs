@@ -461,6 +461,8 @@ impl ControlGrant {
     pub const NOTE_NO_GAMEPAD_DRIVER: &str = "no-gamepad-driver";
     pub const NOTE_NOT_ALLOWED: &str = "not-allowed";
     pub const NOTE_DENIED: &str = "denied";
+    /// (2.0.3) Só em quem assiste: a chave que respondeu não é a que este PC guardou de quem transmite.
+    pub const NOTE_KEY_CHANGED: &str = "key-changed";
 }
 
 /// (2.0.3) A vibração que o jogo pediu ao controle virtual (motor pesado e motor leve). Zeros: parar.

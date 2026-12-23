@@ -68,6 +68,12 @@ fn is_down(key: u16) -> bool {
     state < 0
 }
 
+fn cursor() -> Option<(i32, i32)> {
+    let mut at = POINT::default();
+    unsafe { GetCursorPos(&mut at) }.ok()?;
+    Some((at.x, at.y))
+}
+
 /// A janela da frente, se ela é deste programa.
 fn own_foreground() -> Option<isize> {
     let window = unsafe { GetForegroundWindow() };
@@ -89,22 +95,20 @@ impl Shared {
 
     /// Liga o modo de jogo (ponteiro parado no meio do vídeo) ou desliga.
     fn set_game_mode(&self, on: bool) {
-        let mut anchor = lock(&self.anchor);
-        let wanted = if on {
-            self.front().filter(|_| self.session.relative_mouse_available() && self.session.control_scope().has(RemoteControlScope::MOUSE)).and_then(|spot| {
+        // Nada de travar `anchor` durante as chamadas ao Windows: o gancho do mouse também o usa.
+        let wanted = on
+            .then(|| self.front())
+            .flatten()
+            .filter(|_| self.session.relative_mouse_available() && self.session.control_scope().has(RemoteControlScope::MOUSE))
+            .and_then(|spot| {
                 let view = spot.view;
                 unsafe { SetCursorPos(view.x + view.width / 2, view.y + view.height / 2) }.ok()?;
-                let mut at = POINT::default();
-                unsafe { GetCursorPos(&mut at) }.ok()?;
-                Some((at.x, at.y))
-            })
-        } else {
-            None
-        };
-        if anchor.is_some() != wanted.is_some() {
+                cursor()
+            });
+        let was = std::mem::replace(&mut *lock(&self.anchor), wanted);
+        if was.is_some() != wanted.is_some() {
             (self.notify)(CaptureNote::GameMode(wanted.is_some()));
         }
-        *anchor = wanted;
     }
 
     /// Uma tecla. Devolve se ela não deve chegar a este PC.
@@ -129,6 +133,8 @@ impl Shared {
         }
         if key == VK_M.0 && down && is_down(VK_CONTROL.0) && is_down(VK_MENU.0) {
             if !self.menu_key.swap(true, Ordering::SeqCst) {
+                // O menu precisa do ponteiro.
+                self.set_game_mode(false);
                 (self.notify)(CaptureNote::Menu);
             }
             return true;
@@ -164,7 +170,9 @@ impl Shared {
         let anchor = *lock(&self.anchor);
         // No modo de jogo o ponteiro não sai do lugar: nada flutuando por cima atrapalha.
         let spot = self.front().filter(|spot| anchor.is_some() || !spot.pass_through.iter().any(over));
-        if let (Some((ax, ay)), WM_MOUSEMOVE, true) = (anchor, message, spot.is_some()) {
+        if let (Some(anchor), WM_MOUSEMOVE, true) = (anchor, message, spot.is_some()) {
+            // A conta é a partir de onde o ponteiro está agora: se algo o tirou do lugar, a diferença não se repete.
+            let (ax, ay) = cursor().unwrap_or(anchor);
             lock(&self.queue).movement(x - ax, y - ay);
             return true;
         }

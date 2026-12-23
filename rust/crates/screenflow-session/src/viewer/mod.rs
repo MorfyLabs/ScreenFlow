@@ -688,6 +688,11 @@ impl ViewerSession {
         self.inner.relay_available().then(|| screenflow_security::signer::fingerprint(signer.public_key()))
     }
 
+    /// (2.0.3) Assistindo pelo servidor sem o controle repassado: o servidor ou quem transmite é de uma versão antiga.
+    pub fn control_needs_update(&self) -> bool {
+        self.inner.options.via_server && self.inner.options.signer.is_some() && !self.inner.relay_available() && !self.is_self_view() && lock(&self.inner.connection).is_some()
+    }
+
     /// (1.7.6) Quem transmite vendo a própria tela: não há o que controlar.
     pub fn is_self_view(&self) -> bool {
         self.inner.is_self_view()
