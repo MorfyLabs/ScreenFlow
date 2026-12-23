@@ -33,7 +33,23 @@ impl Pc {
         Self::start(folder, store)
     }
 
-    pub fn start(folder: PathBuf, mut store: SettingsStore) -> Self {
+    /// Um PC que sabe conversar em particular (com chave de identidade), como um de verdade.
+    pub fn with_identity(name: &str) -> Self {
+        let mut pc = Self::open(name, |_| {});
+        let key = crate::room::direct::DirectService::open(super::service::self_id(&pc.store.current), &pc.folder, &mut pc.store).public_key();
+        assert!(key.is_some());
+        pc.service.stop(&pc.store.current);
+        let (folder, store) = (pc.folder.clone(), SettingsStore::open(&pc.folder.join("settings.json")));
+        // A pasta continua: quem limpa é o PC novo.
+        std::mem::forget(pc);
+        Self::start_as(folder, store, key)
+    }
+
+    pub fn start(folder: PathBuf, store: SettingsStore) -> Self {
+        Self::start_as(folder, store, None)
+    }
+
+    fn start_as(folder: PathBuf, mut store: SettingsStore, identity_key: Option<String>) -> Self {
         let wakes = Arc::new(AtomicU32::new(0));
         let count = wakes.clone();
         let setup = RoomSetup {
@@ -41,7 +57,7 @@ impl Pc {
             version: "2.0.0".into(),
             data: folder.clone(),
             stickers: Arc::new(StickerLibrary::new(folder.join("figurinhas"))),
-            identity_key: None,
+            identity_key,
             routes: Default::default(),
             speaker: None,
             microphone: None,

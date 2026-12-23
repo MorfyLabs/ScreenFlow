@@ -76,6 +76,10 @@ Type: files; Name: "{app}\ScreenFlow*.pdb"
 [Files]
 Source: "..\artifacts\publish\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
+[Registry]
+; O nome do programa nas notificações do Windows (e em Configurações > Notificações).
+Root: HKA; Subkey: "Software\Classes\AppUserModelId\Morfy3D.ScreenFlow"; ValueType: string; ValueName: "DisplayName"; ValueData: "ScreenFlow"; Flags: uninsdeletekey
+
 [Icons]
 Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; AppUserModelID: "Morfy3D.ScreenFlow"
 Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon

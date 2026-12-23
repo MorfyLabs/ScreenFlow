@@ -494,6 +494,8 @@ impl App {
         match command {
             Command::OpenUpdates => self.open_settings(Nav::Updates),
             Command::InstallUpdate => self.install_update(),
+            // Notificações e Privacidade têm janela própria: como página das Configurações, ficariam em branco.
+            Command::Settings(Nav::Notifications | Nav::Privacy) => self.open_presence_settings(),
             Command::Settings(nav) => self.open_settings(nav),
             Command::Notice(id) => self.open_notice(ctx, &id),
             Command::Watch(person) => self.watch_person(ctx, person),
@@ -1437,11 +1439,12 @@ mod tests {
 
     #[test]
     fn without_a_server_of_yours_there_is_no_general_room() {
-        let (mut ana, mut bia) = (quiet(), Pc::open("Bia", |_| {}));
+        let (mut ana, mut bia) = (quiet(), Pc::with_identity("Bia"));
         ana.app.hide_network_room = true;
         bia.call(&ana.app.rooms);
         ana.with(&mut bia, "os dois se verem", |a, b| a.app.model.chat.groups.first().is_some_and(|g| g.members.len() == 2) && !b.names().is_empty());
         assert!(ana.app.model.servers.is_empty() && ana.app.model.showing_direct);
+        ana.with(&mut bia, "Bia aparecer em Adicionar amigo", |a, _| !a.app.model.home.suggestions.is_empty());
         // Uma mensagem de quem ainda usa a sala geral não vira aviso nem contagem.
         bia.server().send("oi geral", None, None).unwrap();
         ana.with(&mut bia, "a mensagem chegar", |a, _| a.app.rooms.active().unread() == 1);
