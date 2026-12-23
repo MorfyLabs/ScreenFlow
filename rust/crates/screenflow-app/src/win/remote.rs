@@ -218,7 +218,7 @@ impl Shared {
 
     /// Manda o que foi pego, até a captura parar.
     fn send(&self, gamepad_only: bool) {
-        let mut pad = Pad::default();
+        let pad = Pad::default();
         let mut sampler = GamepadSampler::default();
         let (mut was_front, mut was_keys) = (false, false);
         while !self.stop.load(Ordering::SeqCst) {

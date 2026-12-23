@@ -1,36 +1,21 @@
-//! (2.0.3) O controle de jogo ligado neste PC: Xbox e compatíveis pelo XInput; PS4, PS5 e genéricos pela biblioteca
-//! `gilrs` (Windows.Gaming.Input). A vibração que volta do jogo vai pelo XInput ou, nos controles da Sony, por HID.
+//! (2.0.3) O controle de jogo ligado neste PC: Xbox e compatíveis pelo XInput; PS4 e PS5 lendo o HID direto; os outros
+//! pela biblioteca `gilrs` (Windows.Gaming.Input). A leitura e a vibração ficam numa thread só do controle, para nada
+//! disso atrasar o teclado e o mouse.
 
 use gilrs::{Axis, Button, Gamepad, GamepadId, Gilrs};
+use hidapi::{BusType, HidApi, HidDevice};
 use screenflow_control::event::GamepadState;
-use screenflow_control::pads::{self, button};
+use screenflow_control::pads::{self, RumbleTimer, button};
 use screenflow_room::log;
+use std::sync::atomic::{AtomicBool, AtomicU16, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 use windows::Win32::UI::Input::XboxController::{XINPUT_STATE, XINPUT_VIBRATION, XInputGetState, XInputSetState};
 
-/// Procurar controles nas quatro portas é lento com elas vazias.
+const PACE: Duration = Duration::from_millis(4);
+/// Procurar controles é lento com as portas vazias.
 const SCAN: Duration = Duration::from_secs(1);
-/// Uma vibração que ninguém renovou nem parou não fica ligada para sempre.
-const LONGEST_RUMBLE: Duration = Duration::from_secs(10);
-
-#[derive(Clone, Copy, PartialEq)]
-enum Which {
-    XInput(u32),
-    Other(GamepadId),
-}
-
-#[derive(Default)]
-pub struct Pad {
-    which: Option<Which>,
-    next_scan: Option<Instant>,
-    /// Criado só se não houver um controle XInput.
-    gilrs: Option<Gilrs>,
-    failed: bool,
-    rumble: (u8, u8),
-    rumble_since: Option<Instant>,
-    sequence: u8,
-    sony: Option<hidapi::HidDevice>,
-}
 
 fn read_xinput(index: u32) -> Option<GamepadState> {
     let mut state = XINPUT_STATE::default();
@@ -78,16 +63,71 @@ fn read_other(pad: Gamepad<'_>) -> GamepadState {
     )
 }
 
-/// Há um controle de jogo ligado agora.
-pub fn connected() -> bool {
-    Pad::default().read().is_some()
+/// Um DualShock 4 ou DualSense aberto pelo HID.
+struct Sony {
+    device: HidDevice,
+    product: u16,
+    bluetooth: bool,
+    last: GamepadState,
+    sequence: u8,
 }
 
-impl Pad {
-    pub fn found(&self) -> bool {
-        self.which.is_some()
+fn is_sony_pad(vendor: u16, product: u16) -> bool {
+    vendor == pads::SONY && matches!(product, 0x05C4 | 0x09CC | 0x0CE6 | 0x0DF2)
+}
+
+impl Sony {
+    fn open() -> Option<Self> {
+        let api = HidApi::new().ok()?;
+        let info = api.device_list().find(|d| is_sony_pad(d.vendor_id(), d.product_id()))?;
+        let device = info.open_device(&api).map_err(|e| log::info(&format!("Controle da Sony: {e}"))).ok()?;
+        device.set_blocking_mode(false).ok()?;
+        Some(Sony { product: info.product_id(), bluetooth: matches!(info.bus_type(), BusType::Bluetooth), device, last: GamepadState::NEUTRAL, sequence: 0 })
     }
 
+    /// O relatório mais novo (os que se acumularam são lidos e descartados). `None`: o controle sumiu.
+    fn read(&mut self) -> Option<GamepadState> {
+        let mut report = [0u8; 600];
+        for _ in 0..64 {
+            match self.device.read(&mut report) {
+                Ok(0) => break,
+                Ok(length) => {
+                    if let Some(state) = pads::sony_input(self.product, self.bluetooth, &report[..length]) {
+                        self.last = state;
+                    }
+                }
+                Err(_) => return None,
+            }
+        }
+        Some(self.last)
+    }
+
+    fn rumble(&mut self, large: u8, small: u8) {
+        self.sequence = self.sequence.wrapping_add(1);
+        if let Some(report) = pads::sony_rumble(pads::SONY, self.product, self.bluetooth, large, small, self.sequence)
+            && let Err(error) = self.device.write(&report)
+        {
+            log::info(&format!("Controle da Sony sem vibração: {error}"));
+        }
+    }
+}
+
+enum Which {
+    XInput(u32),
+    Sony(Sony),
+    Other(GamepadId),
+}
+
+#[derive(Default)]
+struct Reader {
+    which: Option<Which>,
+    next_scan: Option<Instant>,
+    /// Criado só se não houver um controle XInput nem da Sony.
+    gilrs: Option<Gilrs>,
+    failed: bool,
+}
+
+impl Reader {
     fn others(&mut self) -> Option<&mut Gilrs> {
         if self.gilrs.is_none() && !self.failed {
             match Gilrs::new() {
@@ -103,94 +143,130 @@ impl Pad {
         Some(gilrs)
     }
 
-    pub fn read(&mut self) -> Option<GamepadState> {
-        match self.which {
-            Some(Which::XInput(index)) => {
-                if let Some(state) = read_xinput(index) {
-                    return Some(state);
+    fn find(&mut self) -> Option<Which> {
+        if let Some(index) = (0..4).find(|&i| read_xinput(i).is_some()) {
+            return Some(Which::XInput(index));
+        }
+        if let Some(sony) = Sony::open() {
+            return Some(Which::Sony(sony));
+        }
+        let found = self.others()?.gamepads().find(|(_, pad)| pad.vendor_id() != Some(pads::SONY));
+        found.map(|(id, _)| Which::Other(id))
+    }
+
+    fn read(&mut self) -> Option<GamepadState> {
+        if self.which.is_none() {
+            let now = Instant::now();
+            if self.next_scan.is_some_and(|at| now < at) {
+                // A lista do Windows chega um pouco depois de criada: as mensagens continuam sendo lidas.
+                if let Some(gilrs) = self.gilrs.as_mut() {
+                    while gilrs.next_event().is_some() {}
                 }
-                self.lost();
+                return None;
             }
+            self.next_scan = Some(now + SCAN);
+            self.which = self.find();
+        }
+        let state = match &mut self.which {
+            Some(Which::XInput(index)) => read_xinput(*index),
+            Some(Which::Sony(sony)) => sony.read(),
             Some(Which::Other(id)) => {
-                if let Some(pad) = self.others().and_then(|g| g.connected_gamepad(id)) {
-                    return Some(read_other(pad));
-                }
-                self.lost();
+                let id = *id;
+                self.others().and_then(|g| g.connected_gamepad(id)).map(read_other)
             }
-            None => {}
+            None => return None,
+        };
+        if state.is_none() {
+            self.which = None;
+            self.next_scan = None;
         }
-        let now = Instant::now();
-        if self.next_scan.is_some_and(|at| now < at) {
-            return None;
-        }
-        self.next_scan = Some(now + SCAN);
-        if let Some((index, state)) = (0..4).find_map(|i| Some((i, read_xinput(i)?))) {
-            self.which = Some(Which::XInput(index));
-            return Some(state);
-        }
-        let (id, state) = self.others()?.gamepads().next().map(|(id, pad)| (id, read_other(pad)))?;
-        self.which = Some(Which::Other(id));
-        Some(state)
+        state
     }
 
-    fn lost(&mut self) {
-        self.which = None;
-        self.next_scan = None;
-        self.sony = None;
-        self.rumble = (0, 0);
-        self.rumble_since = None;
-    }
-
-    /// Liga, muda ou desliga os motores (`large`: o pesado; `small`: o leve). Só escreve quando muda.
-    pub fn set_rumble(&mut self, wanted: (u8, u8)) {
-        if wanted == (0, 0) {
-            self.rumble_since = None;
-        } else if wanted != self.rumble {
-            self.rumble_since = Some(Instant::now());
-        }
-        let wanted = if self.rumble_since.is_some_and(|at| at.elapsed() < LONGEST_RUMBLE) { wanted } else { (0, 0) };
-        // Depois de passar do prazo o pedido continua igual: não religa.
-        if wanted == self.rumble || self.which.is_none() {
-            return;
-        }
-        self.rumble = wanted;
-        let (large, small) = wanted;
-        match self.which {
+    /// Liga, muda ou desliga os motores (`large`: o pesado; `small`: o leve). Os genéricos que não são XInput não têm um
+    /// jeito comum de vibrar.
+    fn rumble(&mut self, (large, small): (u8, u8)) {
+        match &mut self.which {
             Some(Which::XInput(index)) => {
                 let motors = XINPUT_VIBRATION { wLeftMotorSpeed: u16::from(large) * 257, wRightMotorSpeed: u16::from(small) * 257 };
-                unsafe { XInputSetState(index, &motors) };
+                unsafe { XInputSetState(*index, &motors) };
             }
-            Some(Which::Other(id)) => self.rumble_sony(id, large, small),
-            None => {}
+            Some(Which::Sony(sony)) => sony.rumble(large, small),
+            Some(Which::Other(_)) | None => {}
         }
     }
+}
 
-    /// Genéricos que não são XInput não têm um jeito comum de vibrar: só os da Sony.
-    fn rumble_sony(&mut self, id: GamepadId, large: u8, small: u8) {
-        let Some((vendor, product)) = self.others().and_then(|g| g.connected_gamepad(id)).and_then(|p| Some((p.vendor_id()?, p.product_id()?))) else {
-            return;
-        };
-        if vendor != pads::SONY {
-            return;
+#[derive(Default)]
+struct Shared {
+    state: Mutex<Option<GamepadState>>,
+    /// A vibração pedida (pesado no byte de cima).
+    rumble: AtomicU16,
+    stop: AtomicBool,
+}
+
+fn run(shared: &Shared) {
+    let mut reader = Reader::default();
+    let mut timer = RumbleTimer::default();
+    let mut applied = (0, 0);
+    while !shared.stop.load(Ordering::SeqCst) {
+        let state = reader.read();
+        *shared.state.lock().unwrap_or_else(PoisonError::into_inner) = state;
+        let [large, small] = shared.rumble.load(Ordering::SeqCst).to_be_bytes();
+        let wanted = timer.apply((large, small), Instant::now());
+        if state.is_none() {
+            applied = (0, 0);
+        } else if wanted != applied {
+            applied = wanted;
+            reader.rumble(wanted);
         }
-        let Ok(api) = hidapi::HidApi::new() else { return };
-        // O relatório muda conforme é cabo ou Bluetooth.
-        let Some(info) = api.device_list().find(|d| d.vendor_id() == vendor && d.product_id() == product) else { return };
-        let bluetooth = matches!(info.bus_type(), hidapi::BusType::Bluetooth);
-        if self.sony.is_none() {
-            self.sony = info.open_device(&api).map_err(|e| log::info(&format!("Controle da Sony sem vibração: {e}"))).ok();
-        }
-        self.sequence = self.sequence.wrapping_add(1);
-        if let (Some(device), Some(report)) = (&self.sony, pads::sony_rumble(vendor, product, bluetooth, large, small, self.sequence))
-            && device.write(&report).is_err()
-        {
-            self.sony = None;
-        }
+        std::thread::sleep(PACE);
+    }
+    if applied != (0, 0) {
+        reader.rumble((0, 0));
+    }
+}
+
+/// O controle deste PC enquanto a captura está ligada.
+pub struct Pad {
+    shared: Arc<Shared>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl Default for Pad {
+    fn default() -> Self {
+        let shared = Arc::<Shared>::default();
+        let mine = shared.clone();
+        let thread = std::thread::Builder::new().name("ScreenFlow controle de jogo".into()).spawn(move || run(&mine));
+        Pad { shared, thread: thread.map_err(|e| log::warn(&format!("Controle de jogo: {e}"))).ok() }
+    }
+}
+
+impl Pad {
+    pub fn read(&self) -> Option<GamepadState> {
+        *self.shared.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub fn found(&self) -> bool {
+        self.read().is_some()
+    }
+
+    pub fn set_rumble(&self, (large, small): (u8, u8)) {
+        self.shared.rumble.store(u16::from_be_bytes([large, small]), Ordering::SeqCst);
     }
 }
 
 impl Drop for Pad {
     fn drop(&mut self) {
-        self.set_rumble((0, 0));
+        self.shared.stop.store(true, Ordering::SeqCst);
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
     }
+}
+
+/// Há um controle de jogo ligado agora: um XInput ou um HID que se diz joystick ou gamepad.
+pub fn connected() -> bool {
+    (0..4).any(|i| read_xinput(i).is_some())
+        || HidApi::new().is_ok_and(|api| api.device_list().any(|d| d.usage_page() == 1 && matches!(d.usage(), 4 | 5)))
 }
