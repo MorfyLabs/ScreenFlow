@@ -203,24 +203,4 @@ if [ "$missing" -gt 0 ]; then
   grep -E "monodroid|mono-rt|DOTNET|Exception|screenflow" logcat.txt | tail -80
   echo "FALHA: $missing elemento(s) não encontrados"; exit 1
 fi
-# TEMPORÁRIO (imagem do README; sai antes de juntar): telas em tamanho de aparelho real, depois de todos os testes.
-adb shell wm size 1080x2340; adb shell wm density 420
-adb shell settings put global sysui_demo_allowed 1
-demo() { adb shell am broadcast -a com.android.systemui.demo -e command "$@" > /dev/null; }
-demo enter; demo clock -e hhmm 1124; demo battery -e level 100 -e plugged false; demo notifications -e visible false; demo network -e wifi show -e level 4
-adb shell pm clear $pkg
-adb shell am start -W -n $pkg/$pkg.MainActivity
-sleep 25
-tap "Android SDK built for x86_64" optional
-adb shell input keyevent KEYCODE_MOVE_END
-for i in $(seq 1 40); do adb shell input keyevent KEYCODE_DEL; done
-adb shell input text Alex
-tap "(Começar|COMEÇAR)" optional
-sleep 4
-shot readme-inicio
-tap "Mais" optional; shot readme-mais
-tap "Conversas" optional; shot readme-conversas
-adb shell am start -W -n $pkg/$pkg.MainActivity --es screenflow.action transmitir > /dev/null
-sleep 3
-shot readme-transmitir
 echo "OK: o app abriu, navegou pelas abas e continua aberto"
