@@ -9,7 +9,7 @@ namespace ScreenFlow.Phone;
 /// <summary>Os avisos do Android: um canal por assunto (a pessoa liga e desliga cada um nas configurações do sistema).</summary>
 public static class Notifier
 {
-    public const string Calls = "chamadas", Messages = "mensagens", Social = "pessoas", Live = "ao_vivo", Other = "outros", Service = "servico", Quiet = "silencioso";
+    public const string Calls = "chamadas", Messages = "mensagens", Social = "pessoas", Live = "ao_vivo", Other = "outros", Service = "servico", Quiet = "silencioso", Control = "controle";
     public const string ExtraId = "screenflow.notice", ExtraAction = "screenflow.action", ReplyKey = "resposta";
 
     public static void CreateChannels(Context context)
@@ -20,6 +20,7 @@ public static class Notifier
             (Calls, "Chamadas", NotificationImportance.High), (Messages, "Mensagens e menções", NotificationImportance.High),
             (Social, "Pedidos de amizade", NotificationImportance.Default), (Live, "Quem está ao vivo", NotificationImportance.Default),
             (Other, "Arquivos e outros", NotificationImportance.Default), (Quiet, "Sem som", NotificationImportance.Low), (Service, "ScreenFlow em funcionamento", NotificationImportance.Low),
+            (Control, "Pedidos de controle do celular", NotificationImportance.High),
         })
             manager.CreateNotificationChannel(new NotificationChannel(id, name, importance));
     }

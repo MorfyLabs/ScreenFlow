@@ -47,7 +47,7 @@ public sealed class HostLeftException(ByeMessage farewell) : Exception(farewell.
 /// com backoff se a conexão cair. O vídeo é desenhado pelo decoder que <see cref="OpenDecoder"/> abre.
 /// Quando o host manda a câmera junto com a tela, ela chega numa segunda faixa e tem um decoder próprio.
 /// </summary>
-public sealed class ViewerSession : IAsyncDisposable
+public sealed partial class ViewerSession : IAsyncDisposable
 {
     private readonly ViewerOptions _options;
     private readonly CancellationTokenSource _cancellation = new();
@@ -502,7 +502,8 @@ public sealed class ViewerSession : IAsyncDisposable
         using var exchange = new KeyExchange();
         await ControlFraming.WriteAsync(stream, new HelloMessage(AppInfo.ProtocolVersion, AppInfo.DisplayVersion, _options.DeviceName,
             _options.Decoders, _options.MaxWidth, _options.MaxHeight, _options.MaxFps, udpPort, exchange.PublicKey,
-            _options.SelfViewToken is { } self ? [.. StreamModes.ViewerFeatures, HostAuth.Feature, StreamModes.SelfViewPrefix + self] : [.. StreamModes.ViewerFeatures, HostAuth.Feature],
+            _options.SelfViewToken is { } self ? [.. StreamModes.ViewerFeatures, HostAuth.Feature, StreamModes.SelfViewPrefix + self]
+                : CanRelay ? [.. StreamModes.ViewerFeatures, HostAuth.Feature, StreamModes.FeatureRelayControl] : [.. StreamModes.ViewerFeatures, HostAuth.Feature],
             _options.StreamId), token);
 
         if (await ControlFraming.ReadAsync(stream, ControlFraming.HandshakeMaximumMessageBytes, token) is var first && first is RejectedMessage early)
@@ -551,7 +552,9 @@ public sealed class ViewerSession : IAsyncDisposable
         SetConfig(welcome.Stream);
         _connection = connection;
         _hostMediaSeek = welcome.Supports(StreamModes.HostFeatureMediaSeek);
-        _inputSealer = welcome.Supports(StreamModes.HostFeatureRemoteInput) ? new InputSealer(key) : null;
+        // Direto, a entrada vai selada no canal de controle; pelo servidor, num canal próprio com quem transmite.
+        _inputSealer = !_options.ViaServer && welcome.Supports(StreamModes.HostFeatureRemoteInput) ? new InputSealer(key) : null;
+        _relay = CanRelay && welcome.Supports(StreamModes.FeatureRelayControl) ? new Relay() : null;
         SetControlGrant(new ControlGrantMessage(0));
         ResetRemote(welcome.Supports(StreamModes.HostFeatureRemoteControl));
         SetState(ConnectionState.Connected, welcome.Stream.Mode == StreamMode.AudioOnly ? $"Na festa de música de {welcome.HostName}." : $"Conectado a {welcome.HostName}.");
@@ -561,6 +564,7 @@ public sealed class ViewerSession : IAsyncDisposable
             _connection = null;
             _inputSealer?.Dispose();
             _inputSealer = null;
+            _relay = null;
             SetControlGrant(new ControlGrantMessage(0));
             ResetRemote(false);
         }
@@ -578,7 +582,7 @@ public sealed class ViewerSession : IAsyncDisposable
     public event Action<RemoteControlScope, string?>? ControlChanged;
 
     /// <summary>Conectado a um host que entende o controle remoto do PC.</summary>
-    public bool ControlAvailable => _inputSealer is not null && _connection is not null && !IsSelfView;
+    public bool ControlAvailable => (_inputSealer is not null || _relay is not null) && _connection is not null && !IsSelfView;
 
     /// <summary>(1.7.6) Quem transmite vendo a própria tela: não há o que controlar (o clique cairia no próprio vídeo, que mostra a própria tela).</summary>
     public bool IsSelfView => _options.SelfViewToken is not null;
@@ -586,7 +590,7 @@ public sealed class ViewerSession : IAsyncDisposable
     private void SetControlGrant(ControlGrantMessage grant)
     {
         var scope = (RemoteControlScope)(grant.Scope & (int)RemoteControlScope.All);
-        if (_inputSealer is null) scope = RemoteControlScope.None;
+        if (_inputSealer is null && _relay is null) scope = RemoteControlScope.None;
         var changed = Interlocked.Exchange(ref _controlScope, (int)scope) != (int)scope;
         if (changed || grant.Note is not null) ControlChanged?.Invoke(scope, grant.Note is { Length: <= 64 } note ? note : null);
     }
@@ -600,9 +604,11 @@ public sealed class ViewerSession : IAsyncDisposable
     /// e o quê. Hosts antigos só leem se o controle de jogo foi pedido.
     /// </summary>
     public Task<bool> RequestControlAsync(RemoteControlScope scope)
-        => ControlAvailable && _connection is { } connection
-            ? connection.TrySendAsync(new ControlRequestMessage(scope.HasFlag(RemoteControlScope.Gamepad), (int)(scope & RemoteControlScope.All)))
-            : Task.FromResult(false);
+    {
+        if (!ControlAvailable || _connection is not { } connection) return Task.FromResult(false);
+        var request = new ControlRequestMessage(scope.HasFlag(RemoteControlScope.Gamepad), (int)(scope & RemoteControlScope.All));
+        return _relay is { } relay ? RelayRequestAsync(relay, connection, request) : connection.TrySendAsync(request);
+    }
 
     /// <summary>
     /// Manda entrada (mouse, teclado, controle) para o host. Sem liberação do host não manda nada (e o host também não
@@ -610,8 +616,11 @@ public sealed class ViewerSession : IAsyncDisposable
     /// </summary>
     public async Task<bool> SendControlInputAsync(IReadOnlyList<RemoteInputEvent> events)
     {
-        if (ControlScope == RemoteControlScope.None || _inputSealer is not { } sealer || _connection is not { } connection || events.Count == 0) return false;
+        if (ControlScope == RemoteControlScope.None || _connection is not { } connection || events.Count == 0) return false;
         var plain = RemoteInputCodec.Write(events.Count > RemoteInputCodec.MaxEventsPerPacket ? [.. events.Take(RemoteInputCodec.MaxEventsPerPacket)] : events);
+        // Pelo servidor o canal já cifra e confere a ordem: os eventos vão sem o selo da sessão.
+        if (_relay is { } relay) return await RelaySendAsync(relay, connection, new ControlInputMessage(0, Convert.ToBase64String(plain))).ConfigureAwait(false);
+        if (_inputSealer is not { } sealer) return false;
         // (1.6.3) Selar e mandar juntos, um pacote por vez: o host só aceita número maior que o último. Dois envios ao mesmo
         // tempo (o "soltar tudo" ao parar e o laço de envio) podiam sair fora de ordem, e o host descartava o mais velho:
         // se fosse o "soltar tudo", uma tecla ficava presa no PC dele.
@@ -796,7 +805,11 @@ public sealed class ViewerSession : IAsyncDisposable
                         _owner.MediaResult?.Invoke(result);
                         break;
                     case ControlGrantMessage grant:
-                        _owner.SetControlGrant(grant);
+                        // Pelo servidor só vale o que vier no canal cifrado de quem transmite.
+                        if (_owner._relay is null) _owner.SetControlGrant(grant);
+                        break;
+                    case TunnelMessage tunnel:
+                        await _owner.OnTunnelAsync(this, tunnel);
                         break;
                     case UnknownControlMessage unknown:
                         Log.Debug($"Mensagem do host que esta versão não conhece: {unknown.Type}");
@@ -1142,6 +1155,7 @@ public sealed class ViewerSession : IAsyncDisposable
             {
                 ticks++;
                 await SendAsync(new PingMessage(MediaClock.NowUs), token);
+                if (_owner._relay is { Channel: not null } relayed) await _owner.RelaySendAsync(relayed, this, new PingMessage(MediaClock.NowUs));
                 // Até o primeiro pacote chegar o sinal de caminho vai a cada 250 ms (um datagrama pode se perder).
                 if (ticks % 4 != 0 && Interlocked.Read(ref _totalReceived) == 0) SendProbe();
                 if (ticks % 4 != 0) continue;

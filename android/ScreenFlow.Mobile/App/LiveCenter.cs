@@ -1,5 +1,6 @@
 using System.Net;
 using ScreenFlow.Core;
+using ScreenFlow.Core.Control;
 using ScreenFlow.Core.Diagnostics;
 using ScreenFlow.Core.Media;
 using ScreenFlow.Core.Network;
@@ -30,6 +31,8 @@ public sealed class LiveCenter
     private readonly List<PendingApproval> _approvals = [];
     private HostSession? _session;
     private LiveSetup? _setup;
+    private volatile ILiveMix? _mix;
+    private bool _micMuted, _appSoundMuted;
     private IPAddress? _address;
     private IReadOnlyList<IPAddress> _others = [];
     private bool _busy;
@@ -52,6 +55,17 @@ public sealed class LiveCenter
     /// <summary>A transmissão acabou (o motivo, quando não foi a pessoa que parou).</summary>
     public event Action<string?>? Stopped;
 
+    /// <summary>Quem executa os toques de quem controla (o aparelho instala; sem isto ninguém controla).</summary>
+    public IRemoteTouch? Touch { get; set; }
+
+    /// <summary>Alguém pediu para controlar o celular: responda com <see cref="AnswerControl"/>.</summary>
+    public event Action<RemoteControlRequest>? ControlRequested;
+
+    public IReadOnlyList<RemoteControlRequest> ControlRequests => _session?.ControlRequests ?? [];
+    public string? ControllerName => _session?.ControllerName;
+    public void AnswerControl(Guid id, bool allow) => _session?.AnswerControl(id, allow);
+    public void CutControl() => _session?.CutControl();
+
     public static Resolution ResolutionOf(string label) => label switch { "480p" => new Resolution("480p", 854, 480), "1080p" => Resolution.P1080, _ => Resolution.P720 };
 
     public async Task<string?> StartAsync(LiveSetup setup)
@@ -72,10 +86,12 @@ public sealed class LiveCenter
             var options = new HostOptions(settings.DeviceName, main.Address, main.Broadcast, settings.MediaPort, settings.ControlPort, settings.DiscoveryPort,
                 settings.Secrets.Pin, settings.ApproveEachViewer, settings.MaxViewers, setup.Video, resolution, settings.SendFps, settings.SendBitrateKbps,
                 settings.PreferHevc ? VideoCodec.Hevc : null, null, setup.Encoders, setup.Audio is not null, 128, settings.Adaptive, 10, 0, setup.Mode, settings.MusicBitrateKbps,
-                setup.Audio, setup.Camera, server, AnnounceTo, others,
+                Mixed(setup.Audio), setup.Camera, server, AnnounceTo, others,
                 setup.Room?.Space?.Secret is { } secret ? StreamAccess.ServerAccess(secret, _app.Self) : null,
                 setup.Room is { } room ? (member, key) => CheckMember(room, member, key) : null);
-            var session = new HostSession(options) { ApprovalHandler = ApproveAsync, Identity = _app.Signer };
+            var session = new HostSession(options) { ApprovalHandler = ApproveAsync, Identity = _app.Signer, Touch = Touch };
+            session.ControlRequested += request => _app.Post(() => ControlRequested?.Invoke(request));
+            session.ControlChanged += () => _app.Post(() => _app.Raise(Topic.Live));
             session.StatusChanged += text => _app.Post(() => { Status = text; _app.Raise(Topic.Live); });
             session.ViewersChanged += () => _app.Post(() => _app.Announce());
             session.StatisticsUpdated += stats => _app.Post(() => { Statistics = stats; _app.Raise(Topic.Live); });
@@ -137,6 +153,44 @@ public sealed class LiveCenter
     public void Answer(Guid id, bool allow) => _approvals.FirstOrDefault(a => a.Id == id)?.Answer.TrySetResult(allow);
     public void Kick(Guid viewer) => _session?.Kick(viewer);
 
+    /// <summary>null quando a transmissão não captura o microfone (ou o som dos apps).</summary>
+    public bool? MicrophoneMuted => _mix is { HasMicrophone: true } ? _micMuted : null;
+    public bool? AppSoundMuted => _mix is { HasAppSound: true } ? _appSoundMuted : null;
+
+    public void ToggleMicrophone()
+    {
+        _micMuted = !_micMuted;
+        if (_mix is { } mix) mix.MicrophoneMuted = _micMuted;
+        _app.Raise(Topic.Live);
+    }
+
+    public void ToggleAppSound()
+    {
+        _appSoundMuted = !_appSoundMuted;
+        if (_mix is { } mix) mix.AppSoundMuted = _appSoundMuted;
+        _app.Raise(Topic.Live);
+    }
+
+    /// <summary>A transmissão recria a captura quando precisa: cada uma nasce com o que a pessoa deixou mudo.</summary>
+    private Func<AudioProfile, IAudioSource>? Mixed(Func<AudioProfile, IAudioSource>? capture)
+    {
+        _mix = null;
+        _micMuted = _appSoundMuted = false;
+        if (capture is null) return null;
+        return profile =>
+        {
+            var source = capture(profile);
+            if (source is ILiveMix mix)
+            {
+                mix.MicrophoneMuted = _micMuted;
+                mix.AppSoundMuted = _appSoundMuted;
+                _mix = mix;
+                _app.Post(() => _app.Raise(Topic.Live));
+            }
+            return source;
+        };
+    }
+
     public void SetPaused(bool paused)
     {
         if (_session is not { } session) return;
@@ -156,6 +210,7 @@ public sealed class LiveCenter
         var setup = _setup;
         _session = null;
         _setup = null;
+        _mix = null;
         _address = null;
         Statistics = null;
         Status = "";

@@ -42,6 +42,10 @@ public static class Content
 
     /// <summary>Abre uma imagem escolhida: endireita pela orientação da câmera, reduz e tira os metadados (GPS inclusive).</summary>
     public static PreparedImage? PrepareImage(Context context, Android.Net.Uri uri, int maxSide = 1600)
+        => LoadUpright(context, uri, maxSide) is { } upright ? Encode(upright) : null;
+
+    /// <summary>A imagem em pé (o giro da câmera já aplicado) e com no máximo maxSide de lado.</summary>
+    public static Bitmap? LoadUpright(Context context, Android.Net.Uri uri, int maxSide)
     {
         var resolver = context.ContentResolver!;
         var bounds = new BitmapFactory.Options { InJustDecodeBounds = true };
@@ -62,7 +66,12 @@ public static class Content
         var matrix = new Matrix();
         matrix.PostScale(scale, scale);
         matrix.PostRotate(degrees);
-        var upright = Bitmap.CreateBitmap(bitmap, 0, 0, bitmap.Width, bitmap.Height, matrix, true)!;
+        return Bitmap.CreateBitmap(bitmap, 0, 0, bitmap.Width, bitmap.Height, matrix, true)!;
+    }
+
+    /// <summary>JPEG que cabe no limite da sala (baixa a qualidade até caber).</summary>
+    public static PreparedImage? Encode(Bitmap upright)
+    {
         foreach (var quality in new[] { 85, 70, 55, 40 })
         {
             using var output = new MemoryStream();

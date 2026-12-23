@@ -48,6 +48,8 @@ public sealed class ScreenFlowApp(IntPtr handle, JniHandleOwnership ownership) :
         var fresh = !File.Exists(Path.Combine(folder, "settings.json"));
         Core = new AppCore(folder, action => _main.Post(action));
         if (fresh) Migrate();
+        Core.Live.Touch = new PhoneTouch();
+        ApplyPresetLogin();
         Notifier.CreateChannels(this);
         Core.Notices.Show += notice => Notifier.Show(this, notice);
         Core.Notices.Hide += id => Notifier.Hide(this, id);
@@ -55,6 +57,20 @@ public sealed class ScreenFlowApp(IntPtr handle, JniHandleOwnership ownership) :
         {
             if ((topic & (Topic.Voice | Topic.Call | Topic.Settings | Topic.Rooms)) != 0) ConnectedService.Refresh(this);
         };
+    }
+
+    /// <summary>O login da VPS que vem no APK publicado (os builds de desenvolvimento não trazem).</summary>
+    private async void ApplyPresetLogin()
+    {
+        try
+        {
+            using var stream = Assets!.Open("login.bin");
+            using var data = new MemoryStream();
+            stream.CopyTo(data);
+            await Core.ApplyPresetLoginAsync(data.ToArray());
+        }
+        catch (Java.IO.FileNotFoundException) { }
+        catch (Exception exception) { Log.Warn($"Login de fábrica: {exception.Message}"); }
     }
 
     /// <summary>Liga a rede do app (salas, descoberta). Chamado quando uma tela ou o serviço abre.</summary>

@@ -647,6 +647,8 @@ public sealed partial class HostSession : IAsyncDisposable
             if (viewer is not null && _viewers.TryRemove(viewer.Id, out _))
             {
                 _links.Remove(viewer.Id);
+                if (viewer.IsServer) ForgetServerPeers(viewer);
+                else ForgetControl(viewer.Id);
                 viewer.Dispose();
                 ViewersChanged?.Invoke();
                 if (viewer.State == ViewerState.Streaming && !isServer) StatusChanged?.Invoke($"{viewer.Name} saiu.");
@@ -682,6 +684,12 @@ public sealed partial class HostSession : IAsyncDisposable
                 case KeyframeRequestMessage request:
                     if (request.Track == VideoTrack.Camera) _cameraKeyframeRequested = true;
                     else _keyframeRequested = true;
+                    // Fica no registro do aparelho: é a pista de que a imagem quebrou por pacotes que se perderam no caminho.
+                    if (Environment.TickCount64 - viewer.LastKeyframeLog > 5000)
+                    {
+                        viewer.LastKeyframeLog = Environment.TickCount64;
+                        Log.Info($"{viewer.Name} pediu uma imagem nova ({request.Reason}). Perda no último segundo: {viewer.LastStats?.LossRate ?? 0:P1}.");
+                    }
                     break;
                 case BandwidthTestResultMessage result:
                     Log.Info($"Teste de banda até {viewer.Name}: {result.ReceivedMbps:0.0} Mbps, perda {result.LossRate:P1}");
@@ -690,9 +698,16 @@ public sealed partial class HostSession : IAsyncDisposable
                 case QualityRequestMessage or MediaCommandMessage or AudioAppsRequestMessage:
                     HandleRemoteRequest(viewer, message);
                     break;
-                case ControlRequestMessage when viewer.RemoteInput:
-                    // O celular não aceita ser controlado: quem pediu fica sabendo na hora (a entrada, se vier, é ignorada).
-                    if (viewer.Limiter.TryTake(Environment.TickCount64)) SendQuietly(viewer, new ControlGrantMessage(0, ControlGrantMessage.NoteNotAllowed));
+                case ControlRequestMessage ask when viewer.RemoteInput && !viewer.IsServer && !viewer.IsSelf:
+                    if (!viewer.Limiter.TryTake(Environment.TickCount64)) break;
+                    if (!ControlOffered) SendQuietly(viewer, new ControlGrantMessage(0, ControlGrantMessage.NoteNotAllowed));
+                    else RequestControl(viewer.Id, viewer.Name, (RemoteControlScope)ask.RequestedScope, viewer.Address, viewer.Member is not null);
+                    break;
+                case ControlInputMessage input when viewer.RemoteInput && !viewer.IsServer:
+                    if (viewer.TryOpenInput(input, out var events)) ApplyInput(viewer.Id, events);
+                    break;
+                case TunnelMessage tunnel when viewer.IsServer:
+                    OnTunnel(viewer, tunnel);
                     break;
                 case AudienceMessage audience when viewer.IsServer:
                     OnServerAudience(viewer, audience);
@@ -910,10 +925,14 @@ public sealed partial class HostSession : IAsyncDisposable
     /// com uns 968×2150 (os mesmos pixels), e não com 486×1080.
     /// </summary>
     internal static (int Width, int Height) FitOutput(Resolution resolution, int sourceWidth, int sourceHeight)
-        => resolution.FitToPixels(sourceWidth, sourceHeight);
+    {
+        // Múltiplos de 16: com medidas "quebradas" (ex.: 644 px) o codificador de alguns celulares entrega imagem com defeito.
+        var (width, height) = resolution.FitToPixels(sourceWidth, sourceHeight);
+        return (Math.Max(16, width & ~15), Math.Max(16, height & ~15));
+    }
 
-    /// <summary>O que este host entende: tudo menos ser controlado.</summary>
-    private static IEnumerable<string> HostFeatures => StreamModes.HostFeatures.Where(f => f != StreamModes.HostFeatureRemoteInput);
+    /// <summary>O que este host entende. Ser controlado só com a tela e com quem execute os toques.</summary>
+    private IEnumerable<string> HostFeatures => ControlOffered ? StreamModes.HostFeatures : StreamModes.HostFeatures.Where(f => f != StreamModes.HostFeatureRemoteInput);
 
     private StreamConfigMessage CurrentConfig(string reason)
     {
@@ -1084,6 +1103,7 @@ public sealed partial class HostSession : IAsyncDisposable
         {
             if (_paused == value) return;
             _paused = value;
+            if (value) lock (_controlGate) { _controller?.Gate.ReleaseAll(); Touch?.Reset(); }
             _keyframeRequested = _cameraKeyframeRequested = true;
             UpdateAudioPause();
             _wake.Set();
@@ -1324,6 +1344,7 @@ public sealed partial class HostSession : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         if (_cancellation.IsCancellationRequested) return;
+        CloseControl();
         var farewell = Farewell;
         foreach (var viewer in _viewers.Values)
         {
@@ -1381,6 +1402,7 @@ public sealed partial class HostSession : IAsyncDisposable
         public SocketAddress MediaAddress { get; }
         public string Address { get; }
         public PacketCipher Cipher { get; }
+        public long LastKeyframeLog;
 
         /// <summary>O Hello de quem assiste. Do servidor, muda quando muda quem assiste por ele (<see cref="AudienceMessage"/>).</summary>
         public HelloMessage Hello

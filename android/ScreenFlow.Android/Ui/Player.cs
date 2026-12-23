@@ -136,7 +136,7 @@ public sealed class PlayerPage : Page, IPlayerPrompts
         if (connected && !_serverNoticeShown && _player.Target.ViaServer)
         {
             _serverNoticeShown = true;
-            Host.Toast("Conectado pelo servidor: só dá para assistir. Para controlar o PC, use a conexão direta (Tailscale, Radmin ou rede local).");
+            if (_player.ControlBlock is { } blocked) Host.Toast("Conectado pelo servidor. " + blocked);
         }
         var stalled = connected && _player.Stall is not null && !_player.AudioOnly;
         var showCenter = !connected || (!_player.HasPicture && !_player.AudioOnly) || stalled;

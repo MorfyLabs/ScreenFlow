@@ -115,12 +115,13 @@ public sealed class ProfilePage : ScrollPage
         shown.Gravity = GravityFlags.Center;
         head.AddView(shown, K.Gap(14));
         column.AddView(head, K.Gap(10));
-        column.AddView(K.Even(K.Button("Trocar foto", async () =>
+        var change = K.Button("Trocar foto", () => _ = PickPhoto(), ButtonKind.Secondary, Resource.Drawable.ic_image);
+        if (avatar is null) column.AddView(change, K.Gap(12));
+        else
         {
-            if (await Host.PickFile("image/*") is not { } uri) return;
-            try { if (await Task.Run(() => Content.PrepareImage(Host, uri, 256)) is { } image) Core.SetAvatar(image); Refresh(); }
-            catch (Exception exception) { Host.Toast(exception.Message); }
-        }, ButtonKind.Secondary, Resource.Drawable.ic_image), K.Button("Remover foto", () => { Core.SetAvatar(null); Refresh(); }, ButtonKind.Ghost)), K.Gap(12));
+            column.AddView(K.Even(change, K.Button("Ajustar foto", () => AdjustPhoto(avatar), ButtonKind.Secondary)), K.Gap(12));
+            column.AddView(K.Button("Remover foto", () => { Core.SetAvatar(null); ForgetOriginal(); Refresh(); }, ButtonKind.Ghost), K.Gap(4));
+        }
         K.Item(column, null, "Nome", Core.Settings.DeviceName, click: async () =>
         {
             if (await K.Prompt("Seu nome", "Nome", Core.Settings.DeviceName) is { Length: > 0 } name) { Core.SetProfile(name, Core.Settings.CustomStatus, Core.Settings.Status); Refresh(); }
@@ -133,9 +134,52 @@ public sealed class ProfilePage : ScrollPage
         column.AddView(K.Chips(Enum.GetValues<UserStatus>().Select(status => K.Chip(UserStatusText(status), Core.Settings.Status == status, () => { Core.SetProfile(Core.Settings.DeviceName, Core.Settings.CustomStatus, status); Refresh(); })).ToArray()), K.Gap(8));
     }
 
+    /// <summary>A foto escolhida, inteira, guardada no app para poder ajustar o recorte depois.</summary>
+    private string OriginalPath => System.IO.Path.Combine(Host.FilesDir!.AbsolutePath, "foto-perfil-original.jpg");
+
+    private async Task PickPhoto()
+    {
+        if (await Host.PickFile("image/*") is not { } uri) return;
+        try
+        {
+            if (await Task.Run(() => Content.LoadUpright(Host, uri, 1024)) is { } picked) Edit(picked, null);
+            else Host.Toast("Não deu para abrir essa imagem.");
+        }
+        catch (Exception exception) { Host.Toast(exception.Message); }
+    }
+
+    private void AdjustPhoto(byte[] current)
+    {
+        // Foto escolhida antes desta versão não tem a original: ajusta a própria foto atual.
+        var original = File.Exists(OriginalPath) ? Android.Graphics.BitmapFactory.DecodeFile(OriginalPath) : null;
+        var image = original ?? Content.Decode(current, 1024);
+        if (image is null) Host.Toast("Não deu para abrir a foto atual.");
+        else Edit(image, original is null ? null : Core.Settings.AvatarFraming);
+    }
+
+    private void Edit(Android.Graphics.Bitmap image, double[]? framing) => Host.Push(new PhotoEditorPage(image, framing, (photo, chosen) =>
+    {
+        try
+        {
+            using (var file = File.Create(OriginalPath)) image.Compress(Android.Graphics.Bitmap.CompressFormat.Jpeg!, 92, file);
+            Core.Settings.AvatarFraming = chosen;
+            Core.SetAvatar(photo);
+        }
+        catch (Exception exception) { Host.Toast(exception.Message); }
+        Host.Pop();
+    }));
+
+    private void ForgetOriginal()
+    {
+        Core.Settings.AvatarFraming = null;
+        Core.Save();
+        try { File.Delete(OriginalPath); }
+        catch (IOException) { }
+    }
+
     private static string UserStatusText(UserStatus status) => status.ToString() switch
     {
-        "Available" => "Disponível", "Away" => "Ausente", "Busy" or "DoNotDisturb" => "Não perturbe", "Invisible" => "Invisível", var other => other,
+        "Available" => "Disponível", "Away" or "Idle" => "Ausente", "Busy" or "DoNotDisturb" => "Não perturbe", "Invisible" => "Invisível", var other => other,
     };
 }
 

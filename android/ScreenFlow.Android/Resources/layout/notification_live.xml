@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Aviso aberto: quatro botões grandes com o nome embaixo. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical">
+  <TextView android:id="@+id/live_title" android:layout_width="match_parent" android:layout_height="wrap_content" android:maxLines="1" android:ellipsize="end"
+    android:textAppearance="@android:style/TextAppearance.Material.Notification.Title" />
+  <TextView android:id="@+id/live_text" android:layout_width="match_parent" android:layout_height="wrap_content" android:maxLines="1" android:ellipsize="end"
+    android:textAppearance="@android:style/TextAppearance.Material.Notification" />
+  <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:orientation="horizontal">
+    <LinearLayout android:id="@+id/live_pause" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:gravity="center">
+      <ImageView android:id="@+id/live_pause_icon" android:layout_width="46dp" android:layout_height="46dp" android:padding="10dp"
+        android:background="@drawable/live_button" android:contentDescription="@null" />
+      <TextView android:id="@+id/live_pause_label" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:gravity="center"
+        android:maxLines="1" android:textAppearance="@android:style/TextAppearance.Material.Notification" android:textSize="11sp" />
+    </LinearLayout>
+    <LinearLayout android:id="@+id/live_mic" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:gravity="center">
+      <ImageView android:id="@+id/live_mic_icon" android:layout_width="46dp" android:layout_height="46dp" android:padding="10dp"
+        android:background="@drawable/live_button" android:contentDescription="@null" />
+      <TextView android:id="@+id/live_mic_label" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:gravity="center"
+        android:maxLines="1" android:textAppearance="@android:style/TextAppearance.Material.Notification" android:textSize="11sp" />
+    </LinearLayout>
+    <LinearLayout android:id="@+id/live_sound" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:gravity="center">
+      <ImageView android:id="@+id/live_sound_icon" android:layout_width="46dp" android:layout_height="46dp" android:padding="10dp"
+        android:background="@drawable/live_button" android:contentDescription="@null" />
+      <TextView android:id="@+id/live_sound_label" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:gravity="center"
+        android:maxLines="1" android:textAppearance="@android:style/TextAppearance.Material.Notification" android:textSize="11sp" />
+    </LinearLayout>
+    <LinearLayout android:id="@+id/live_stop" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:gravity="center">
+      <ImageView android:id="@+id/live_stop_icon" android:layout_width="46dp" android:layout_height="46dp" android:padding="10dp"
+        android:background="@drawable/live_button" android:contentDescription="@null" />
+      <TextView android:id="@+id/live_stop_label" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:gravity="center"
+        android:maxLines="1" android:textAppearance="@android:style/TextAppearance.Material.Notification" android:textSize="11sp" />
+    </LinearLayout>
+  </LinearLayout>
+</LinearLayout>

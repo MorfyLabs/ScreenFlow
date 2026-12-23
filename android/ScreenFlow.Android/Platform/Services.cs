@@ -5,6 +5,8 @@ using Android.Media.Projection;
 using Android.Net.Wifi;
 using Android.OS;
 using Android.Runtime;
+using Android.Views;
+using Android.Widget;
 using ScreenFlow.Core.Diagnostics;
 using ScreenFlow.Core.Media;
 using ScreenFlow.Mobile;
@@ -14,14 +16,16 @@ namespace ScreenFlow.Phone;
 /// <summary>O que a tela de transmitir pediu. A permissão de captura vem do Android e vale uma vez.</summary>
 public sealed record LiveRequest(StreamMode Mode, bool Front, ChatRoom? Room, Result ResultCode, Intent? Permission);
 
-/// <summary>A transmissão roda aqui: com o app em segundo plano, o Android exige o aviso fixo (com Pausar e Parar).</summary>
+/// <summary>A transmissão roda aqui: com o app em segundo plano, o Android exige o aviso fixo (com os botões).</summary>
 [Service(Name = "com.morfy3d.screenflow.LiveService", Exported = false,
     ForegroundServiceType = ForegroundService.TypeMediaProjection | ForegroundService.TypeCamera | ForegroundService.TypeMicrophone)]
 public sealed class LiveService : Service
 {
-    private const int Id = 10;
-    private const string Pause = "pausar", Stop = "parar";
+    private const int Id = 10, EndedId = 12, AskId = 13;
+    private const string Pause = "pausar", Stop = "parar", Microphone = "microfone", AppSound = "som", Allow = "permitir", Deny = "recusar", Cut = "cortar", Viewer = "quem";
     private static LiveRequest? _request;
+    private string _shown = "";
+    private Action<Topic>? _watch;
     private PowerManager.WakeLock? _wake;
     private WifiManager.WifiLock? _wifi;
     private bool _starting;
@@ -40,7 +44,14 @@ public sealed class LiveService : Service
         switch (intent?.Action)
         {
             case Pause: core.Live.SetPaused(!core.Live.Paused); Notify(); return StartCommandResult.NotSticky;
+            case Microphone: core.Live.ToggleMicrophone(); Notify(); return StartCommandResult.NotSticky;
+            case AppSound: core.Live.ToggleAppSound(); Notify(); return StartCommandResult.NotSticky;
             case Stop: _ = core.Live.StopAsync(); if (!_starting) Finish(); return StartCommandResult.NotSticky;
+            case Allow or Deny:
+                if (Guid.TryParse(intent.GetStringExtra(Viewer), out var viewer)) core.Live.AnswerControl(viewer, intent.Action == Allow);
+                Manager.Cancel(AskId);
+                return StartCommandResult.NotSticky;
+            case Cut: core.Live.CutControl(); Notify(); return StartCommandResult.NotSticky;
         }
         if (_request is not { } request) { if (!core.Live.IsLive) Finish(); return StartCommandResult.NotSticky; }
         _request = null;
@@ -99,6 +110,12 @@ public sealed class LiveService : Service
             _wifi = ((WifiManager)ApplicationContext!.GetSystemService(WifiService)!).CreateWifiLock(Android.Net.WifiMode.FullHighPerf, "screenflow:live");
 #pragma warning restore CA1422
             _wifi!.Acquire();
+            Manager.Cancel(EndedId);
+            // O aviso acompanha quem assiste, a pausa e os botões (também quando mudam pela tela do app).
+            _watch = topic => { if ((topic & Topic.Live) != 0 && core.Live.IsLive) Refresh(); };
+            core.Changed += _watch;
+            core.Live.ControlRequested -= AskControl;
+            core.Live.ControlRequested += AskControl;
             Notify();
         }
         catch (Exception exception)
@@ -116,10 +133,15 @@ public sealed class LiveService : Service
     {
         ScreenFlowApp.Instance.Core.Live.Stopped -= OnStopped;
         Finish();
+        NotifyEnded(reason);
     }
 
     private void Finish()
     {
+        if (_watch is not null) ScreenFlowApp.Instance.Core.Changed -= _watch;
+        _watch = null;
+        ScreenFlowApp.Instance.Core.Live.ControlRequested -= AskControl;
+        Manager.Cancel(AskId);
         if (_wake is { IsHeld: true }) _wake.Release();
         if (_wifi is { IsHeld: true }) _wifi.Release();
         _wake = null;
@@ -135,20 +157,101 @@ public sealed class LiveService : Service
         base.OnDestroy();
     }
 
-    private Android.App.Notification Build()
+    private NotificationManager Manager => (NotificationManager)GetSystemService(NotificationService)!;
+
+    private static LiveNotice Describe()
     {
-        var core = ScreenFlowApp.Instance.Core;
-        var open = PendingIntent.GetActivity(this, 1, new Intent().SetClassName(this, "com.morfy3d.screenflow.MainActivity")!.AddFlags(ActivityFlags.SingleTop)!.PutExtra(Notifier.ExtraAction, "transmitir"), PendingIntentFlags.Immutable | PendingIntentFlags.UpdateCurrent);
-        Android.App.Notification.Action Button(string action, string title, int code) => new Android.App.Notification.Action.Builder(
-            Android.Graphics.Drawables.Icon.CreateWithResource(this, Resource.Drawable.ic_stop), title,
-            PendingIntent.GetService(this, code, new Intent(this, typeof(LiveService)).SetAction(action), PendingIntentFlags.Immutable)).Build()!;
-        return new Android.App.Notification.Builder(this, Notifier.Service)
-            .SetSmallIcon(Resource.Drawable.ic_stat)!.SetContentTitle(core.Live.Paused ? "Transmissão pausada" : "Você está transmitindo")!
-            .SetContentText($"{core.Live.Session?.Summary ?? "Preparando…"} · {core.Live.Session?.WatchingCount ?? 0} assistindo")!.SetOngoing(true)!.SetContentIntent(open)!
-            .AddAction(Button(Pause, core.Live.Paused ? "Continuar" : "Pausar", 2))!.AddAction(Button(Stop, "Parar", 3))!.Build()!;
+        var live = ScreenFlowApp.Instance.Core.Live;
+        return LiveNotice.Describe(live.Paused, live.Session?.WatchingCount ?? 0, live.Session?.Summary ?? "preparando…", live.MicrophoneMuted, live.AppSoundMuted, live.ControllerName);
     }
 
-    private void Notify() => ((NotificationManager)GetSystemService(NotificationService)!).Notify(Id, Build());
+    private PendingIntent Open(string action, int code)
+        => PendingIntent.GetActivity(this, code, new Intent().SetClassName(this, "com.morfy3d.screenflow.MainActivity")!.AddFlags(ActivityFlags.SingleTop | ActivityFlags.NewTask)!
+            .PutExtra(Notifier.ExtraAction, action), PendingIntentFlags.Immutable | PendingIntentFlags.UpdateCurrent)!;
+
+    private Android.App.Notification Build()
+    {
+        var notice = Describe();
+        _shown = notice.Signature;
+        var builder = new Android.App.Notification.Builder(this, Notifier.Service)
+            .SetSmallIcon(Resource.Drawable.ic_stat)!.SetContentTitle(notice.Title)!.SetContentText(notice.Text)!
+            .SetOngoing(true)!.SetOnlyAlertOnce(true)!.SetVisibility(NotificationVisibility.Public)!.SetContentIntent(Open("transmitir", 1))!;
+        builder.SetStyle(new Android.App.Notification.DecoratedCustomViewStyle());
+        builder.SetCustomContentView(Panel(Resource.Layout.notification_live_small, notice));
+        builder.SetCustomBigContentView(Panel(Resource.Layout.notification_live, notice));
+        if (notice.Controlled) builder.AddAction(Choice("Cortar controle", PendingIntent.GetService(this, 8, new Intent(this, typeof(LiveService)).SetAction(Cut), PendingIntentFlags.Immutable)!));
+        return builder.Build()!;
+    }
+
+    /// <summary>Os botões redondos: o que não existe nesta transmissão some; o cortado fica vermelho.</summary>
+    private RemoteViews Panel(int layout, LiveNotice notice)
+    {
+        var views = new RemoteViews(PackageName, layout);
+        views.SetTextViewText(Resource.Id.live_title, notice.Title);
+        views.SetTextViewText(Resource.Id.live_text, notice.Text);
+        var big = layout == Resource.Layout.notification_live;
+        foreach (var action in Enum.GetValues<LiveAction>())
+        {
+            var (box, icon, label, command, code) = action switch
+            {
+                LiveAction.Pause => (Resource.Id.live_pause, Resource.Id.live_pause_icon, Resource.Id.live_pause_label, Pause, 2),
+                LiveAction.Microphone => (Resource.Id.live_mic, Resource.Id.live_mic_icon, Resource.Id.live_mic_label, Microphone, 4),
+                LiveAction.AppSound => (Resource.Id.live_sound, Resource.Id.live_sound_icon, Resource.Id.live_sound_label, AppSound, 5),
+                _ => (Resource.Id.live_stop, Resource.Id.live_stop_icon, Resource.Id.live_stop_label, Stop, 3),
+            };
+            var button = notice.Buttons.FirstOrDefault(b => b.Action == action);
+            // No aviso fechado cabem três: o som dos apps fica para o aberto.
+            if (button is null || (!big && action == LiveAction.AppSound)) { views.SetViewVisibility(box, ViewStates.Gone); continue; }
+            views.SetViewVisibility(box, ViewStates.Visible);
+            var drawable = action switch
+            {
+                LiveAction.Pause => button.Off ? Resource.Drawable.ic_play : Resource.Drawable.ic_pause,
+                LiveAction.Microphone => button.Off ? Resource.Drawable.ic_mic_off : Resource.Drawable.ic_mic,
+                LiveAction.AppSound => button.Off ? Resource.Drawable.ic_volume_off : Resource.Drawable.ic_volume,
+                _ => Resource.Drawable.ic_stop,
+            };
+            views.SetImageViewResource(icon, drawable);
+            views.SetInt(icon, "setBackgroundResource", action == LiveAction.Stop || button.Off ? Resource.Drawable.live_button_red : Resource.Drawable.live_button);
+            views.SetContentDescription(box, button.Label);
+            if (big) views.SetTextViewText(label, button.Label);
+            views.SetOnClickPendingIntent(box, PendingIntent.GetService(this, code, new Intent(this, typeof(LiveService)).SetAction(command), PendingIntentFlags.Immutable));
+        }
+        return views;
+    }
+
+    private void Notify() => Manager.Notify(Id, Build());
+
+    private void Refresh()
+    {
+        if (Describe().Signature != _shown) Notify();
+        if (ScreenFlowApp.Instance.Core.Live.ControlRequests.Count == 0) Manager.Cancel(AskId);
+    }
+
+    private Android.App.Notification.Action Choice(string title, PendingIntent intent)
+        => new Android.App.Notification.Action.Builder(Android.Graphics.Drawables.Icon.CreateWithResource(this, Resource.Drawable.ic_stat), title, intent).Build()!;
+
+    /// <summary>A pessoa costuma estar em outro app quando o pedido chega: o aviso aparece por cima, com os botões.</summary>
+    private void AskControl(ScreenFlow.Core.Control.RemoteControlRequest request)
+    {
+        PendingIntent Answer(string action, int code) => PendingIntent.GetService(this, code,
+            new Intent(this, typeof(LiveService)).SetAction(action).PutExtra(Viewer, request.ViewerId.ToString()), PendingIntentFlags.Immutable | PendingIntentFlags.UpdateCurrent)!;
+        // Sem a Acessibilidade ligada, "Permitir" abre o app, que explica como ligar.
+        var allow = RemoteTouchService.Instance is null ? Open("controle", 7) : Answer(Allow, 9);
+        Manager.Notify(AskId, new Android.App.Notification.Builder(this, Notifier.Control)
+            .SetSmallIcon(Resource.Drawable.ic_stat)!.SetContentTitle($"{request.Name} quer controlar o celular")!
+            .SetContentText("Tocar, arrastar e escrever nesta tela. Só permita se você conhece.")!
+            .SetAutoCancel(true)!.SetTimeoutAfter(120_000)!.SetContentIntent(Open("controle", 7))!
+            .AddAction(Choice("Permitir", allow))!.AddAction(Choice("Recusar", Answer(Deny, 10)))!.Build());
+    }
+
+    /// <summary>Depois de parar, um aviso comum deixa começar de novo (o Android pede a permissão de captura outra vez).</summary>
+    private void NotifyEnded(string? reason)
+    {
+        var again = new Android.App.Notification.Action.Builder(Android.Graphics.Drawables.Icon.CreateWithResource(this, Resource.Drawable.ic_play), "Transmitir de novo", Open("transmitir-agora", 6)).Build()!;
+        Manager.Notify(EndedId, new Android.App.Notification.Builder(this, Notifier.Service)
+            .SetSmallIcon(Resource.Drawable.ic_stat)!.SetContentTitle("Transmissão encerrada")!.SetContentText(reason ?? "Toque para abrir a tela de transmitir.")!
+            .SetAutoCancel(true)!.SetContentIntent(Open("transmitir", 1))!.AddAction(again)!.Build());
+    }
 }
 
 /// <summary>

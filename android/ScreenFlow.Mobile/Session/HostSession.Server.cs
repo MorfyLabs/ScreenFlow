@@ -3,6 +3,7 @@ using System.Net.Sockets;
 using System.Security.Cryptography;
 using ScreenFlow.Core;
 using ScreenFlow.Core.Diagnostics;
+using ScreenFlow.Core.Media;
 using ScreenFlow.Core.Network;
 using ScreenFlow.Core.Protocol;
 using ScreenFlow.Core.Security;
@@ -72,7 +73,8 @@ public sealed partial class HostSession
         var stream = client.GetStream();
         using var exchange = new KeyExchange();
         await ControlFraming.WriteAsync(stream, new PublishMessage(AppInfo.ProtocolVersion, AppInfo.DisplayVersion, _options.DeviceName, server.StreamId.ToString("N"),
-            exchange.PublicKey, _options.Mode, HasCameraOverlay, AudioEnabled), token);
+            exchange.PublicKey, _options.Mode, HasCameraOverlay, AudioEnabled,
+            ControlOffered ? [StreamModes.FeatureRelayControl] : null), token);
 
         using var handshake = CancellationTokenSource.CreateLinkedTokenSource(token);
         handshake.CancelAfter(TimeSpan.FromSeconds(20));

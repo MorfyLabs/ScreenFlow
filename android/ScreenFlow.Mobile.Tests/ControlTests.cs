@@ -3,7 +3,7 @@ using ScreenFlow.Mobile;
 
 namespace ScreenFlow.Mobile.Tests;
 
-/// <summary>Controlar o PC pelo celular: só na conexão direta, e cada resposta do PC vira um aviso claro.</summary>
+/// <summary>Controlar o PC pelo celular: cada bloqueio e cada resposta do PC vira um aviso claro.</summary>
 public class ControlTests
 {
     [Fact]
@@ -11,12 +11,10 @@ public class ControlTests
         => Assert.Null(PlayerController.ControlBlockFor(viaServer: false, selfView: false, hostSupports: true, connected: true));
 
     [Fact]
-    public void Through_the_server_there_is_no_remote_control_and_the_notice_says_why()
+    public void Through_the_server_an_old_computer_or_server_is_named_as_the_reason()
     {
-        var text = PlayerController.ControlBlockFor(viaServer: true, selfView: false, hostSupports: true, connected: true);
-        Assert.NotNull(text);
-        Assert.Contains("conexão direta", text);
-        Assert.Contains("servidor", text);
+        Assert.Null(PlayerController.ControlBlockFor(viaServer: true, selfView: false, hostSupports: true, connected: true));
+        Assert.Contains("2.0.3", PlayerController.ControlBlockFor(viaServer: true, selfView: false, hostSupports: false, connected: true));
     }
 
     [Theory]

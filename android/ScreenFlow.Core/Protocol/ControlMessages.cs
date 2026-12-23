@@ -48,6 +48,7 @@ namespace ScreenFlow.Core.Protocol;
 [JsonDerivedType(typeof(ControlGrantMessage), "ctlgrant")]
 [JsonDerivedType(typeof(ControlRequestMessage), "ctlask")]
 [JsonDerivedType(typeof(ControlInputMessage), "ctlinput")]
+[JsonDerivedType(typeof(TunnelMessage), "tunnel")]
 public abstract record ControlMessage;
 
 /// <summary>Uma mensagem de um tipo que esta versão não conhece (de uma versão mais nova). Não é enviada: só lida e ignorada.</summary>
@@ -81,7 +82,8 @@ public sealed record PublishMessage(
     string PublicKey,
     StreamMode Mode,
     bool CameraOverlay = false,
-    bool AudioEnabled = true) : ControlMessage;
+    bool AudioEnabled = true,
+    string[]? Features = null) : ControlMessage;
 
 /// <summary>(1.4.1) O servidor aceitou a transmissão. A seguir ele manda o Hello, no papel de quem assiste.</summary>
 public sealed record PublishAcceptedMessage(string ServerName, string ServerVersion) : ControlMessage;
@@ -349,6 +351,12 @@ public sealed record ControlRequestMessage(bool WantsGamepad = false, int? Scope
 /// <summary>De quem assiste para o host: eventos de entrada selados com a chave da sessão (<c>InputSealer</c>).</summary>
 public sealed record ControlInputMessage(long Sequence, string Data) : ControlMessage;
 
+/// <summary>
+/// (2.0.3) Um quadro do controle remoto que o servidor só repassa. <paramref name="Peer"/> é a pessoa, do lado de quem
+/// transmite (vazio do lado de quem assiste).
+/// </summary>
+public sealed record TunnelMessage(string Peer, string Data) : ControlMessage;
+
 public static class ControlFraming
 {
     public const int MaximumMessageBytes = 256 * 1024;
@@ -368,9 +376,12 @@ public static class ControlFraming
         Converters = { new JsonStringEnumConverter() },
     };
 
+    /// <summary>Só o JSON, sem o tamanho na frente (vai cifrado dentro do canal do controle remoto).</summary>
+    public static byte[] SerializeBody(ControlMessage message) => JsonSerializer.SerializeToUtf8Bytes(message, Options);
+
     public static byte[] Serialize(ControlMessage message)
     {
-        var json = JsonSerializer.SerializeToUtf8Bytes(message, Options);
+        var json = SerializeBody(message);
         var frame = new byte[4 + json.Length];
         BinaryPrimitives.WriteInt32BigEndian(frame, json.Length);
         json.CopyTo(frame, 4);

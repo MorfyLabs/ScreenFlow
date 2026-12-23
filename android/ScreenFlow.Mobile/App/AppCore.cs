@@ -423,6 +423,19 @@ public sealed class AppCore : IAsyncDisposable
         return await ResolveServerAsync();
     }
 
+    /// <summary>
+    /// O login da VPS que vem no APK: entra sozinho quando não há servidor configurado ou quando o login de fábrica mudou.
+    /// Quem trocar de servidor nas configurações fica com o que escolheu até um APK trazer outro login.
+    /// </summary>
+    public async Task ApplyPresetLoginAsync(byte[] data)
+    {
+        if (PresetLogin.Open(data) is not { } login) return;
+        var mark = PresetLogin.Mark(login.Server, login.Password);
+        if (Settings.ServerAddress is not null && Settings.PresetLoginMark == mark) return;
+        Settings.PresetLoginMark = mark;
+        await SetServerAsync(login.Server, login.Password);
+    }
+
     private async Task<string?> ResolveServerAsync()
     {
         if (!LocalNetworks.TrySplitHostPort(Settings.ServerAddress, AppInfo.DefaultServerControlPort, out var host, out var port)) return ServerProblem = "O endereço do servidor não é válido.";

@@ -10,17 +10,25 @@ namespace ScreenFlow.Phone.Ui;
 /// <summary>Transmitir o celular: tela, câmera ou festa de música. O Android sempre pergunta antes de capturar a tela.</summary>
 public sealed class TransmitPage : ScrollPage
 {
-    private StreamMode _mode = StreamMode.Screen;
-    private bool _front = true;
-    private string? _room;
+    // A última escolha, para "Transmitir de novo" (no aviso) repetir a mesma transmissão.
+    private static StreamMode _lastMode = StreamMode.Screen;
+    private static bool _lastFront = true;
+    private static string? _lastRoom;
+    private StreamMode _mode = _lastMode;
+    private bool _front = _lastFront;
+    private string? _room = _lastRoom;
+    private bool _startNow;
     private SurfaceView? _preview;
+
+    public TransmitPage(bool startNow = false) => _startNow = startNow;
 
     public override string Title => "Transmitir";
     protected override Topic Watches => Topic.Live;
 
     protected override void Build(LinearLayout column)
     {
-        if (Core.Live.IsLive) { BuildLive(column); return; }
+        if (Core.Live.IsLive) { _startNow = false; BuildLive(column); return; }
+        if (_startNow) { _startNow = false; column.Post(() => _ = StartAsync()); }
         K.Heading(column, "Transmitir", "Este celular", "Um aviso fica fixo no seu celular enquanto durar. Você pode pausar e parar quando quiser.");
         View Mode(StreamMode mode, string text, int icon, uint[] gradient)
         {
@@ -98,6 +106,7 @@ public sealed class TransmitPage : ScrollPage
                 permission = null; // festa de música só com o microfone
             }
         }
+        (_lastMode, _lastFront, _lastRoom) = (_mode, _front, _room);
         var room = Core.Spaces.FirstOrDefault(s => s.Key == _room);
         LiveService.Start(Host, new LiveRequest(_mode, _front, room, code, permission));
     }
@@ -125,6 +134,32 @@ public sealed class TransmitPage : ScrollPage
         column.AddView(K.Even(
             K.Button(live.Paused ? "Continuar" : "Pausar", () => live.SetPaused(!live.Paused), ButtonKind.Secondary, live.Paused ? Resource.Drawable.ic_play : Resource.Drawable.ic_pause),
             K.Button("Parar", () => _ = live.StopAsync(), ButtonKind.Danger, Resource.Drawable.ic_stop)), K.Gap(14));
+
+        var sources = new List<View>();
+        if (live.MicrophoneMuted is { } micMuted)
+            sources.Add(K.Button(micMuted ? "Ligar microfone" : "Silenciar mic", live.ToggleMicrophone, ButtonKind.Secondary, micMuted ? Resource.Drawable.ic_mic_off : Resource.Drawable.ic_mic));
+        if (live.AppSoundMuted is { } soundMuted)
+            sources.Add(K.Button(soundMuted ? "Ligar som" : "Silenciar som", live.ToggleAppSound, ButtonKind.Secondary, soundMuted ? Resource.Drawable.ic_volume_off : Resource.Drawable.ic_volume));
+        if (sources.Count > 0) column.AddView(K.Even([.. sources]), K.Gap(8));
+
+        if (live.Setup?.Mode == StreamMode.Screen)
+        {
+            var ready = RemoteTouchService.Instance is not null;
+            if (live.ControllerName is { } controller)
+            {
+                var controlled = K.Card(column);
+                controlled.AddView(K.Bold($"{controller} está controlando o celular"));
+                controlled.AddView(K.Button("Cortar controle", live.CutControl, ButtonKind.Danger), K.Gap(8));
+            }
+            else K.Item(column, null, "Controle pelo PC", ready ? "Pronto. Quando pedirem no PC, você decide aqui." : "Desligado. Toque para ligar na Acessibilidade.",
+                click: ready ? null : () => RemoteTouchService.OpenSettings(Host));
+            foreach (var request in live.ControlRequests)
+            {
+                var card = K.Card(column);
+                card.AddView(K.Bold($"{request.Name} quer controlar o celular"));
+                card.AddView(K.Even(K.Button("Permitir", () => _ = Host.AllowControl(request.ViewerId)), K.Button("Recusar", () => live.AnswerControl(request.ViewerId, false), ButtonKind.Secondary)), K.Gap(8));
+            }
+        }
 
         foreach (var pending in live.Approvals.ToList())
         {
