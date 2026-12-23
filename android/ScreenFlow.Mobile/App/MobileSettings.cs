@@ -43,6 +43,8 @@ public sealed class MobileSettings
     public string InstanceId { get; set; } = Guid.NewGuid().ToString("N");
     public string DeviceName { get; set; } = "Celular";
     public string? AvatarId { get; set; }
+    /// <summary>Como a foto de perfil foi enquadrada (ver <see cref="PhotoFrame.Save"/>), para ajustar de novo.</summary>
+    public double[]? AvatarFraming { get; set; }
     public UserStatus Status { get; set; } = UserStatus.Available;
     public string CustomStatus { get; set; } = "";
 

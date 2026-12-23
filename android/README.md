@@ -4,7 +4,7 @@ Aplicativo nativo Android (.NET 10) para o ScreenFlow 2.x: assistir e controlar 
 
 ## Estado desta versão
 
-**2.2.0 (versionCode 9).** O que funciona, o que é parcial e o que não existe está em [docs/MOBILE_CHECKLIST.md](../docs/MOBILE_CHECKLIST.md). As notas da versão estão em [docs/NOTAS-ANDROID-2.0.0.md](../docs/NOTAS-ANDROID-2.0.0.md).
+**2.2.1 (versionCode 10).** O que funciona, o que é parcial e o que não existe está em [docs/MOBILE_CHECKLIST.md](../docs/MOBILE_CHECKLIST.md). As notas da versão estão em [docs/NOTAS-ANDROID-2.0.0.md](../docs/NOTAS-ANDROID-2.0.0.md).
 
 A lógica foi testada no Linux (inclusive contra o servidor Rust). As telas e as peças do Android **precisam ser conferidas em um celular de verdade**.
 

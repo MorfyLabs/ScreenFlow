@@ -51,6 +51,30 @@ for tab in Computadores Rede Conversas Mais Início; do
     shot servidores
   fi
 done
+# Foto de perfil: escolhe uma imagem (um print do próprio emulador) e passa pelo ajuste.
+adb shell screencap -p /sdcard/Download/smoke-foto.png
+adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/smoke-foto.png > /dev/null
+tap "Seu perfil" optional
+tap "Trocar foto" optional
+shot seletor
+tap "smoke-foto.png" optional
+# Se o seletor do Android continuar na frente, volta para o app.
+adb shell dumpsys window | grep mCurrentFocus | grep -q $pkg || adb shell input keyevent KEYCODE_BACK
+sleep 3
+alive "ao escolher a foto"
+shot editor
+adb shell input swipe 160 250 110 300 300
+tap "Girar" optional
+alive "no ajuste da foto"
+shot editor-girado
+tap "Usar foto" optional
+alive "ao usar a foto"
+shot perfil-com-foto
+tap "Ajustar foto" optional
+alive "ao ajustar de novo"
+shot ajustar-de-novo
+adb shell input keyevent KEYCODE_BACK
+sleep 2
 # Sai (é quando o ícone do tema é aplicado) e volta pelo atalho da gaveta.
 adb shell input keyevent KEYCODE_HOME
 sleep 4
