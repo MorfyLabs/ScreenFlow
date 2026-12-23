@@ -1,5 +1,6 @@
 using ScreenFlow.Core.Diagnostics;
 using ScreenFlow.Core.Media;
+using ScreenFlow.Core.Network;
 using ScreenFlow.Core.Protocol;
 using ScreenFlow.Core.Security;
 using ScreenFlow.Infrastructure.Media;
@@ -32,9 +33,14 @@ public sealed partial class HostSession
     /// <summary>Ritmo para o que está indo agora: vídeo, câmera e áudio de cada viewer, com folga para FEC e cabeçalhos.</summary>
     private double PacingRate()
     {
-        var watching = Math.Max(1, _viewers.Values.Count(IsWatching));
+        var viewers = _viewers.Values.Where(IsWatching).ToList();
+        var watching = Math.Max(1, viewers.Count);
         var perViewerKbps = (HasVideo ? _target.BitrateKbps : 0) + (HasCameraOverlay ? Volatile.Read(ref _cameraKbps) : 0) + _audioProfile.BitrateKbps * 2;
-        return SendPacing.RateBytesPerSecond(watching * perViewerKbps * 1.25 / 1000.0, _options.UploadMbps);
+        var average = watching * perViewerKbps * 1.25 / 1000.0;
+        // Alguém pela internet (o servidor, a VPN de fora): envio sem rajadas. Só na rede de casa o quadro sai de uma vez.
+        var internet = viewers.Any(v => v.IsServer || !LocalNetworks.IsPrivate(v.MediaEndpoint.Address.IsIPv4MappedToIPv6 ? v.MediaEndpoint.Address.MapToIPv4() : v.MediaEndpoint.Address));
+        if (_pacer is { } pacer) pacer.Internet = internet;
+        return internet ? SendPacing.InternetRateBytesPerSecond(average, _options.UploadMbps) : SendPacing.RateBytesPerSecond(average, _options.UploadMbps);
     }
 
     /// <summary>
@@ -64,6 +70,18 @@ public sealed partial class HostSession
             _queue = new PacedQueue<Item>(bytesPerSecond, MediaClock.Now);
             _thread = new Thread(Run) { IsBackground = true, Name = "ScreenFlow ritmo de envio", Priority = ThreadPriority.Highest };
             _thread.Start();
+        }
+
+        public bool Internet
+        {
+            set
+            {
+                lock (_gate)
+                {
+                    _queue.QueueDelay = value ? SendPacing.InternetQueueDelay : SendPacing.MaxQueueDelay;
+                    _queue.Boost = value ? 1.5 : PacedQueue<Item>.UrgentBoost;
+                }
+            }
         }
 
         public double BytesPerSecond

@@ -211,7 +211,8 @@ public sealed class SurfaceEncoder : IVideoEncoding
         format.SetInteger(MediaFormat.KeyColorFormat, 0x7F000789); // COLOR_FormatSurface
         format.SetInteger(MediaFormat.KeyBitRate, settings.BitrateKbps * 1000);
         format.SetInteger(MediaFormat.KeyFrameRate, settings.Fps);
-        format.SetInteger(MediaFormat.KeyIFrameInterval, 2);
+        // Quadro-chave é uma rajada grande que se perde pela internet: de 10 em 10 s, e sempre que quem assiste pedir.
+        format.SetInteger(MediaFormat.KeyIFrameInterval, 10);
         // Tela parada não gera quadros: repete o último para quem entra agora receber imagem.
         format.SetLong("repeat-previous-frame-after", 100_000);
         format.SetInteger("priority", 0);

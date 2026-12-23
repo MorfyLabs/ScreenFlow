@@ -20,6 +20,22 @@ public static class SendPacing
     /// </summary>
     public static readonly TimeSpan MaxQueueDelay = TimeSpan.FromMilliseconds(50);
 
+    /// <summary>
+    /// Pela internet (celular enviando para a VPS) a rajada é o que derruba pacotes: um quadro-chave de 250 KB em 50 ms são
+    /// 40 Mb/s, mais que o envio de muita conexão boa. Aqui o quadro pode levar até isto (quem assiste desiste dele com 120 ms).
+    /// </summary>
+    public static readonly TimeSpan InternetQueueDelay = TimeSpan.FromMilliseconds(100);
+
+    /// <summary>Folga sobre a média pela internet, e o piso (para quadros grandes com o vídeo leve não demorarem).</summary>
+    public const double InternetHeadroom = 1.5, InternetFloorMbps = 8;
+
+    public static double InternetRateBytesPerSecond(double averageMbps, double uploadMbps = 0)
+    {
+        var mbps = Math.Max(averageMbps * InternetHeadroom, InternetFloorMbps);
+        if (uploadMbps > 0) mbps = Math.Min(mbps, Math.Max(uploadMbps * 0.9, averageMbps * 1.2));
+        return mbps * 1_000_000 / 8;
+    }
+
     /// <summary>Retransmissões têm pressa (o viewer está esperando): saem em até 10 ms.</summary>
     public static readonly TimeSpan MaxUrgentDelay = TimeSpan.FromMilliseconds(10);
 
@@ -99,6 +115,12 @@ public sealed class PacedQueue<T>
         set => _budget.BytesPerSecond = value;
     }
 
+    /// <summary>Em quanto tempo um quadro precisa ter saído.</summary>
+    public TimeSpan QueueDelay { get; set; } = SendPacing.MaxQueueDelay;
+
+    /// <summary>Quantas vezes o ritmo normal as retransmissões podem usar.</summary>
+    public double Boost { get; set; } = UrgentBoost;
+
     /// <summary>Bytes de retransmissão esperando.</summary>
     public long UrgentBytes => _urgentBytes;
 
@@ -115,7 +137,7 @@ public sealed class PacedQueue<T>
             _media.Enqueue((item, bytes));
             _mediaEnqueued += bytes;
         }
-        if (_mediaEnqueued > before) _bursts.Enqueue((_mediaEnqueued, now + SendPacing.MaxQueueDelay));
+        if (_mediaEnqueued > before) _bursts.Enqueue((_mediaEnqueued, now + QueueDelay));
     }
 
     public void EnqueueUrgent(T item, int bytes, TimeSpan now)
@@ -165,7 +187,7 @@ public sealed class PacedQueue<T>
         // (Revisão 1.8.0) As retransmissões não podem sair numa rajada sem ritmo (500 pacotes saíam em ~13 ms, ~370 Mbps
         // num ritmo de 20 Mbps): num link que já perdeu pacotes isso só causa mais perda. Elas aceleram até
         // UrgentBoost vezes o ritmo normal; o que não couber no prazo sai logo depois, ainda antes do vídeo novo.
-        var boost = UrgentBoost * _budget.BytesPerSecond;
+        var boost = Boost * _budget.BytesPerSecond;
         if (_urgentBytes > 0) rate = Math.Max(rate, Math.Min(_urgentBytes / Remaining(_urgentDeadline, now), boost));
         foreach (var (end, deadline) in _bursts)
         {
