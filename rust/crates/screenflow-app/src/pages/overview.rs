@@ -77,7 +77,9 @@ pub fn page(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, images: &mut 
     let width = ui.available_width();
     let top = ui.cursor().min;
     let side = ((width - 22.0) / 2.65).max(320.0);
-    let main = width - 22.0 - side;
+    // Janela estreita: um cartão embaixo do outro (lado a lado, o texto do primeiro vazava).
+    let column = width - 22.0 - side < 440.0;
+    let (main, side) = if column { (width, width) } else { (width - 22.0 - side, side) };
 
     let texts = Hero::of(view.picked.mode);
     let text = Lines::new(ui, texts.text, Wrap::left((main - 60.0).min(380.0), font(14.5, Weight::Regular), color(0xFFC8D3EC), 22.0));
@@ -89,15 +91,18 @@ pub fn page(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, images: &mut 
     let recents = chips.last().map_or(0.0, |(_, r)| 18.0 + 17.0 + 8.0 + r.max.y);
     let connect_height = 27.0 + 44.0 + 20.0 + 30.0 + 8.0 + about.height() + 22.0 + 16.0 + 8.0 + 46.0 + 12.0 + 46.0 + recents + 27.0;
     let height = hero_height.max(connect_height).max(404.0);
-    let (row, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
+    let (first, second) = if column { (hero_height, connect_height) } else { (height, height) };
+    let total = if column { first + 22.0 + second } else { height };
+    let (row, _) = ui.allocate_exact_size(vec2(width, total), Sense::hover());
 
-    let hero = Rect::from_min_size(row.min, vec2(main, height));
+    let hero = Rect::from_min_size(row.min, vec2(main, first));
     let tint = if view.picked.mode == StreamMode::Screen { 0.0 } else { 0.3 };
     images.hero(ui, theme, gradients, hero, tint, true);
     let mut child = ui.new_child(UiBuilder::new().id_salt("compartilhar").max_rect(hero));
     start_card(&mut child, theme, gradients, hero, (&texts, text, stacked), view, &mut actions);
 
-    let card = Rect::from_min_size(pos2(hero.max.x + 22.0, top.y), vec2(side, height));
+    let corner = if column { pos2(hero.min.x, hero.max.y + 22.0) } else { pos2(hero.max.x + 22.0, top.y) };
+    let card = Rect::from_min_size(corner, vec2(side, second));
     connect_card(ui, theme, card, about, &chips, view, &mut actions);
 
     ui.add_space(34.0);
