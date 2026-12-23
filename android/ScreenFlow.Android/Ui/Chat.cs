@@ -944,7 +944,7 @@ public sealed class ChatPage : Page
         StopSound();
         try
         {
-            var recorder = _recorder = new VoiceNoteRecorder(new MicrophoneInput(holdFirstMs: 300), Core.Settings.MicGainDb, Core.Settings.VoiceAutoGain);
+            var recorder = _recorder = new VoiceNoteRecorder(new MicrophoneInput(holdFirstMs: 3000), Core.Settings.MicGainDb, Core.Settings.VoiceAutoGain);
             recorder.LimitReached += () => Host.RunOnUiThread(() => { if (_recorder == recorder) SendVoice(); });
             recorder.Start();
         }
