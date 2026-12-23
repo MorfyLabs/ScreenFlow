@@ -1,0 +1,71 @@
+name: Servidor (VPS)
+
+# Anexa ao release o que serve para a VPS:
+#   atualizar-servidor.sh                  o script de atualização, já apontando para a tag do release
+#   ScreenFlow-Servidor-linux-x64.tar.gz   o servidor compilado (Ubuntu 24.04 ou mais novo)
+#   ScreenFlow-Servidor-linux-x64.tar.gz.sha256
+# Publicar um release já dispara. Para um release antigo: Actions › Servidor (VPS) › Run workflow, com a tag.
+# Num pull request só monta os arquivos (com a tag do último release), sem anexar nada.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release que vai receber os arquivos (vX.Y.Z)"
+        required: true
+  pull_request:
+    paths:
+      - .github/workflows/servidor.yml
+      - deploy/vps/**
+
+permissions:
+  contents: write
+
+concurrency:
+  group: servidor-${{ github.event.release.tag_name || inputs.tag || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  servidor:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      # O script sai do commit que disparou o workflow (o mais novo); o servidor, sempre da tag.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Script apontando para a tag
+        run: |
+          set -euo pipefail
+          TAG="${TAG:-$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName -q .tagName)}"
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Tag inválida: $TAG (use vX.Y.Z)"; exit 1; }
+          VERSION="${TAG#v}"
+          COMMIT="$(git rev-list -n 1 "refs/tags/$TAG")"
+          mkdir -p saida
+          sed -E -e "s/para a tag v[0-9]+\.[0-9]+\.[0-9]+/para a tag $TAG/" \
+            -e "s/^TAG=.*/TAG=\"$TAG\"/" -e "s/^VERSION=.*/VERSION=\"$VERSION\"/" -e "s/^COMMIT=.*/COMMIT=\"$COMMIT\"/" \
+            deploy/vps/atualizar-servidor.sh > saida/atualizar-servidor.sh
+          bash -n saida/atualizar-servidor.sh
+          for line in "TAG=\"$TAG\"" "VERSION=\"$VERSION\"" "COMMIT=\"$COMMIT\""; do
+            grep -qxF "$line" saida/atualizar-servidor.sh || { echo "O script não ficou com $line"; exit 1; }
+          done
+          printf 'TAG=%s\nVERSION=%s\nCOMMIT=%s\n' "$TAG" "$VERSION" "$COMMIT" >> "$GITHUB_ENV"
+      - name: Compilar o servidor da tag
+        run: |
+          set -euo pipefail
+          git worktree add fonte "$COMMIT"
+          cd fonte/rust
+          rustup toolchain install stable --profile minimal
+          cargo +stable build --release --locked -p screenflow-server
+          ./target/release/screenflow-servidor --versao | tee /dev/stderr | grep -qF "$VERSION"
+          tar -czf "$GITHUB_WORKSPACE/saida/ScreenFlow-Servidor-linux-x64.tar.gz" -C target/release screenflow-servidor
+          cd "$GITHUB_WORKSPACE/saida"
+          sha256sum ScreenFlow-Servidor-linux-x64.tar.gz > ScreenFlow-Servidor-linux-x64.tar.gz.sha256
+          ls -l
+      - name: Anexar ao release
+        if: github.event_name != 'pull_request'
+        run: gh release upload "$TAG" saida/* --clobber --repo "$GITHUB_REPOSITORY"
