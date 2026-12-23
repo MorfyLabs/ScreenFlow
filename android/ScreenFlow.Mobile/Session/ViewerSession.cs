@@ -307,7 +307,10 @@ public sealed class ViewerSession : IAsyncDisposable
             _playbackPaused = value;
             if (_audio is not null) _audio.Volume = value ? 0f : _volume;
             if (!value && _connection is { } connection)
+            {
+                connection.RestartStallWatch(); // sem isso a pausa contava como "vídeo parado" assim que voltava
                 _ = connection.TrySendAsync(new KeyframeRequestMessage("retomada da reprodução local"));
+            }
         }
     }
 
@@ -664,7 +667,10 @@ public sealed class ViewerSession : IAsyncDisposable
         private ulong _highestPacket;
         private ulong _windowStartPacket;
         private readonly PathProbe _probe;
-        private readonly VideoStallWatch _watch = new(MediaClock.NowUs);
+        private VideoStallWatch _watch = new(MediaClock.NowUs);
+
+        /// <summary>Recomeça a contagem dos 4 s (depois de uma pausa local, o vídeo precisa de um tempo para voltar).</summary>
+        public void RestartStallWatch() => _watch = new VideoStallWatch(MediaClock.NowUs);
         private long _windowReceived;
         private readonly JitterEstimator _jitter = new();
         private long _lastAudioJitterUs;

@@ -63,7 +63,7 @@ public sealed class PlayerController : IAsyncDisposable
     public string? ControlBlock => ControlBlockFor(_target.ViaServer, _session?.IsSelfView == true, _session?.ControlAvailable == true, State == ConnectionState.Connected);
 
     public static string? ControlBlockFor(bool viaServer, bool selfView, bool hostSupports, bool connected)
-        => viaServer ? "O controle remoto só funciona na conexão direta (Tailscale, Radmin ou rede local). Pelo servidor ele não existe: os comandos não passam por ele."
+        => viaServer ? "O controle remoto só funciona na conexão direta (Tailscale, Radmin ou rede local). Pelo servidor ele não existe: os comandos não passam por ele. Para controlar, salve o PC pelo endereço da VPN em Computadores."
         : selfView ? "Você está vendo a própria tela: não há o que controlar."
         : !connected ? "Espere conectar para pedir o controle."
         : !hostSupports ? "Este computador não oferece controle remoto (atualize o ScreenFlow nele)."

@@ -56,12 +56,12 @@ public class MicCaptureTests
     [InlineData(32_000)]
     public void A_device_that_delivers_another_rate_still_plays_at_the_right_speed_and_pitch(int actual)
     {
-        var (samples, capture) = Record(48_000, 1, actual, 440, 4);
+        var (samples, capture) = Record(48_000, 1, actual, 440, 5, holdMs: 3000);
         Assert.Equal(actual, capture.InputRate);
         Assert.InRange(capture.MeasuredRate / actual, 0.98, 1.02);
-        // duração gravada x real: 4 s de gravação continuam 4 s (a menos do 1º segundo, ainda sem a taxa medida)
-        Assert.InRange(samples.Count / 48_000.0, 3.3, 4.05);
-        Assert.InRange(Frequency(samples.Skip(48_000 * 2).ToList()), 430, 450);
+        // duração gravada x real: 5 s de gravação continuam 5 s, e o tom certo desde o começo
+        Assert.InRange(samples.Count / 48_000.0, 4.95, 5.05);
+        Assert.InRange(Frequency(samples), 430, 450);
     }
 
     [Fact]
@@ -75,11 +75,60 @@ public class MicCaptureTests
         Assert.InRange(raw.Count / 48_000.0, 1.99, 2.01);
 
         // Com a correção: o app disse "mono", chegou o dobro de amostras por segundo, e a saída sai certa.
-        var (samples, capture) = Record(48_000, 2, 48_000, 440, 4, reportedChannels: 1, holdMs: 300);
+        var (samples, capture) = Record(48_000, 2, 48_000, 440, 4, reportedChannels: 1, holdMs: 3000);
         Assert.Equal(2, capture.InputChannels);
         Assert.Equal(48_000, capture.InputRate);
         Assert.InRange(samples.Count / 48_000.0, 3.95, 4.05);                    // 4 s gravados = 4 s, desde o 1º quadro
         Assert.InRange(Frequency(samples), 430, 450);                              // tom de volta aos 440 Hz
+    }
+
+    [Fact]
+    public void A_startup_burst_on_a_good_device_does_not_change_anything()
+    {
+        // O áudio do Android costuma chegar em rajada nos primeiros 300 ms (buffer enchendo) e depois no ritmo certo.
+        var samples = new List<float>();
+        var capture = new MicCapture(48_000, 1, f => samples.AddRange(f), holdFirstMs: 3000);
+        var block = new float[480];
+        long delivered = 0, clock = 0;
+        for (var i = 0; i < 700; i++)            // 7 s de som
+        {
+            delivered += 480;
+            clock = i < 30 ? delivered * 1_000_000L / 48_000 / 3     // 3× mais rápido que o tempo real no começo (rajada)
+                            : Math.Max(clock, delivered * 1_000_000L / 48_000);
+            capture.Push(block, clock);
+        }
+        Assert.Equal(48_000, capture.InputRate);
+        Assert.Equal(1, capture.InputChannels);
+        Assert.InRange(samples.Count / 48_000.0, 6.9, 7.0);
+    }
+
+    [Fact]
+    public void One_late_read_at_the_check_does_not_switch_the_rate()
+    {
+        var capture = new MicCapture(48_000, 1, _ => { });
+        var block = new float[480];
+        long clock = 0;
+        for (var i = 0; i < 300; i++)
+        {
+            clock += 10_000;
+            if (i == 100) clock += 15_000;        // uma leitura atrasada 15 ms, justo na hora da primeira medição
+            capture.Push(block, clock);
+        }
+        Assert.Equal(48_000, capture.InputRate);
+        Assert.Equal(1, capture.InputChannels);
+    }
+
+    [Fact]
+    public void A_wrong_decision_can_be_undone_by_two_agreeing_checks()
+    {
+        var capture = new MicCapture(48_000, 1, _ => { });
+        var block = new float[480];
+        long clock = 0;
+        // 4 s no ritmo de 24 kHz (muda) e depois 5 s no ritmo certo (volta).
+        for (var i = 0; i < 400; i++) { clock += 20_000; capture.Push(block, clock); }
+        Assert.Equal(24_000, capture.InputRate);
+        for (var i = 0; i < 1500; i++) { clock += 10_000; capture.Push(block, clock); }
+        Assert.Equal(48_000, capture.InputRate);
     }
 
     [Fact]
@@ -137,7 +186,7 @@ public class VoiceNoteEndToEndTests
                 capture.Push(block, position * 1_000_000L / actualRate);
             }
         }
-        private readonly int holdMs = 300;
+        private readonly int holdMs = 3000;
         public void Dispose() { }
     }
 

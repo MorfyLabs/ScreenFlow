@@ -23,7 +23,7 @@ public sealed record UpdateDownloadProgress(long ReceivedBytes, long TotalBytes)
 /// </summary>
 public sealed class AndroidUpdater
 {
-    private const string Repository = "Morfy3D/ScreenFlow";
+    private const string Repository = "MorfyLabs/ScreenFlow"; // o mesmo do app do PC (antes Morfy3D; o GitHub só redireciona o nome antigo)
     private const string LatestReleaseApi = "https://api.github.com/repos/" + Repository + "/releases/latest";
     private const string ApkAssetName = "ScreenFlow-Android.apk";
     private const string ChecksumAssetName = ApkAssetName + ".sha256";

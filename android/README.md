@@ -19,7 +19,7 @@ A lógica foi testada no Linux (inclusive contra o servidor Rust). As telas e as
 
 Na tela **Mais → Configurações → Aplicativo**:
 
-1. Toque em **Procurar atualização**. O app consulta a última release pública de `Morfy3D/ScreenFlow`.
+1. Toque em **Procurar atualização**. O app consulta a última release pública de `MorfyLabs/ScreenFlow`.
 2. Se existir uma versão superior, o app mostra a versão e o tamanho publicados.
 3. Toque em **Baixar e instalar**. O download é feito por HTTPS e comparado com o asset `ScreenFlow-Android.apk.sha256`.
 4. Depois da validação do hash, package id e versão interna, o app abre a instalação oficial do Android.
@@ -40,7 +40,7 @@ O atualizador usa os três assets publicados na release mais recente:
 
 ### Configurar a assinatura fixa no GitHub
 
-No repositório `Morfy3D/ScreenFlow`, abra **Settings → Secrets and variables → Actions** e crie os quatro repository secrets:
+No repositório `MorfyLabs/ScreenFlow`, abra **Settings → Secrets and variables → Actions** e crie os quatro repository secrets:
 
 | Secret | Conteúdo |
 |---|---|
@@ -50,6 +50,8 @@ No repositório `Morfy3D/ScreenFlow`, abra **Settings → Secrets and variables 
 | `ANDROID_KEY_PASSWORD` | Senha da chave |
 
 ### Passo a passo para criar os quatro secrets (uma vez só)
+
+> **Antes de criar qualquer coisa:** abra **Settings → Secrets and variables → Actions** e veja se os quatro nomes abaixo já existem (as versões assinadas desde a 0.4.0 já os usam). Se existem, **não gere uma keystore nova**: uma chave diferente faz o Android recusar a atualização por cima, e quem desinstala perde o servidor, o login e a senha salvos.
 
 1. **Criar a keystore** (num PC com JDK; troque `MinhaSenha` por uma senha forte e guarde-a):
 
