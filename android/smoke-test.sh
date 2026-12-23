@@ -9,6 +9,12 @@ adb root > /dev/null 2>&1
 timeout 60 adb wait-for-device
 adb shell "iptables -I OUTPUT ! -o lo -j DROP && ip6tables -I OUTPUT ! -o lo -j DROP" || { echo "FALHA: não consegui cortar a rede do emulador"; exit 1; }
 adb install -r ScreenFlow-Android.apk || exit 1
+# Controle: um app do próprio Android desenhando a tela. Se o emulador cair aqui, o problema não é o ScreenFlow.
+adb shell am start -W -a android.settings.SETTINGS > /dev/null
+sleep 10
+adb shell true || { echo "FALHA: o emulador caiu abrindo os Ajustes do Android"; sudo -n dmesg | tail -15; exit 1; }
+echo "OK: o emulador desenhou os Ajustes do Android"
+adb shell input keyevent KEYCODE_HOME
 adb logcat -c
 # Gravado ao vivo: se o emulador morrer, sobra o log até aquele instante.
 adb logcat > logcat.txt 2>&1 &
@@ -27,7 +33,9 @@ device_ok() {
   if ! responds; then
     echo "FALHA: o emulador morreu ($1)."
     echo "--- processo do emulador:"; pgrep -af qemu-system || echo "não está mais rodando"
-    echo "--- sistema do runner:"; sudo -n dmesg 2>/dev/null | grep -iE "qemu|segfault|out of memory|oom|killed process" | tail -15
+    echo "--- sistema do runner:"; sudo -n dmesg 2>&1 | tail -15
+    echo "--- memória:"; free -m
+    echo "--- falhas do emulador:"; ls -la /tmp/android-runner /tmp/android-runner/emu-crash* 2>/dev/null | head -20
     echo "--- fim do log do Android:"; tail -60 logcat.txt
     exit 1
   fi
