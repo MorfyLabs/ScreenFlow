@@ -207,27 +207,42 @@ public sealed class SurfaceEncoder : IVideoEncoding
         _onPacket = onPacket;
         _detach = detach;
         var mime = settings.Codec == VideoCodec.Hevc ? MediaFormat.MimetypeVideoHevc! : MediaFormat.MimetypeVideoAvc!;
-        var format = MediaFormat.CreateVideoFormat(mime, settings.Width, settings.Height)!;
-        format.SetInteger(MediaFormat.KeyColorFormat, 0x7F000789); // COLOR_FormatSurface
-        format.SetInteger(MediaFormat.KeyBitRate, settings.BitrateKbps * 1000);
-        format.SetInteger(MediaFormat.KeyFrameRate, settings.Fps);
-        // Quadro-chave é uma rajada grande que se perde pela internet: de 10 em 10 s, e sempre que quem assiste pedir.
-        format.SetInteger(MediaFormat.KeyIFrameInterval, 10);
-        // Tela parada não gera quadros: repete o último para quem entra agora receber imagem.
-        format.SetLong("repeat-previous-frame-after", 100_000);
-        format.SetInteger("priority", 0);
-        // Sem quadros B: cada quadro sai na ordem em que entrou (ao vivo, reordenar só atrapalha quem assiste).
-        format.SetInteger("max-bframes", 0);
         _codec = MediaCodec.CreateByCodecName(settings.EncoderName)!;
         try
         {
-            _codec.Configure(format, null, null, MediaCodecConfigFlags.Encode);
+            // Taxa constante: os picos da taxa variável se perdem pela internet. Nem todo codificador aceita.
+            try { _codec.Configure(Format(mime, settings, constantRate: true), null, null, MediaCodecConfigFlags.Encode); }
+            catch (Java.Lang.Exception exception)
+            {
+                Log.Info($"O codificador não aceitou taxa constante: {exception.Message}");
+                _codec.Reset();
+                _codec.Configure(Format(mime, settings, constantRate: false), null, null, MediaCodecConfigFlags.Encode);
+            }
             Input = _codec.CreateInputSurface()!;
             _codec.Start();
         }
         catch { _codec.Release(); throw; }
         _thread = new Thread(Drain) { IsBackground = true, Name = "ScreenFlow encoder" };
         _thread.Start();
+    }
+
+    private static MediaFormat Format(string mime, EncoderSettings settings, bool constantRate)
+    {
+        var format = MediaFormat.CreateVideoFormat(mime, settings.Width, settings.Height)!;
+        format.SetInteger(MediaFormat.KeyColorFormat, 0x7F000789); // COLOR_FormatSurface
+        format.SetInteger(MediaFormat.KeyBitRate, settings.BitrateKbps * 1000);
+        format.SetInteger(MediaFormat.KeyFrameRate, settings.Fps);
+        // A tela entrega quadros no ritmo do visor (60 a 120 Hz) e o KeyFrameRate é só uma dica. Sem este limite, "15 FPS"
+        // saía com 60 ou mais, e a taxa de bits várias vezes maior que a escolhida.
+        format.SetFloat("max-fps-to-encoder", settings.Fps);
+        if (constantRate) format.SetInteger("bitrate-mode", 2); // CBR
+        format.SetInteger(MediaFormat.KeyIFrameInterval, 3);
+        // Tela parada não gera quadros: repete o último para quem entra agora receber imagem.
+        format.SetLong("repeat-previous-frame-after", 100_000);
+        format.SetInteger("priority", 0);
+        // Sem quadros B: cada quadro sai na ordem em que entrou (ao vivo, reordenar só atrapalha quem assiste).
+        format.SetInteger("max-bframes", 0);
+        return format;
     }
 
     public string? Failure { get; private set; }

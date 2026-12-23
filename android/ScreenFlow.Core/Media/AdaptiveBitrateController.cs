@@ -44,6 +44,10 @@ public sealed class AdaptiveBitrateController
     /// <summary>Abaixo disso o ritmo de envio é pequeno demais para a comparação recebido/enviado ser confiável.</summary>
     private const double MinSentKbpsToJudge = 500;
 
+    // O celular desce além do que as listas do PC vão: 480p e 15 FPS.
+    private static readonly Resolution[] Resolutions = [new("480p", 854, 480), .. Resolution.All];
+    private static readonly int[] Rates = [15, .. Quality.FrameRates];
+
     private readonly StreamTarget _profile;
     private readonly VideoCodec _codec;
     private int _goodStreak;
@@ -160,57 +164,38 @@ public sealed class AdaptiveBitrateController
         if (!decoderBound && Current.BitrateKbps > floorBitrate)
             return Current with { BitrateKbps = Math.Max(floorBitrate, (int)(Current.BitrateKbps * 0.8)) };
 
-        var fpsIndex = IndexOfFps(Current.Fps);
-        // FPS acima de 60 cai antes da resolução; em 720p o FPS é o único eixo que sobra.
-        if (fpsIndex > 0 && (Current.Fps > 60 || Current.Resolution == Resolution.P720))
-        {
-            var fps = Quality.FrameRates[fpsIndex - 1];
-            return Current with { Fps = fps, BitrateKbps = Math.Min(Current.BitrateKbps, Quality.TargetBitrateKbps(Current.Resolution, fps, _codec)) };
-        }
-
+        var lower = Rates.LastOrDefault(f => f < Current.Fps); // 0: não há menor
         var resIndex = IndexOfResolution(Current.Resolution);
+        // FPS acima de 60 cai antes da resolução; em 720p ou menos ele cai até 30 antes da resolução, e 15 é o último passo.
+        if (lower > 0 && (Current.Fps > 60 || (resIndex <= IndexOfResolution(Resolution.P720) && Current.Fps > 30))) return AtFps(lower);
         if (resIndex > 0)
         {
-            var resolution = Resolution.All[resIndex - 1];
+            var resolution = Resolutions[resIndex - 1];
             return Current with { Resolution = resolution, BitrateKbps = Math.Min(Current.BitrateKbps, Quality.TargetBitrateKbps(resolution, Current.Fps, _codec)) };
         }
-
-        if (fpsIndex > 0)
-            return Current with { Fps = Quality.FrameRates[fpsIndex - 1] };
-        return Current with { BitrateKbps = Math.Max(1_500, (int)(Current.BitrateKbps * 0.8)) };
+        if (lower > 0) return AtFps(lower);
+        return Current with { BitrateKbps = Math.Max(Math.Min(1_000, Current.BitrateKbps), (int)(Current.BitrateKbps * 0.8)) };
     }
+
+    private StreamTarget AtFps(int fps)
+        => Current with { Fps = fps, BitrateKbps = Math.Min(Current.BitrateKbps, Quality.TargetBitrateKbps(Current.Resolution, fps, _codec)) };
 
     private StreamTarget StepUp()
     {
         // Sobe na ordem inversa: resolução, depois FPS, depois bitrate, nunca acima do perfil escolhido.
         var resIndex = IndexOfResolution(Current.Resolution);
-        if (resIndex < IndexOfResolution(_profile.Resolution))
-        {
-            var resolution = Resolution.All[resIndex + 1];
-            return Current with { Resolution = resolution };
-        }
-        var fpsIndex = IndexOfFps(Current.Fps);
+        if (resIndex < IndexOfResolution(_profile.Resolution)) return Current with { Resolution = Resolutions[resIndex + 1] };
         if (Current.Fps < _profile.Fps)
-        {
-            var nextFps = Math.Min(_profile.Fps, Quality.FrameRates[Math.Min(fpsIndex + 1, Quality.FrameRates.Count - 1)]);
-            return Current with { Fps = nextFps };
-        }
+            return Current with { Fps = Math.Min(_profile.Fps, Rates.FirstOrDefault(f => f > Current.Fps, _profile.Fps)) };
         if (Current.BitrateKbps < _profile.BitrateKbps)
             return Current with { BitrateKbps = Math.Min(_profile.BitrateKbps, (int)(Current.BitrateKbps * 1.1) + 500) };
         return Current;
     }
 
-    private static int IndexOfFps(int fps)
-    {
-        var index = 0;
-        for (var i = 0; i < Quality.FrameRates.Count; i++) if (Quality.FrameRates[i] <= fps) index = i;
-        return index;
-    }
-
     private static int IndexOfResolution(Resolution resolution)
     {
         var index = 0;
-        for (var i = 0; i < Resolution.All.Count; i++) if (Resolution.All[i].Pixels <= resolution.Pixels) index = i;
+        for (var i = 0; i < Resolutions.Length; i++) if (Resolutions[i].Pixels <= resolution.Pixels) index = i;
         return index;
     }
 }

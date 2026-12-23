@@ -656,6 +656,7 @@ public sealed partial class ViewerSession : IAsyncDisposable
         private readonly FrameReassembler _reassembler = new() { PooledFrames = true };
         private readonly object _reassemblyGate = new();
         private readonly BlockingCollection<AssembledFrame> _decodeQueue = new(8);
+        private readonly KeyframeGate _gate = new(), _cameraKeyframeGate = new();
         private readonly FrameReassembler _cameraReassembler = new(dataType: MediaPacketType.CameraVideo) { PooledFrames = true };
         private readonly object _cameraGate = new();
         private readonly BlockingCollection<AssembledFrame> _cameraQueue = new(4);
@@ -930,34 +931,47 @@ public sealed partial class ViewerSession : IAsyncDisposable
             {
                 if (_owner._playbackPaused)
                 {
+                    lock (_gate) _gate.Break(MediaClock.NowUs);
                     frame.Return();
                     continue;
                 }
-                if (frame.AfterGap && !frame.Keyframe) RequestKeyframe("perda de frame");
-                if (!_decodeQueue.TryAdd(frame))
-                {
-                    // Decoder atrasado: descarta o mais antigo para não acumular latência.
-                    if (_decodeQueue.TryTake(out var oldest)) oldest.Return();
-                    if (!_decodeQueue.TryAdd(frame)) frame.Return();
-                    Interlocked.Increment(ref _decoderLate);
-                    RequestKeyframe("decoder atrasado");
-                }
+                Offer(frame, _decodeQueue, _gate, VideoTrack.Main);
             }
         }
 
         /// <summary>Frames da câmera: fila curta, porque no quadrinho vale mais o frame novo que todos os frames.</summary>
         private void EnqueueCamera(List<AssembledFrame> frames)
         {
-            foreach (var frame in frames)
+            foreach (var frame in frames) Offer(frame, _cameraQueue, _cameraKeyframeGate, VideoTrack.Camera);
+        }
+
+        /// <summary>Põe o frame na fila do decoder, a não ser que dependa de um que se perdeu (ver <see cref="KeyframeGate"/>).</summary>
+        private void Offer(AssembledFrame frame, BlockingCollection<AssembledFrame> queue, KeyframeGate gate, int track)
+        {
+            var camera = track == VideoTrack.Camera;
+            var now = MediaClock.NowUs;
+            bool admitted;
+            lock (gate) admitted = gate.Admit(frame.Keyframe, frame.AfterGap, now);
+            if (!admitted)
             {
-                if (frame.AfterGap && !frame.Keyframe) RequestKeyframe("perda de frame da câmera", VideoTrack.Camera);
-                if (!_cameraQueue.TryAdd(frame))
-                {
-                    if (_cameraQueue.TryTake(out var oldest)) oldest.Return();
-                    if (!_cameraQueue.TryAdd(frame)) frame.Return();
-                    RequestKeyframe("decoder da câmera atrasado", VideoTrack.Camera);
-                }
+                frame.Return();
+                RequestKeyframe(camera ? "perda de frame da câmera" : "perda de frame", track);
+                return;
             }
+            if (queue.TryAdd(frame)) return;
+            // Decoder atrasado: esvazia a fila para não acumular latência (sem o mais antigo os outros sairiam estragados).
+            while (queue.TryTake(out var oldest)) oldest.Return();
+            if (frame.Keyframe)
+            {
+                if (!queue.TryAdd(frame)) frame.Return();
+            }
+            else
+            {
+                lock (gate) gate.Break(now);
+                frame.Return();
+            }
+            if (!camera) Interlocked.Increment(ref _decoderLate);
+            RequestKeyframe(camera ? "decoder da câmera atrasado" : "decoder atrasado", track);
         }
 
         private void RequestKeyframe(string reason, int track = VideoTrack.Main)

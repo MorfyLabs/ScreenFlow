@@ -9,6 +9,7 @@ use screenflow_media::quality;
 use screenflow_net::conn::{Conn, Reader};
 use screenflow_net::media_socket;
 use screenflow_net::sender;
+use screenflow_protocol::keyframe_gate::KeyframeGate;
 use screenflow_protocol::clock::{now_us, ClockSync, RateMeter};
 use screenflow_protocol::control::{
     framing, BandwidthTestRequest, BandwidthTestResult, ControlMessage, KeyframeRequest, Nack, Ping, Received, StreamConfig, Stats,
@@ -37,7 +38,8 @@ impl FrameQueue {
         Self { items: Mutex::new((VecDeque::with_capacity(capacity), false)), ready: Condvar::new(), capacity }
     }
 
-    /// Acrescenta. Verdadeiro se precisou descartar o mais antigo.
+    /// Acrescenta. Com a fila cheia o decoder está atrasado: os quadros parados saem todos (sem o mais antigo os outros
+    /// saem estragados) e o novo só entra se for um quadro-chave. Verdadeiro se descartou.
     fn push(&self, frame: AssembledFrame) -> bool {
         let mut items = lock(&self.items);
         if items.1 {
@@ -45,7 +47,10 @@ impl FrameQueue {
         }
         let dropped = items.0.len() >= self.capacity;
         if dropped {
-            items.0.pop_front();
+            items.0.clear();
+            if !frame.keyframe {
+                return true;
+            }
         }
         items.0.push_back(frame);
         self.ready.notify_one();
@@ -108,6 +113,8 @@ pub(crate) struct Active {
     reassembler: Mutex<FrameReassembler>,
     camera_reassembler: Mutex<FrameReassembler>,
     decode_queue: FrameQueue,
+    gate: Mutex<KeyframeGate>,
+    camera_gate: Mutex<KeyframeGate>,
     camera_queue: FrameQueue,
     clock: Mutex<ClockSync>,
     bytes: RateMeter,
@@ -170,6 +177,8 @@ impl Active {
             reassembler: Mutex::new(reassembler),
             camera_reassembler: Mutex::new(camera_reassembler),
             decode_queue: FrameQueue::new(MAIN_QUEUE),
+            gate: Mutex::default(),
+            camera_gate: Mutex::default(),
             camera_queue: FrameQueue::new(CAMERA_QUEUE),
             clock: Mutex::new(ClockSync::default()),
             bytes: RateMeter::default(),
@@ -417,12 +426,19 @@ impl Active {
             self.frame_us.store(now_us(), Ordering::SeqCst);
         }
         for frame in frames {
-            if frame.after_gap && !frame.keyframe {
+            let now = now_us();
+            if !lock(&self.gate).admit(frame.keyframe, frame.after_gap, now) {
+                // Sem o quadro anterior este sairia estragado: fica a última imagem boa até o quadro-chave.
                 self.request_keyframe("perda de frame", video_track::MAIN);
+                continue;
             }
+            let keyframe = frame.keyframe;
             if self.decode_queue.push(frame) {
-                // Decoder atrasado: o mais antigo saiu para não acumular latência.
+                // Decoder atrasado: a fila foi esvaziada para não acumular latência.
                 self.decoder_late.fetch_add(1, Ordering::SeqCst);
+                if !keyframe {
+                    lock(&self.gate).broken(now);
+                }
                 self.request_keyframe("decoder atrasado", video_track::MAIN);
             }
         }
@@ -431,10 +447,16 @@ impl Active {
     /// Quadros da câmera: fila curta, porque no quadrinho vale mais o quadro novo que todos os quadros.
     fn enqueue_camera(&self, frames: Vec<AssembledFrame>) {
         for frame in frames {
-            if frame.after_gap && !frame.keyframe {
+            let now = now_us();
+            if !lock(&self.camera_gate).admit(frame.keyframe, frame.after_gap, now) {
                 self.request_keyframe("perda de frame da câmera", video_track::CAMERA);
+                continue;
             }
+            let keyframe = frame.keyframe;
             if self.camera_queue.push(frame) {
+                if !keyframe {
+                    lock(&self.camera_gate).broken(now);
+                }
                 self.request_keyframe("decoder da câmera atrasado", video_track::CAMERA);
             }
         }

@@ -61,9 +61,7 @@ public sealed class TransmitPage : ScrollPage
         if (_mode != StreamMode.AudioOnly)
         {
             K.Section(column, "Qualidade");
-            column.AddView(K.Segments(new[] { "480p", "720p", "1080p" }.Select(r => (r, Core.Settings.SendResolution == r, (Action)(() => { Core.Settings.SendResolution = r; Core.Save(); Refresh(); }), (int?)null)).ToArray()), K.Gap(8));
-            column.AddView(K.Segments(new[] { 15, 30, 60 }.Select(f => ($"{f} FPS", Core.Settings.SendFps == f, (Action)(() => { Core.Settings.SendFps = f; Core.Save(); Refresh(); }), (int?)null)).ToArray()), K.Gap(8));
-            K.Toggle(column, "Adaptar à rede", "Baixa a qualidade quando a rede não dá conta.", Core.Settings.Adaptive, v => { Core.Settings.Adaptive = v; Core.Save(); });
+            QualityControls(column);
         }
 
         K.Section(column, "Quem pode ver");
@@ -85,6 +83,15 @@ public sealed class TransmitPage : ScrollPage
                 servers.Select(s => (s.Title, (Action)(() => { _room = s.Key; Refresh(); }))).Prepend(("Qualquer um na rede", () => { _room = null; Refresh(); })).ToArray()));
         }
         column.AddView(K.Button("Começar a transmitir", () => _ = StartAsync(), ButtonKind.Primary, Resource.Drawable.ic_play), K.Gap(22));
+    }
+
+    /// <summary>Resolução, FPS e adaptação. Ao vivo, <paramref name="apply"/> troca na hora.</summary>
+    private void QualityControls(LinearLayout column, Action? apply = null)
+    {
+        void Changed() { Core.Save(); apply?.Invoke(); Refresh(); }
+        column.AddView(K.Segments(new[] { "480p", "720p", "1080p" }.Select(r => (r, Core.Settings.SendResolution == r, (Action)(() => { Core.Settings.SendResolution = r; Changed(); }), (int?)null)).ToArray()), K.Gap(8));
+        column.AddView(K.Segments(new[] { 15, 30, 60 }.Select(f => ($"{f} FPS", Core.Settings.SendFps == f, (Action)(() => { Core.Settings.SendFps = f; Changed(); }), (int?)null)).ToArray()), K.Gap(8));
+        K.Toggle(column, "Adaptar à rede", "Baixa a qualidade quando a rede não dá conta.", Core.Settings.Adaptive, v => { Core.Settings.Adaptive = v; Changed(); });
     }
 
     private async Task StartAsync()
@@ -141,6 +148,12 @@ public sealed class TransmitPage : ScrollPage
         if (live.AppSoundMuted is { } soundMuted)
             sources.Add(K.Button(soundMuted ? "Ligar som" : "Silenciar som", live.ToggleAppSound, ButtonKind.Secondary, soundMuted ? Resource.Drawable.ic_volume_off : Resource.Drawable.ic_volume));
         if (sources.Count > 0) column.AddView(K.Even([.. sources]), K.Gap(8));
+
+        if (live.Setup?.Mode != StreamMode.AudioOnly)
+        {
+            K.Section(column, "Qualidade");
+            QualityControls(column, live.ApplyQuality);
+        }
 
         if (live.Setup?.Mode == StreamMode.Screen)
         {
