@@ -12,7 +12,7 @@ use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -117,7 +117,10 @@ impl Speech for Helper {
     }
 
     fn fetch(&self, status: &dyn Fn(String), stop: &Stop) -> Result<(), String> {
-        let archive = self.folder.with_extension("tar.bz2");
+        // Um nome por tentativa: a que acabou de ser cancelada ainda pode estar apagando o arquivo dela.
+        static ATTEMPT: AtomicU32 = AtomicU32::new(0);
+        remove_leftovers(&self.folder);
+        let archive = self.folder.with_extension(format!("{}-{}.tar.bz2", std::process::id(), ATTEMPT.fetch_add(1, Ordering::SeqCst)));
         let package = Package::parakeet();
         let version = crate::updates::current_version();
         let mut shown = u64::MAX;
@@ -136,12 +139,25 @@ impl Speech for Helper {
         status("Preparando o reconhecimento de fala…".into());
         let result = self.run(&["extrair".as_ref(), archive.as_os_str(), self.folder.as_os_str()], Vec::new(), stop);
         let _ = std::fs::remove_file(&archive);
-        result.map(drop)
+        match result {
+            Err(_) if !stop.asked.load(Ordering::SeqCst) => Err("Não deu para abrir o pacote baixado. Confira se há pelo menos 1,2 GB livres no disco e tente de novo.".into()),
+            result => result.map(drop),
+        }
     }
 
     fn transcribe(&self, audio: &[f32], stop: &Stop) -> Result<String, String> {
         let input = audio.iter().flat_map(|s| s.to_le_bytes()).collect();
         self.run(&["transcrever".as_ref(), self.folder.as_os_str()], input, stop)
+    }
+}
+
+/// Apaga pacotes que ficaram de um download interrompido (o app fechado no meio).
+fn remove_leftovers(folder: &std::path::Path) {
+    let (Some(parent), Some(name)) = (folder.parent(), folder.file_name().and_then(|n| n.to_str())) else { return };
+    for entry in std::fs::read_dir(parent).into_iter().flatten().flatten() {
+        if entry.file_name().to_str().is_some_and(|file| file.starts_with(name) && file.ends_with(".tar.bz2")) {
+            let _ = std::fs::remove_file(entry.path());
+        }
     }
 }
 
@@ -195,7 +211,7 @@ impl App {
         if engine.ready() {
             return self.start_transcription(id.to_owned());
         }
-        let text = "Na primeira vez o ScreenFlow baixa o reconhecimento de fala: 466 MB (ocupa 640 MB no disco).\n\nA transcrição é feita neste PC: o áudio não é enviado a lugar nenhum.";
+        let text = "Na primeira vez o ScreenFlow baixa o reconhecimento de fala: 466 MB. Deixe 1,2 GB livres no disco (depois de pronto ele ocupa 640 MB).\n\nA transcrição é feita neste PC: o áudio não é enviado a lugar nenhum.";
         let id = id.to_owned();
         self.confirm(Dialog::confirm("Baixar para transcrever?", text, "Baixar", false), move |app, _| app.start_transcription(id));
     }
@@ -254,4 +270,35 @@ fn to_16k(samples: &[f32]) -> Result<Vec<f32>, String> {
     let mut resampler = Resampler::new(voice_note::SAMPLE_RATE, 1, SampleFormat::F32, RATE, 1)?;
     let bytes: Vec<u8> = samples.iter().flat_map(|s| s.to_le_bytes()).collect();
     Ok(resampler.convert(&bytes))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// O programa e o modelo de verdade. Não roda no CI (o modelo tem quase 500 MB): só com `SCREENFLOW_STT_PROGRAM`,
+    /// `SCREENFLOW_STT_PACKAGE` (o .tar.bz2) e `SCREENFLOW_STT_AUDIO` (f32 mono 16 kHz).
+    #[test]
+    fn the_real_helper_extracts_transcribes_and_cancels() {
+        let var = |name: &str| std::env::var_os(name).map(PathBuf::from);
+        let (Some(program), Some(package), Some(audio)) = (var("SCREENFLOW_STT_PROGRAM"), var("SCREENFLOW_STT_PACKAGE"), var("SCREENFLOW_STT_AUDIO")) else { return };
+        let folder = std::env::temp_dir().join(format!("sf transcrição {}", std::process::id())).join("parakeet-v3");
+        let helper = Helper { program, folder: folder.clone() };
+        assert!(!helper.ready());
+        helper.run(&["extrair".as_ref(), package.as_os_str(), folder.as_os_str()], Vec::new(), &Stop::default()).unwrap();
+        assert!(helper.ready());
+        let audio: Vec<f32> = std::fs::read(audio).unwrap().as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect();
+        let text = helper.transcribe(&audio, &Stop::default()).unwrap();
+        println!("{text}");
+        assert!(text.len() > 40);
+        let stop = Stop::default();
+        let (other, asked) = (stop.clone(), std::time::Instant::now());
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_secs(2));
+            other.now();
+        });
+        assert_eq!(helper.transcribe(&audio, &stop), Err("Cancelado.".into()));
+        assert!(asked.elapsed() < Duration::from_secs(5) && stop.child.lock().unwrap().is_none(), "o programa morreu e foi recolhido");
+        std::fs::remove_dir_all(folder.parent().unwrap()).unwrap();
+    }
 }
