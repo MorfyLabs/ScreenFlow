@@ -5,6 +5,7 @@ pub mod clock;
 pub mod control;
 pub mod discovery;
 pub mod endpoints;
+pub mod keyframe_gate;
 pub mod media;
 pub mod modes;
 pub mod pacing;

@@ -137,6 +137,7 @@ public sealed partial class HostSession : IAsyncDisposable
     private volatile string _cameraFormat = "";
     private int _cameraKbps;
     private StreamTarget _profile;
+    private long _lastFpsWarningMs;
     private volatile StreamTarget _target;
     private VideoCodec _codec;
     private string _encoderName = "";
@@ -979,6 +980,12 @@ public sealed partial class HostSession : IAsyncDisposable
                 }
             }
             if (_pacer is { } pacer) pacer.BytesPerSecond = PacingRate();
+            var encodedFps = _encodedFrames.PerSecond(now);
+            if (HasVideo && encodedFps > _target.Fps * 1.3 + 2 && Environment.TickCount64 - _lastFpsWarningMs > 10_000)
+            {
+                _lastFpsWarningMs = Environment.TickCount64;
+                Log.Warn($"O codificador está entregando {encodedFps:0} FPS com o limite em {_target.Fps}.");
+            }
 
             var encoder = !HasVideo ? $"Opus {_audioProfile.BitrateKbps} kbps" : string.IsNullOrEmpty(_encoderName) ? "—" : $"{Quality.CodecLabel(_codec)} · {_encoderName}";
             StatisticsUpdated?.Invoke(new HostStatistics(streaming.Sum(v => v.IsServer ? v.Audience : 1), _encodedFrames.PerSecond(now), _encodedBytes.PerSecond(now) * 8 / 1_000_000.0, sentMbps,
