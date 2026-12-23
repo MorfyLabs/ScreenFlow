@@ -76,7 +76,8 @@ tap_thumb() {
   adb shell rm -f /sdcard/ui.xml
   adb shell uiautomator dump /sdcard/ui.xml
   bounds=$(adb shell cat /sdcard/ui.xml | tr '>' '\n' | grep 'id/icon_thumb"' | head -1 | sed -n 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]".*/\1 \2 \3 \4/p')
-  if [ -z "$bounds" ]; then echo "(opcional) sem miniatura no seletor"; return 0; fi
+  # "Recentes" vem vazio neste emulador: entra na pasta Downloads pelo menu do seletor.
+  if [ -z "$bounds" ]; then tap "Show roots"; tap "Downloads"; tap "smoke-foto.png"; return 0; fi
   set -- $bounds
   adb shell input tap $((($1 + $3) / 2)) $((($2 + $4) / 2))
   sleep 3
@@ -124,10 +125,10 @@ sleep 3
 alive "ao escolher a foto"
 shot editor
 adb shell input swipe 160 250 110 300 300
-tap "Girar" optional
+tap "Girar"
 alive "no ajuste da foto"
 shot editor-girado
-tap "Usar foto" optional
+tap "Usar foto"
 alive "ao usar a foto"
 shot perfil-com-foto
 tap "Ajustar foto" optional
@@ -158,6 +159,8 @@ adb shell appops set $pkg PROJECT_MEDIA allow > /dev/null 2>&1 || true
 adb shell am start -W -n $pkg/$pkg.MainActivity --es screenflow.action transmitir > /dev/null
 sleep 3
 shot tela-transmitir
+# Liga o microfone para o aviso ter os quatro botões.
+tap "Microfone"
 tap_scrolling "Começar a transmitir"
 tap "(Start now|Start|Iniciar agora)" optional
 sleep 5
@@ -166,7 +169,7 @@ shot transmitindo
 adb shell cmd statusbar expand-notifications
 sleep 3
 shot aviso
-tap "(Microfone|Mic mudo)" optional
+tap "(Microfone|Mic mudo)"
 alive "ao usar o microfone do aviso"
 shot aviso-mudo
 tap "(Pausar|Continuar)" optional
