@@ -57,16 +57,15 @@ public sealed class PlayerController : IAsyncDisposable
     public bool CanControl => ControlBlock is null;
 
     /// <summary>
-    /// Por que não dá para controlar o PC agora (null: dá). O controle remoto usa o mesmo protocolo do app do PC e só existe
-    /// na conexão direta (Tailscale, Radmin ou rede local): pelo servidor ele não existe, nem no PC.
+    /// Por que não dá para controlar o PC agora (null: dá). O controle remoto usa o mesmo protocolo do app do PC, direto ou
+    /// pelo servidor (2.0.3).
     /// </summary>
     public string? ControlBlock => ControlBlockFor(_target.ViaServer, _session?.IsSelfView == true, _session?.ControlAvailable == true, State == ConnectionState.Connected);
 
     public static string? ControlBlockFor(bool viaServer, bool selfView, bool hostSupports, bool connected)
-        => viaServer ? "O controle remoto só funciona na conexão direta (Tailscale, Radmin ou rede local). Pelo servidor ele não existe: os comandos não passam por ele. Para controlar, salve o PC pelo endereço da VPN em Computadores."
-        : selfView ? "Você está vendo a própria tela: não há o que controlar."
+        => selfView ? "Você está vendo a própria tela: não há o que controlar."
         : !connected ? "Espere conectar para pedir o controle."
-        : !hostSupports ? "Este computador não oferece controle remoto (atualize o ScreenFlow nele)."
+        : !hostSupports ? (viaServer ? "Pelo servidor, o controle precisa do ScreenFlow 2.0.3 ou mais novo no computador e no servidor." : "Este computador não oferece controle remoto (atualize o ScreenFlow nele).")
         : null;
 
     /// <summary>O que o computador respondeu ao pedido, em português (o protocolo manda um código curto).</summary>
@@ -76,6 +75,7 @@ public sealed class PlayerController : IAsyncDisposable
         ControlGrantMessage.NoteDenied => "A pessoa do computador recusou o controle.",
         ControlGrantMessage.NoteNotAllowed => "Seu cargo ou este aparelho não pode pedir controle remoto neste computador.",
         ControlGrantMessage.NoteNoGamepadDriver => "Mouse e teclado liberados. O controle de jogo precisa do driver no PC.",
+        "key-changed" => "A resposta não veio da chave que este celular conhece deste computador. Nada foi enviado.",
         var other => other,
     };
 
@@ -100,6 +100,7 @@ public sealed class PlayerController : IAsyncDisposable
         var session = new ViewerSession(options)
         {
             OpenDecoder = decoder,
+            Identity = _app.Signer,
             HostKeys = _app.HostKeys,
             ExpectedHostKey = _target is { Person: { } id, Room: { } known } ? known.SigningKeyOf(id) : null,
             PinProvider = wrong => prompts.AskPinAsync(_target.Name, wrong, _target.ViaServer),

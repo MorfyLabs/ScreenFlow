@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using ScreenFlow.Core.Control;
 using ScreenFlow.Core.Media;
 using ScreenFlow.Core.Protocol;
@@ -54,6 +55,50 @@ public class PhoneControlTests
         await b.Until(_ => !player.Controlling, "o corte chegar");
         Assert.Null(a.Do(() => a.Core.Live.ControllerName));
         Assert.True(touch.Resets > 0);
+    }
+
+    [ServerFact]
+    public async Task Control_also_works_through_the_vps_server()
+    {
+        var port = Net.FreePort();
+        var data = Directory.CreateTempSubdirectory("sf-servidor-").FullName;
+        using var server = Process.Start(new ProcessStartInfo(ServerFactAttribute.Path!, ["--nome", "Casa", "--senha", "segredo123", "--endereco", "127.0.0.1", "--porta", port.ToString(), "--pasta", data]) { RedirectStandardOutput = true, RedirectStandardError = true })!;
+        try
+        {
+            await using var a = new Phone("Ana"); await using var b = new Phone("Beto");
+            foreach (var phone in new[] { a, b }) phone.Do(phone.Core.Start);
+            await Task.Delay(500);
+            foreach (var phone in new[] { a, b }) await phone.DoAsync(() => phone.Core.SetServerAsync($"127.0.0.1:{port}", "segredo123"));
+            await a.Until(c => c.Local.Peer(b.Core.Self) is not null, "os dois no servidor");
+            var touch = new FakeTouch();
+            var requests = new ConcurrentQueue<RemoteControlRequest>();
+            a.Core.Live.Touch = touch;
+            a.Core.Live.ControlRequested += requests.Enqueue;
+            a.Do(() => { a.Core.Settings.ApproveEachViewer = false; a.Core.Settings.TransmitViaServer = true; });
+            Assert.Null(await a.DoAsync(() => a.Core.Live.StartAsync(new LiveSetup(StreamMode.Screen, new FakeVideo(), null, [new EncoderInfo("teste", VideoCodec.H264, true, 4096, 4096)]))));
+            await b.Until(c => c.Computers.Now().Any(x => x.Target.ViaServer), "a transmissão pelo servidor aparecer");
+            var target = b.Do(() => b.Core.Computers.Now().First(x => x.Target.ViaServer).Target);
+            var player = await b.DoAsync(() => b.Core.WatchAsync(target));
+            b.Do(() => player.Start(r => new FakeDecoder(r), [VideoCodec.H264], 1920, 1080, 60, new AppTests.Prompts()));
+            await b.Until(_ => player.HasPicture && player.CanControl, "poder pedir o controle pelo servidor");
+
+            Assert.Null(await b.DoAsync(() => player.RequestControlAsync()));
+            await a.Until(_ => !requests.IsEmpty, "o pedido chegar pelo servidor");
+            Assert.Contains("código", requests.First().Name);
+            a.Do(() => a.Core.Live.AnswerControl(requests.First().ViewerId, true));
+            await b.Until(_ => player.Controlling, "o controle ser liberado");
+            b.Do(() => { player.Touch.MoveTo(0.5, 0.5); player.Touch.Button(RemoteInputEvent.MouseButtonLeft, true); player.Touch.Button(RemoteInputEvent.MouseButtonLeft, false); });
+            await a.Until(_ => touch.Events.Count(e => e.Kind == RemoteInputKind.MouseButton) >= 2, "o toque chegar pelo servidor");
+
+            // Mais que o limite de silêncio: os sinais mantêm o canal.
+            await Task.Delay(5000);
+            Assert.True(b.Do(() => player.Controlling));
+            Assert.NotNull(a.Do(() => a.Core.Live.ControllerName));
+
+            a.Do(a.Core.Live.CutControl);
+            await b.Until(_ => !player.Controlling, "o corte chegar pelo servidor");
+        }
+        finally { server.Kill(); await server.WaitForExitAsync(); }
     }
 
     [Fact]
