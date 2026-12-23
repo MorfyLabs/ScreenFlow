@@ -125,8 +125,11 @@ jobs:
         with:
           api-level: 34
           arch: x86_64
-          target: google_apis
+          # Imagem sem os apps do Google: a google_apis travava o emulador logo ao abrir o app (muitos serviços juntos).
+          target: default
           ram-size: 4096M
+          cores: 4
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -feature -Vulkan
           disable-animations: true
           script: sh android/smoke-test.sh
       - uses: actions/upload-artifact@v4

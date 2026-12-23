@@ -2,14 +2,25 @@
 # Abre o APK num emulador, passa pelas cinco abas, sai, volta e confere se o app continua de pé (pega o "abre e fecha").
 set -u
 pkg=com.morfy3d.screenflow
+# Logo após ligar o Android ainda está iniciando os próprios serviços.
+sleep 30
 adb install -r ScreenFlow-Android.apk || exit 1
 adb logcat -c
 # Gravado ao vivo: se o emulador morrer, sobra o log até aquele instante.
 adb logcat > logcat.txt 2>&1 &
 
 # O emulador às vezes morre sozinho; sem isto o teste ficava esperando até o limite do job.
+responds() {
+  for attempt in 1 2 3; do
+    timeout 30 adb shell true > /dev/null 2>&1 && return 0
+    echo "(o emulador não respondeu, tentativa $attempt: reconectando)"
+    adb reconnect offline > /dev/null 2>&1
+    timeout 30 adb wait-for-device > /dev/null 2>&1
+  done
+  return 1
+}
 device_ok() {
-  if ! timeout 20 adb shell true > /dev/null 2>&1; then
+  if ! responds; then
     echo "FALHA: o emulador morreu ($1)."
     echo "--- processo do emulador:"; pgrep -af qemu-system || echo "não está mais rodando"
     echo "--- sistema do runner:"; sudo -n dmesg 2>/dev/null | grep -iE "qemu|segfault|out of memory|oom|killed process" | tail -15
