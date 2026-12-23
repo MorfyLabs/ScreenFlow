@@ -105,6 +105,8 @@ pub enum ChatAction {
     RemoveAttachment,
     OpenImage(String),
     ImageMenu(String),
+    /// O menu de um cartão vem a seguir: ele está nesta mensagem.
+    CardOf(String),
     /// Pedir de novo uma imagem que não chegou (o arquivo dela).
     RetryImage(String),
     /// Abrir um endereço no navegador.

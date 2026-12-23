@@ -332,6 +332,7 @@ impl App {
                 let favorite = saved.as_ref().is_some_and(|id| self.stickers.is_favorite(id));
                 let (one, other) = (id.to_owned(), id.to_owned());
                 let mut menu = MenuRows::default();
+                self.card_quote_items(&mut menu);
                 menu.item_if(ready, if favorite { "Tirar das favoritas" } else { "Favoritar" }, "", move |app, _| app.favorite_chat_sticker(&one, !favorite));
                 menu.item_if(ready, "Salvar num pacote…", "", move |app, ctx| {
                     let saved = app.library_id(&other);

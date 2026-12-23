@@ -657,6 +657,8 @@ pub fn as_room_message(record: &DirectRecord, author: &str) -> RoomChatMessage {
     message.file.clone_from(&record.file);
     message.voice.clone_from(&record.voice);
     message.sticker.clone_from(&record.sticker);
+    message.reply.clone_from(&record.reply);
+    message.forwarded = record.forwarded;
     message
 }
 

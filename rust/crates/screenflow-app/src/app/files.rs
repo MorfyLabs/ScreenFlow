@@ -743,8 +743,10 @@ impl App {
             FileAct::Menu => {
                 let mut menu = MenuRows::default();
                 let (show, stop, hash) = (share.to_owned(), share.to_owned(), item.file.hash.clone());
-                menu.item_if(item.local().is_some(), "Mostrar na pasta", "\u{E838}", move |app, _| app.show_file(&show));
-                if item.mine && !item.stopped && item.shared.is_some() {
+                let (mine, stopped, shared, local) = (item.mine, item.stopped, item.shared.is_some(), item.local().is_some());
+                self.card_quote_items(&mut menu);
+                menu.item_if(local, "Mostrar na pasta", "\u{E838}", move |app, _| app.show_file(&show));
+                if mine && !stopped && shared {
                     menu.item("Parar de compartilhar", "\u{E711}", move |app, ctx| app.file_action(ctx, &stop, FileAct::Stop));
                 }
                 menu.item("Copiar o nome", "\u{E8C8}", move |app, ctx| app.copy_text(ctx, name, "Nome copiado."));

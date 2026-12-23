@@ -511,7 +511,7 @@ pub struct Message {
     /// Um link que toca aqui dentro (YouTube, TikTok…).
     pub embed: Option<Box<EmbedCard>>,
     pub reactions: Vec<Reaction>,
-    /// Dá para reagir e responder (só nos canais).
+    /// Dá para reagir (só nos canais; responder vale em toda conversa).
     pub can_react: bool,
     pub pinned: bool,
     pub mentions_me: bool,

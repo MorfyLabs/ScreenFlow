@@ -1,7 +1,7 @@
 //! Uma mensagem da conversa: quem mandou, a resposta, o texto com os links, a imagem, o convite e as reações.
 
 use super::file::FileBox;
-use super::{ChatAction, FileAct, delivery_text, g, layout, sticker, strips, voice};
+use super::{ChatAction, FileAct, StickerAct, VoiceAct, delivery_text, g, layout, sticker, strips, voice};
 use crate::model::{EmbedCard, Message, Reaction, TextPart};
 use crate::sticker_art::ArtLook;
 use crate::theme::{Theme, tokens};
@@ -235,6 +235,7 @@ pub(super) fn show(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: 
         ui.painter().rect_filled(slot, 0.0, solid(theme, "SurfaceHover"));
     }
     let mut menu = response.secondary_clicked();
+    let first_action = actions.len();
     let mut y = slot.min.y;
     if message.show_header {
         header(ui, theme, gradients, pos2(left, y), message, actions);
@@ -290,6 +291,12 @@ pub(super) fn show(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: 
         sticker::show(ui, theme, gradients, Rect::from_min_size(pos2(left, y + 2.0), size), card, actions);
         y += 2.0 + size.y + 6.0;
     }
+    let card_menu = actions[first_action..].iter().position(|action| {
+        matches!(action, ChatAction::File(_, FileAct::Menu) | ChatAction::Voice(_, VoiceAct::Menu) | ChatAction::Sticker(_, StickerAct::Menu))
+    });
+    if let Some(at) = card_menu {
+        actions.insert(first_action + at, ChatAction::CardOf(message.id.clone()));
+    }
     if let Some(delivery) = message.delivery {
         let (mark, label, hint) = delivery_text(delivery);
         let cy = y + 8.0;
@@ -303,11 +310,11 @@ pub(super) fn show(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: 
             actions.push(ChatAction::ToggleReaction(message.id.clone(), chip.reaction.index));
         }
     }
-    // As ferramentas ao passar o mouse: reagir e responder.
-    if hovered && message.can_react {
+    // As ferramentas ao passar o mouse: reagir (só nos canais) e responder.
+    if hovered {
         let react = Rect::from_min_size(pos2(rect.max.x - 26.0 - 60.0, slot.min.y - 2.0), vec2(30.0, 30.0));
         let reply_button = react.translate(vec2(30.0, 0.0));
-        if widgets::icon_button(ui, theme, react, g::EMOJI, 13.0, "Reagir com um emoji").clicked() {
+        if message.can_react && widgets::icon_button(ui, theme, react, g::EMOJI, 13.0, "Reagir com um emoji").clicked() {
             actions.push(ChatAction::React(message.id.clone()));
         }
         if widgets::icon_button(ui, theme, reply_button, g::REPLY, 13.0, "Responder").clicked() {

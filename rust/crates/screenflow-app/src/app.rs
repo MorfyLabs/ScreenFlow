@@ -140,6 +140,8 @@ pub struct App {
     drafts: HashMap<Uuid, chat::Compose>,
     /// O que ficou escrito em cada servidor (nada: a sala da rede).
     server_drafts: HashMap<Option<Uuid>, chat::Compose>,
+    /// A mensagem do cartão cujo menu vai abrir (áudio, figurinha, arquivo).
+    card_message: Option<String>,
     /// O que está pronto para mandar no canal e na conversa privada abertos.
     compose: [chat::Compose; 2],
     pictures: chat::ChatPictures,
@@ -300,6 +302,7 @@ impl App {
             direct,
             drafts: HashMap::new(),
             server_drafts: HashMap::new(),
+            card_message: None,
             compose: Default::default(),
             pictures: Default::default(),
             files,
