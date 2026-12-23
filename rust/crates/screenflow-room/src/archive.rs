@@ -211,7 +211,7 @@ fn sticker_json(sticker: &ChatSticker) -> String {
     )
 }
 
-fn reply_json(reply: &ChatReply) -> String {
+pub(crate) fn reply_json(reply: &ChatReply) -> String {
     format!(
         "{{\"AuthorId\":{},\"MessageId\":{},\"AuthorName\":{},\"Snippet\":{},\"IsValid\":{}}}",
         guid_text(reply.author_id),
@@ -251,6 +251,9 @@ pub fn entry_line(message: &RoomChatMessage) -> String {
     }
     if let Some(reply) = message.reply.as_ref().filter(|r| r.is_valid()) {
         out.push_str(&format!(",\"rp\":{}", reply_json(reply)));
+    }
+    if message.forwarded {
+        out.push_str(",\"fw\":true");
     }
     out.push_str(",\"d\":false}");
     out
@@ -337,6 +340,7 @@ fn read_entry(line: &str) -> Read<Option<ArchiveEntry>> {
     message.voice = voice.filter(|v| v.is_valid() && v.key.is_none());
     message.sticker = sticker.filter(|s| s.is_valid() && s.key.is_none());
     message.reply = reply.filter(|r| r.is_valid());
+    message.forwarded = object.get("fw").and_then(Value::as_bool).unwrap_or(false);
     Ok(Some(ArchiveEntry::Message(Some(Box::new(message)))))
 }
 

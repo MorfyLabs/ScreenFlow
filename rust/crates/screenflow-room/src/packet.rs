@@ -284,6 +284,8 @@ pub struct RoomChatMessage {
     pub voice: Option<ChatVoice>,
     pub sticker: Option<ChatSticker>,
     pub reply: Option<ChatReply>,
+    /// (2.0.4) Veio de outra conversa.
+    pub forwarded: bool,
 }
 
 impl RoomChatMessage {
@@ -301,6 +303,7 @@ impl RoomChatMessage {
             voice: None,
             sticker: None,
             reply: None,
+            forwarded: false,
         }
     }
 
@@ -835,6 +838,9 @@ fn encode_extras(message: &RoomChatMessage) -> Vec<u8> {
     if let Some(reply) = message.reply.as_ref().filter(|r| r.is_valid()) {
         attachments::fields::write(&mut fields, attachments::REPLY_FIELD, &attachments::encode_reply(reply));
     }
+    if message.forwarded {
+        attachments::fields::write(&mut fields, attachments::FORWARD_FIELD, &[]);
+    }
     fields
 }
 
@@ -844,6 +850,7 @@ struct Extras {
     voice: Option<ChatVoice>,
     sticker: Option<ChatSticker>,
     reply: Option<ChatReply>,
+    forwarded: bool,
 }
 
 /// Lê os campos novos; os que esta versão não conhece são pulados.
@@ -882,6 +889,7 @@ fn read_extras(data: &[u8]) -> Option<Extras> {
                     extras.reply = Some(reply);
                 }
             }
+            attachments::FORWARD_FIELD => extras.forwarded = true,
             _ => {}
         }
         offset += size;
@@ -956,6 +964,7 @@ pub fn read_chat(body: &[u8]) -> Option<RoomChatMessage> {
         message.voice = extras.voice;
         message.sticker = extras.sticker;
         message.reply = extras.reply;
+        message.forwarded = extras.forwarded;
     }
     Some(message)
 }

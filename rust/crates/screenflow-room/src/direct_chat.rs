@@ -434,6 +434,8 @@ impl<T: DirectTransport> DirectChat<T> {
             file,
             voice,
             sticker,
+            reply: payload.reply.clone().filter(|r| r.is_valid()),
+            forwarded: payload.forwarded,
             ..DirectRecord::new((self.new_id)(), self.self_id, now, text)
         };
         self.store.append(peer, &record);
@@ -573,6 +575,8 @@ impl<T: DirectTransport> DirectChat<T> {
             file: payload.file,
             voice: payload.voice,
             sticker: payload.sticker,
+            reply: payload.reply,
+            forwarded: payload.forwarded,
             ..DirectRecord::new(id, sender, time, payload.text)
         };
         self.store.append(sender, &record);
@@ -712,6 +716,8 @@ impl<T: DirectTransport> DirectChat<T> {
             sticker: record.sticker.clone(),
             friend: record.friend,
             call: None,
+            reply: record.reply.clone(),
+            forwarded: record.forwarded,
         };
         let body = direct::seal_message(&pair, self.self_id, peer, record.id, record.time.to_unix_ms(), &payload);
         let sent = match direct::direct_packet(self.self_id, &body) {
