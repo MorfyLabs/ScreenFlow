@@ -60,6 +60,17 @@ tap() {
   adb shell input tap $((($1 + $3) / 2)) $((($2 + $4) / 2))
   sleep 3
 }
+# Rola a tela até o texto aparecer e toca nele (o emulador é pequeno).
+tap_scrolling() {
+  for try in 1 2 3 4 5 6; do
+    adb shell rm -f /sdcard/ui.xml
+    adb shell uiautomator dump /sdcard/ui.xml
+    adb shell cat /sdcard/ui.xml | grep -qE "(text|content-desc)=\"$1\"" && break
+    adb shell input swipe 160 480 160 220 300
+    sleep 1
+  done
+  tap "$1"
+}
 # A primeira miniatura do seletor do Android (ela não tem nome na tela).
 tap_thumb() {
   adb shell rm -f /sdcard/ui.xml
@@ -102,6 +113,7 @@ done
 # Foto de perfil: escolhe uma imagem (um print do próprio emulador) e passa pelo ajuste.
 adb shell screencap -p /sdcard/Download/smoke-foto.png
 adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/smoke-foto.png > /dev/null
+adb shell content call --uri content://media --method scan_volume --arg external_primary > /dev/null 2>&1 || true
 tap "Seu perfil" optional
 tap "Trocar foto" optional
 shot seletor
@@ -142,9 +154,11 @@ grep "Bound services" acessibilidade.txt | grep -q "controlar o celular pelo PC\
 adb shell pm grant $pkg android.permission.POST_NOTIFICATIONS > /dev/null 2>&1 || true
 adb shell pm grant $pkg android.permission.RECORD_AUDIO > /dev/null 2>&1 || true
 adb shell appops set $pkg PROJECT_MEDIA allow > /dev/null 2>&1 || true
-tap "Início" optional
-tap "Transmitir" optional
-tap "Começar a transmitir"
+# Abre a tela de transmitir pelo mesmo caminho do aviso "Transmitir de novo".
+adb shell am start -W -n $pkg/$pkg.MainActivity --es screenflow.action transmitir > /dev/null
+sleep 3
+shot tela-transmitir
+tap_scrolling "Começar a transmitir"
 tap "(Start now|Start|Iniciar agora)" optional
 sleep 5
 alive "ao começar a transmitir"
