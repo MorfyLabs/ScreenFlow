@@ -682,6 +682,12 @@ public sealed partial class HostSession : IAsyncDisposable
                 case KeyframeRequestMessage request:
                     if (request.Track == VideoTrack.Camera) _cameraKeyframeRequested = true;
                     else _keyframeRequested = true;
+                    // Fica no registro do aparelho: é a pista de que a imagem quebrou por pacotes que se perderam no caminho.
+                    if (Environment.TickCount64 - viewer.LastKeyframeLog > 5000)
+                    {
+                        viewer.LastKeyframeLog = Environment.TickCount64;
+                        Log.Info($"{viewer.Name} pediu uma imagem nova ({request.Reason}). Perda no último segundo: {viewer.LastStats?.LossRate ?? 0:P1}.");
+                    }
                     break;
                 case BandwidthTestResultMessage result:
                     Log.Info($"Teste de banda até {viewer.Name}: {result.ReceivedMbps:0.0} Mbps, perda {result.LossRate:P1}");
@@ -910,7 +916,11 @@ public sealed partial class HostSession : IAsyncDisposable
     /// com uns 968×2150 (os mesmos pixels), e não com 486×1080.
     /// </summary>
     internal static (int Width, int Height) FitOutput(Resolution resolution, int sourceWidth, int sourceHeight)
-        => resolution.FitToPixels(sourceWidth, sourceHeight);
+    {
+        // Múltiplos de 16: com medidas "quebradas" (ex.: 644 px) o codificador de alguns celulares entrega imagem com defeito.
+        var (width, height) = resolution.FitToPixels(sourceWidth, sourceHeight);
+        return (Math.Max(16, width & ~15), Math.Max(16, height & ~15));
+    }
 
     /// <summary>O que este host entende: tudo menos ser controlado.</summary>
     private static IEnumerable<string> HostFeatures => StreamModes.HostFeatures.Where(f => f != StreamModes.HostFeatureRemoteInput);
@@ -1381,6 +1391,7 @@ public sealed partial class HostSession : IAsyncDisposable
         public SocketAddress MediaAddress { get; }
         public string Address { get; }
         public PacketCipher Cipher { get; }
+        public long LastKeyframeLog;
 
         /// <summary>O Hello de quem assiste. Do servidor, muda quando muda quem assiste por ele (<see cref="AudienceMessage"/>).</summary>
         public HelloMessage Hello

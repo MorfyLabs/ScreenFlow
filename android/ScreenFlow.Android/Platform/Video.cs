@@ -215,6 +215,8 @@ public sealed class SurfaceEncoder : IVideoEncoding
         // Tela parada não gera quadros: repete o último para quem entra agora receber imagem.
         format.SetLong("repeat-previous-frame-after", 100_000);
         format.SetInteger("priority", 0);
+        // Sem quadros B: cada quadro sai na ordem em que entrou (ao vivo, reordenar só atrapalha quem assiste).
+        format.SetInteger("max-bframes", 0);
         _codec = MediaCodec.CreateByCodecName(settings.EncoderName)!;
         try
         {
@@ -232,7 +234,7 @@ public sealed class SurfaceEncoder : IVideoEncoding
     private void Drain()
     {
         var info = new MediaCodec.BufferInfo();
-        byte[] config = [];
+        var frames = new EncodedFrameAssembler();
         try
         {
             while (!_stop)
@@ -241,22 +243,16 @@ public sealed class SurfaceEncoder : IVideoEncoding
                 if (index < 0) continue;
                 var buffer = _codec.GetOutputBuffer(index)!;
                 var keyframe = (info.Flags & MediaCodecBufferFlags.KeyFrame) != 0;
-                if (info.Size > 0)
+                var data = new byte[Math.Max(0, info.Size)];
+                if (data.Length > 0)
                 {
-                    var data = new byte[info.Size];
                     buffer.Position(info.Offset);
-                    buffer.Get(data, 0, info.Size);
-                    if ((info.Flags & MediaCodecBufferFlags.CodecConfig) != 0) config = data;
-                    else
-                    {
-                        // Cada quadro-chave leva o SPS/PPS: quem entra no meio consegue abrir.
-                        if (keyframe && config.Length > 0 && !data.AsSpan().StartsWith(config)) data = [.. config, .. data];
-                        _codec.ReleaseOutputBuffer(index, false);
-                        _onPacket(new EncodedPacket(data, keyframe, MediaClock.NowUs));
-                        continue;
-                    }
+                    buffer.Get(data, 0, data.Length);
                 }
+                var config = (info.Flags & MediaCodecBufferFlags.CodecConfig) != 0;
+                var partial = (info.Flags & (MediaCodecBufferFlags)8 /* BUFFER_FLAG_PARTIAL_FRAME */) != 0;
                 _codec.ReleaseOutputBuffer(index, false);
+                if (frames.Add(data, keyframe, config, partial) is { } frame) _onPacket(new EncodedPacket(frame.Data, frame.Keyframe, MediaClock.NowUs));
             }
         }
         catch (Exception exception)
