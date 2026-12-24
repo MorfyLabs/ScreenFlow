@@ -5,6 +5,7 @@
 //! controles virtuais implementa [`host::InputInjector`] e [`host::VirtualPadFactory`].
 
 pub mod area;
+pub mod clipboard;
 pub mod event;
 pub mod gate;
 pub mod host;
@@ -12,3 +13,4 @@ pub mod mapping;
 pub mod pads;
 pub mod palette;
 pub mod requests;
+pub mod shortcut;

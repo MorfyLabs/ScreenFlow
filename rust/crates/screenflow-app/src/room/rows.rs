@@ -570,6 +570,14 @@ impl Conversation {
         Some(self.messages.remove(index))
     }
 
+    /// (2.1.2) A mensagem com o texto novo no lugar da antiga.
+    pub fn replace(&mut self, message: &RoomChatMessage) {
+        if let Some(old) = self.messages.iter_mut().find(|m| m.author_id == message.author_id && m.message_id == message.message_id) {
+            old.text.clone_from(&message.text);
+            old.edited = message.edited;
+        }
+    }
+
     pub fn find(&self, author: Uuid, message_id: u64) -> Option<&RoomChatMessage> {
         self.messages.iter().find(|m| m.author_id == author && m.message_id == message_id)
     }
@@ -655,6 +663,7 @@ pub fn message_rows(messages: &[RoomChatMessage], me: Uuid, name: &str, clock: &
                 image_id: message.image.as_ref().map(|i| i.id.clone()).unwrap_or_default(),
                 image_info: message.image.as_ref().map(|i| image_info(i.width, i.height, i.size as usize)).unwrap_or_default(),
                 forwarded: message.forwarded,
+                edited: message.edited,
                 reply: message.reply.as_ref().filter(|r| r.is_valid()).map(|r| {
                     let snippet = if r.snippet.is_empty() { "Mensagem sem texto".to_owned() } else { r.snippet.clone() };
                     (r.author_name.clone(), snippet)

@@ -473,6 +473,17 @@ impl ChatHistory {
         self.ids.contains(&(author, id))
     }
 
+    /// (2.1.2) Troca o texto. Devolve a mensagem nova, ou nada se não está aqui ou não mudou.
+    pub fn edit(&mut self, author: Uuid, id: u64, text: &str) -> Option<RoomChatMessage> {
+        let message = self.messages.iter_mut().find(|m| m.author_id == author && m.message_id == id)?;
+        if message.text == text {
+            return None;
+        }
+        message.text = text.to_string();
+        message.edited = true;
+        Some(message.clone())
+    }
+
     /// Tira a mensagem do histórico e lembra que ela foi excluída (se ainda não chegou, não entra quando chegar).
     pub fn remove(&mut self, author: Uuid, id: u64) -> Option<RoomChatMessage> {
         let key = (author, id);

@@ -20,6 +20,7 @@ use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::Instant;
 use uuid::Uuid;
+use crate::clipboard::{Assembler, Clip};
 
 /// Executa no Windows os eventos que a porta deixou passar.
 pub trait InputInjector: Send + Sync {
@@ -39,6 +40,17 @@ pub trait InputInjector: Send + Sync {
     /// (2.1.1) O mouse à parte de `pointer`, em `at` (a mesma escala de [`Self::cursor_position`]). Só é chamado com
     /// [`Self::separate_mice`] verdadeiro.
     fn virtual_mouse(&self, _pointer: Uuid, _at: (u16, u16), _action: VirtualMouse) -> Result<(), String> {
+        Ok(())
+    }
+
+    /// (2.1.2) O teclado à parte de `pointer`: as teclas vão para a janela em que ele clicou por último. Só é chamado com
+    /// [`Self::separate_mice`] verdadeiro.
+    fn virtual_key(&self, _pointer: Uuid, e: &RemoteInputEvent) -> Result<(), String> {
+        self.inject(e)
+    }
+
+    /// (2.1.2) Põe na área de transferência o que `pointer` copiou no PC dele e cola onde ele está.
+    fn paste(&self, _pointer: Uuid, _clip: Clip) -> Result<(), String> {
         Ok(())
     }
 }
@@ -153,6 +165,8 @@ struct Entry {
     pointer_y: u16,
     /// (2.1.1) Os botões apertados no mouse à parte dela (um bit por botão). Não disputa com os das outras pessoas.
     virtual_held: u32,
+    /// (2.1.2) O colar que está chegando.
+    paste: Assembler,
 }
 
 impl Entry {
@@ -172,6 +186,7 @@ impl Entry {
             pointer_x: 0,
             pointer_y: 0,
             virtual_held: 0,
+            paste: Assembler::default(),
         }
     }
 
@@ -487,6 +502,11 @@ impl State {
             RemoteInputKind::Wheel => {
                 if entry.has_pointer && !ctx.no_area_now() {
                     ctx.virtual_mouse(entry, VirtualMouse::Wheel { delta: e.delta, horizontal: e.horizontal });
+                }
+            }
+            RemoteInputKind::Key => {
+                if let Err(message) = ctx.injector.virtual_key(entry.id, e) {
+                    log::warn(&format!("Controle remoto: {message}"));
                 }
             }
             _ => return false,
@@ -971,6 +991,29 @@ impl RemoteControlHost {
         }
         state.entries.put_back(entry);
         accepted.len()
+    }
+
+    /// (2.1.2) Um pedaço do que esta pessoa vai colar. Só com o teclado liberado.
+    pub fn clipboard(&self, viewer_id: Uuid, chunk: &[u8], now_ms: i64, member: Option<Uuid>) {
+        if !self.authority.may_request_remote_control(member) {
+            self.forget(viewer_id);
+            return;
+        }
+        let clip = {
+            let mut state = self.lock();
+            let Some(entry) = state.entries.get_mut(viewer_id) else { return };
+            if !entry.gate.scope().has(RemoteControlScope::KEYBOARD) || entry.expires_at_ms.is_some_and(|until| now_ms >= until) {
+                entry.paste = Assembler::default();
+                return;
+            }
+            entry.last_input_ms = now_ms;
+            entry.paste.push(chunk)
+        };
+        if let Some(clip) = clip
+            && let Err(message) = self.injector.paste(viewer_id, clip)
+        {
+            log::warn(&format!("Controle remoto: {message}"));
+        }
     }
 
     /// (1.7.6) Chamado a cada segundo: devolve o ponteiro real de quem ficou com ele sem motivo e corta, por inteiro, as

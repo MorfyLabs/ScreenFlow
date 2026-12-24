@@ -189,6 +189,7 @@ struct Separate {
     real: Arc<Mutex<Vec<RemoteInputEvent>>>,
     #[allow(clippy::type_complexity)]
     mice: Arc<Mutex<Vec<(Uuid, (u16, u16), VirtualMouse)>>>,
+    keys: Arc<Mutex<Vec<(Uuid, u16, bool)>>>,
 }
 
 impl InputInjector for Separate {
@@ -203,6 +204,11 @@ impl InputInjector for Separate {
 
     fn virtual_mouse(&self, pointer: Uuid, at: (u16, u16), action: VirtualMouse) -> Result<(), String> {
         self.mice.lock().unwrap().push((pointer, at, action));
+        Ok(())
+    }
+
+    fn virtual_key(&self, pointer: Uuid, e: &RemoteInputEvent) -> Result<(), String> {
+        self.keys.lock().unwrap().push((pointer, e.virtual_key, e.down));
         Ok(())
     }
 }
@@ -267,4 +273,28 @@ fn a_separate_mouse_never_leaves_a_button_stuck() {
     host.apply(id(3), &[RemoteInputEvent::mouse_move(2000, 2000), RemoteInputEvent::mouse_button(1, true)], 40, None);
     assert!(injector.mice.lock().unwrap().len() == 1);
     assert!(injector.real.lock().unwrap().iter().any(|e| e.kind == RemoteInputKind::MouseButton && e.down));
+}
+
+/// (2.1.2) Com os mouses separados, a tecla de cada um sai no nome dele, liberada na mão ou de uma vez, com ou sem o
+/// controle de jogo, e é solta ao cortar. No jeito antigo, vai direto.
+#[test]
+fn each_person_has_a_keyboard_of_their_own() {
+    let injector = Separate::default();
+    let host = RemoteControlHost::new(Box::new(injector.clone()), Box::new(Pads::default()), None, None);
+    host.grant(id(1), "Ana", RemoteControlScope::POINTER_OR_KEYS, None, None);
+    host.grant(id(2), "Bia", RemoteControlScope::ALL, None, None);
+    let key = |vk, down| RemoteInputEvent::key(vk, 30, down, false);
+    let take = || std::mem::take(&mut *injector.keys.lock().unwrap());
+
+    host.apply(id(1), &[key(0x41, true), key(0x41, false)], 10, None);
+    host.apply(id(2), &[key(0x42, true)], 20, None);
+    assert_eq!(take(), [(id(1), 0x41, true), (id(1), 0x41, false), (id(2), 0x42, true)]);
+    host.revoke(id(2), true);
+    assert_eq!(take(), [(id(2), 0x42, false)]);
+    assert!(injector.real.lock().unwrap().iter().all(|e| e.kind != RemoteInputKind::Key));
+
+    host.set_separate_mice(false);
+    host.apply(id(1), &[key(0x43, true)], 30, None);
+    assert!(take().is_empty());
+    assert!(injector.real.lock().unwrap().iter().any(|e| e.kind == RemoteInputKind::Key && e.virtual_key == 0x43));
 }

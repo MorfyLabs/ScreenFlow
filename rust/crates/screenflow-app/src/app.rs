@@ -241,6 +241,14 @@ impl App {
                 log::warn(&format!("O idioma não foi guardado: {error}"));
             }
         }
+        // (2.1.2) Quem estava no limite padrão antigo (20) passa a aceitar 1000; um número escolhido fica.
+        if store.current.max_viewers == 20 {
+            store.current.max_viewers = 1000;
+            if let Err(error) = store.save() {
+                log::warn(&format!("O limite de pessoas não foi guardado: {error}"));
+            }
+        }
+        apply_shortcuts(&store.current);
         // Só liga: nos testes, que dividem o processo, o padrão continua sendo português.
         if store.current.english {
             crate::i18n::set_english(true);
@@ -762,6 +770,7 @@ impl App {
                 let ports = |s: &screenflow_settings::settings::AppSettings| (s.media_port, s.control_port, s.discovery_port, s.file_port);
                 let (old_ports, file_port) = (ports(&self.store.current), self.store.current.file_port);
                 settings::merge(*settings, &mut self.store.current);
+                apply_shortcuts(&self.store.current);
                 if self.store.current.file_port != file_port {
                     let post = self.jobs.post();
                     self.files.listen(self.store.current.file_port, &post);
@@ -1024,6 +1033,12 @@ fn edge(screen: Rect, p: Pos2, border: f32) -> Option<ResizeDirection> {
         (_, _, _, true) => ResizeDirection::South,
         _ => return None,
     })
+}
+
+/// (2.1.2) Os atalhos de quem controla outro PC valem na hora.
+fn apply_shortcuts(settings: &screenflow_settings::settings::AppSettings) {
+    use screenflow_control::shortcut::{Shortcuts, set_current};
+    set_current(Shortcuts::from_saved(&settings.control_menu_shortcut, &settings.control_exit_shortcut, &settings.control_game_shortcut));
 }
 
 #[cfg(test)]

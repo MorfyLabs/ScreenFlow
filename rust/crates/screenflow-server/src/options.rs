@@ -10,7 +10,7 @@ use screenflow_room::room_state::MAX_PEERS;
 use screenflow_room::text;
 
 /// A versão que o servidor mostra e manda para os apps (a mesma do `screenflow-app`; o scripts/pack-rust.ps1 confere).
-pub const DISPLAY_VERSION: &str = "2.1.1";
+pub const DISPLAY_VERSION: &str = "2.1.2";
 pub const DEFAULT_CONTROL_PORT: i32 = 47810;
 pub const DEFAULT_MEDIA_PORT: i32 = 47811;
 pub const DEFAULT_ROOM_PORT: i32 = 47812;
@@ -76,7 +76,7 @@ impl ServerOptions {
             media_port: port(self.media_port, DEFAULT_MEDIA_PORT),
             room_port: port(self.room_port, DEFAULT_ROOM_PORT),
             max_streams: self.max_streams.clamp(1, 64),
-            max_viewers_per_stream: self.max_viewers_per_stream.clamp(1, 256),
+            max_viewers_per_stream: self.max_viewers_per_stream.clamp(1, 1000),
             max_members: self.max_members.clamp(2, MAX_PEERS as i32),
             ..self.clone()
         }
@@ -130,7 +130,7 @@ Uso: screenflow-servidor [opções]
   --porta N              Portas N (TCP), N+1 e N+2 (UDP) (padrão: {DEFAULT_CONTROL_PORT})
   --pasta PASTA          Onde guardar o chat, os canais e o log
   --max-transmissoes N   Transmissões ao mesmo tempo (padrão: 16)
-  --max-assistindo N     Pessoas assistindo cada transmissão (padrão: 64)
+  --max-assistindo N     Pessoas assistindo cada transmissão (padrão: 1000)
   --max-pessoas N        Pessoas na sala (padrão: 128, no máximo {MAX_PEERS})
   --detalhes             Log com mais detalhes
   --versao               Mostra a versão e sai

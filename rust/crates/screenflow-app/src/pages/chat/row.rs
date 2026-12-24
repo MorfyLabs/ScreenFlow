@@ -191,6 +191,9 @@ pub(super) fn show(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: 
     if message.show_header {
         height += 19.0 + 1.0;
     }
+    if message.edited {
+        height += FORWARDED;
+    }
     if message.forwarded {
         height += FORWARDED;
     }
@@ -272,6 +275,11 @@ pub(super) fn show(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: 
         let h = body.galley.size().y;
         menu |= body.show(ui, theme, pos2(left + 2.0, y), actions).secondary_clicked();
         y += h + 2.0;
+    }
+    if message.edited {
+        let cy = y + FORWARDED / 2.0;
+        widgets::text(ui, pos2(left, cy), Align2::LEFT_CENTER, "(editada)", font(11.0, Weight::Regular), solid(theme, "TextSubtle"));
+        y += FORWARDED;
     }
     if let Some(card) = &message.embed {
         let size = embed_size(card, width);

@@ -36,6 +36,9 @@ impl Serialize for RoomChatMessage {
         if self.forwarded {
             value["Forwarded"] = true.into();
         }
+        if self.edited {
+            value["Edited"] = true.into();
+        }
         value.serialize(serializer)
     }
 }
@@ -94,5 +97,6 @@ fn read(object: &Map<String, Value>) -> Read<RoomChatMessage> {
         message.reply = read_reply(reply)?.filter(|r| r.is_valid());
     }
     message.forwarded = object.get("Forwarded").and_then(Value::as_bool).unwrap_or(false);
+    message.edited = object.get("Edited").and_then(Value::as_bool).unwrap_or(false);
     Ok(message)
 }

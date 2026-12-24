@@ -19,6 +19,7 @@ const CONTROL_STAGE_GRANT: u8 = 7;
 const CONTROL_PING: u8 = 8;
 const CONTROL_ADMIN_POLL_START: u8 = 9;
 const CONTROL_ADMIN_POLL_VOTE: u8 = 10;
+const CONTROL_EDIT: u8 = 11;
 
 /// O texto mais longo de uma decisão de administrador (o motivo que aparece no chat).
 pub const MAX_DECREE_TEXT_BYTES: usize = 100;
@@ -57,6 +58,8 @@ pub enum ChatControlMessage {
     /// Digitando ou gravando num canal de texto (`None`: o canal padrão).
     Typing { activity: ChatActivity, channel: Option<String> },
     Delete { author: Uuid, message_id: u64, signature: Vec<u8> },
+    /// (2.1.2) Quem escreveu mudou o texto.
+    Edit { message_id: u64, time: i64, text: String, signature: Vec<u8> },
     PollStart { poll_id: Uuid, target: Uuid, started: i64, eligible: i32, signature: Vec<u8> },
     PollVote { poll_id: Uuid, target: Uuid, started: i64, yes: bool, key: Vec<u8>, signature: Vec<u8> },
     AdminPollStart { poll_id: Uuid, spec: AdminActionSpec, started: i64, eligible: i32, start_signature: Vec<u8>, vote_signature: Vec<u8>, text: String },
@@ -84,6 +87,17 @@ pub fn chat_control(sender: Uuid, message: &ChatControlMessage) -> Option<Vec<u8
                 channels::clean_name(RoomChannelKind::Text, channel.as_deref())
             };
             packet::write_short_string(&mut out, &channel, MAX_CHANNEL_BYTES);
+        }
+        Edit { message_id, time, text: new, signature } if signed(signature) => {
+            out.push(CONTROL_EDIT);
+            out.extend_from_slice(&message_id.to_be_bytes());
+            out.extend_from_slice(&time.to_be_bytes());
+            out.extend_from_slice(&u16::try_from(new.len()).ok()?.to_be_bytes());
+            out.extend_from_slice(new.as_bytes());
+            out.extend_from_slice(signature);
+            if out.len() > packet::MAXIMUM_SIZE {
+                return None;
+            }
         }
         Delete { author, message_id, signature } if signed(signature) => {
             out.push(CONTROL_DELETE);
@@ -197,6 +211,17 @@ pub fn read_chat_control(body: &[u8]) -> Option<ChatControlMessage> {
                 }
             }
             Some(Typing { activity, channel })
+        }
+        CONTROL_EDIT => {
+            if rest.len() < 18 + SIGNATURE_BYTES {
+                return None;
+            }
+            let length = usize::from(u16::from_be_bytes([rest[16], rest[17]]));
+            if rest.len() != 18 + length + SIGNATURE_BYTES {
+                return None;
+            }
+            let new = std::str::from_utf8(&rest[18..18 + length]).ok()?.to_string();
+            Some(Edit { message_id: u64_at(rest), time: u64_at(&rest[8..]) as i64, text: new, signature: rest[18 + length..].to_vec() })
         }
         CONTROL_DELETE => {
             if rest.len() != 24 + SIGNATURE_BYTES {
@@ -325,6 +350,16 @@ pub fn read_chat_control(body: &[u8]) -> Option<ChatControlMessage> {
 // ───────────────────────── O que se assina ─────────────────────────
 
 /// O que quem apaga uma mensagem assina: "SFDELETE1", quem apaga, o autor e o número da mensagem.
+pub fn edit_statement(author: Uuid, message_id: u64, time: i64, text: &str) -> Vec<u8> {
+    let mut data = Vec::with_capacity(7 + 16 + 16 + text.len());
+    data.extend_from_slice(b"SFEDIT1");
+    data.extend_from_slice(author.as_bytes());
+    data.extend_from_slice(&message_id.to_be_bytes());
+    data.extend_from_slice(&time.to_be_bytes());
+    data.extend_from_slice(text.as_bytes());
+    data
+}
+
 pub fn delete_statement(actor: Uuid, author: Uuid, message_id: u64) -> Vec<u8> {
     let mut data = Vec::with_capacity(9 + 16 + 16 + 8);
     data.extend_from_slice(b"SFDELETE1");

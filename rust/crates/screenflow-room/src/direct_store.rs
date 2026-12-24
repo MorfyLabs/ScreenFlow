@@ -103,6 +103,12 @@ pub struct DirectRecord {
     pub friend: FriendAction,
     pub reply: Option<ChatReply>,
     pub forwarded: bool,
+    /// (2.1.2) O texto foi mudado depois de mandado.
+    pub edited: bool,
+    /// (2.1.2) Numa mensagem sua: a pessoa já viu.
+    pub read: bool,
+    /// (2.1.2) Quem reagiu e com qual emoji.
+    pub reactions: Vec<(Uuid, u8)>,
 }
 
 impl DirectRecord {
@@ -121,6 +127,9 @@ impl DirectRecord {
             friend: FriendAction::None,
             reply: None,
             forwarded: false,
+            edited: false,
+            read: false,
+            reactions: Vec::new(),
         }
     }
 }
@@ -221,6 +230,16 @@ pub fn record_json(record: &DirectRecord) -> String {
     if record.forwarded {
         extra.push_str(",\"Forwarded\":true");
     }
+    if record.edited {
+        extra.push_str(",\"Edited\":true");
+    }
+    if record.read {
+        extra.push_str(",\"Read\":true");
+    }
+    if !record.reactions.is_empty() {
+        let list: Vec<String> = record.reactions.iter().map(|(who, emoji)| format!("{}:{emoji}", who.simple())).collect();
+        extra.push_str(&format!(",\"Reactions\":\"{}\"", list.join(",")));
+    }
     json.insert_str(json.len() - 1, &extra);
     json
 }
@@ -316,6 +335,13 @@ fn read_record(object: &Map<String, Value>) -> Read<DirectRecord> {
             None => None,
         },
         forwarded: object.get("Forwarded").and_then(Value::as_bool).unwrap_or(false),
+        edited: object.get("Edited").and_then(Value::as_bool).unwrap_or(false),
+        read: object.get("Read").and_then(Value::as_bool).unwrap_or(false),
+        reactions: object
+            .get("Reactions")
+            .and_then(Value::as_str)
+            .map(|list| list.split(',').filter_map(|one| one.split_once(':')).filter_map(|(who, emoji)| Some((Uuid::parse_str(who).ok()?, emoji.parse().ok()?))).collect())
+            .unwrap_or_default(),
     })
 }
 
@@ -503,6 +529,19 @@ impl DirectStore {
     pub fn remove(&mut self, peer: Uuid) {
         self.remove_locked(peer);
         self.save_contacts();
+    }
+
+    /// (2.1.2) Tira uma mensagem do histórico (todas as linhas dela).
+    pub fn erase(&mut self, peer: Uuid, author: Uuid, id: u64) {
+        let result = (|| -> io::Result<()> {
+            let history = self.history(peer).map_err(io::Error::other)?;
+            let mut kept = history.log.read_all(usize::MAX)?;
+            kept.retain(|record| !parse_record(record).is_some_and(|r| r.author == author && r.id == id));
+            history.log.rewrite(kept.iter().map(Vec::as_slice))
+        })();
+        if let Err(error) = result {
+            crate::log::warn(&format!("A mensagem apagada não saiu do histórico: {error}"));
+        }
     }
 
     /// Apaga só as mensagens da conversa, mantendo a pessoa (para quem é amigo).

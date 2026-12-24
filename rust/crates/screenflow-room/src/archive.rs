@@ -255,6 +255,9 @@ pub fn entry_line(message: &RoomChatMessage) -> String {
     if message.forwarded {
         out.push_str(",\"fw\":true");
     }
+    if message.edited {
+        out.push_str(",\"ed\":true");
+    }
     out.push_str(",\"d\":false}");
     out
 }
@@ -341,6 +344,7 @@ fn read_entry(line: &str) -> Read<Option<ArchiveEntry>> {
     message.sticker = sticker.filter(|s| s.is_valid() && s.key.is_none());
     message.reply = reply.filter(|r| r.is_valid());
     message.forwarded = object.get("fw").and_then(Value::as_bool).unwrap_or(false);
+    message.edited = object.get("ed").and_then(Value::as_bool).unwrap_or(false);
     Ok(Some(ArchiveEntry::Message(Some(Box::new(message)))))
 }
 
@@ -452,17 +456,25 @@ impl ChatArchive {
         let mut messages = Vec::new();
         {
             let mut saved = self.saved.lock().unwrap();
-            for message in read {
+            // De trás para a frente: de uma mensagem editada vale a última linha.
+            for message in read.into_iter().rev() {
                 let key = (message.author_id, message.message_id);
                 if deleted.contains(&key) || !saved.insert(key) {
                     continue;
                 }
                 messages.push(message);
             }
+            messages.reverse();
         }
         messages.sort_by_key(|m| m.time_ms);
         let skip = messages.len().saturating_sub(max);
         messages.into_iter().skip(skip).map(|m| RoomChatMessage { history: true, ..m }).collect()
+    }
+
+    /// (2.1.2) Grava o texto novo de uma mensagem já guardada.
+    pub fn edit(&self, message: &RoomChatMessage) {
+        self.saved.lock().unwrap().remove(&(message.author_id, message.message_id));
+        self.add(message, None);
     }
 
     /// Grava a mensagem (se ainda não estiver guardada). A imagem, se já estiver neste PC, vai junto.

@@ -1781,8 +1781,8 @@ Mede a banda até esta pessoa por 3 segundos	Measures bandwidth to this person f
 Até eu cortar	Until I cut it
 Controle remoto do seu PC	Remote control of your PC
 Quem você liberar mexe no seu PC como se estivesse na frente dele. Só entra sem perguntar quem você marcar em \"Sempre permitir\", e você corta quando quiser. Tecla de pânico (corta todo mundo, até o controle de jogo e com jogo em tela cheia): Ctrl+Alt+F12.	Whoever you allow uses your PC as if in front of it. Only those checked in \"Always allow\" join without asking, and you cut it whenever you want. Panic key (cuts everyone, even game controller and full-screen games): Ctrl+Alt+F12.
-Cada pessoa usa um mouse só dela (o seu ponteiro não se mexe)	Each person uses their own mouse (your pointer doesn't move)
-Jogos, a barra de tarefas e o menu Iniciar só atendem o mouse de verdade: para mexer neles, desmarque.	Games, the taskbar and the Start menu only obey the real mouse: to use them, uncheck.
+Cada pessoa usa mouse e teclado só dela	Each person uses their own mouse and keyboard
+Na barra de tarefas, no menu Iniciar e nos menus o ponteiro pula por um instante. Jogos só atendem o mouse de verdade.	On the taskbar, the Start menu and menus, the pointer jumps for a moment. Games only obey the real mouse.
 Mouse (seta própria)	Mouse (own pointer)
 Teclado	Keyboard
 Controle de jogo	Game controller
@@ -2655,3 +2655,31 @@ tela, câmera e áudio	screen, camera and audio
 tela e câmera	screen and camera
 tela e áudio	screen and audio
 câmera e áudio	camera and audio
+Menu do controle	Control menu
+parar de controlar	stop controlling
+Atalhos do controle remoto	Remote control shortcuts
+Valem enquanto você controla outro PC.	They work while you control another PC.
+Abrir o menu	Open the menu
+Parar de controlar	Stop controlling
+Modo de jogo do mouse	Mouse game mode
+Aperte as teclas…	Press the keys…
+Use Ctrl ou Alt com uma letra, número ou Home/End, ou uma tecla F sozinha. Esc cancela.	Use Ctrl or Alt with a letter, number or Home/End, or an F key alone. Esc cancels.
+Não deu para colar no outro PC: o que você copiou passa de 25 MB.	Could not paste on the other PC: what you copied is over 25 MB.
+Enviando para o outro PC… vai colar quando chegar.	Sending to the other PC… it will paste when it arrives.
+Cada ação precisa de um atalho diferente.	Each action needs a different shortcut.
+Editar a mensagem	Edit the message
+O texto novo aparece para todo mundo, marcado como editado.	Everyone sees the new text, marked as edited.
+(editada)	(edited)
+Excluir para os dois	Delete for both
+A mensagem some para você e para a outra pessoa. Quem já leu continua sabendo o que dizia.	The message disappears for you and for the other person. Whoever read it still knows what it said.
+Lida	Read
+A outra pessoa viu.	The other person has seen it.
+A mensagem não pode ficar vazia.	The message cannot be empty.
+Esta mensagem já não está na conversa.	This message is no longer in the conversation.
+Só dá para editar quando a outra pessoa está online.	You can only edit while the other person is online.
+Só dá para apagar para os dois quando a outra pessoa está online.	You can only delete for both while the other person is online.
+🔍 Buscar na conversa	🔍 Search this conversation
+Enter vai à mensagem anterior que bate; Esc limpa	Enter jumps to the previous match; Esc clears
+Nada encontrado nesta conversa.	Nothing found in this conversation.
+Só dá para reagir quando a outra pessoa está online.	You can only react while the other person is online.
+Nas conversas privadas só os emojis padrão.	Private conversations only support the standard emojis.

@@ -197,6 +197,21 @@ impl Space {
         }
     }
 
+    /// (2.1.2) Grava o texto novo no histórico deste servidor.
+    pub fn replace_in_history(&self, message: &RoomChatMessage) {
+        let Some(history) = &self.history else { return };
+        let mut all = history.load(usize::MAX);
+        let mut found = false;
+        for old in all.iter_mut().filter(|m| m.author_id == message.author_id && m.message_id == message.message_id) {
+            old.text.clone_from(&message.text);
+            old.edited = message.edited;
+            found = true;
+        }
+        if found && let Err(error) = history.replace_all(all.iter()) {
+            log::warn(&format!("A mensagem editada não foi para o histórico do servidor: {error}"));
+        }
+    }
+
     pub fn remove_from_history(&self, author: Uuid, message_id: u64) {
         let Some(history) = &self.history else { return };
         if let Err(error) = history.remove(|m| m.author_id == author && m.message_id == message_id) {

@@ -14,7 +14,8 @@ use crate::pictures::{self, Prepared};
 use crate::room::rows::{self, Clock, parse_message_id};
 use crate::room::spaces::Link;
 use crate::room::social;
-use crate::ui::dialog::Dialog;
+use crate::ui::dialog::{Dialog, Field};
+use crate::ui::form::Tile;
 use crate::ui::fonts::{Weight, font};
 use crate::ui::popover::Popover;
 use crate::ui::toast::ToastKind;
@@ -25,7 +26,7 @@ use screenflow_room::attachments::{ChatFile, ChatReply, ChatSticker, ChatVoice};
 use screenflow_room::blob::RoomBlobRef;
 use screenflow_room::control::{ChatActivity, REACTION_EMOJIS};
 use screenflow_room::direct::{self, DirectImage, DirectPayload};
-use screenflow_room::packet::{ChatImage, RoomChatMessage};
+use screenflow_room::packet::{ChatImage, MAX_TEXT_LENGTH, RoomChatMessage};
 use screenflow_room::{log, spaces, text};
 use std::collections::HashSet;
 use uuid::Uuid;
@@ -493,10 +494,31 @@ impl App {
         }
     }
 
+    /// (2.1.2) Busca na conversa privada: vai à mensagem mais nova que bate; Enter de novo, à anterior.
+    fn search_direct(&mut self) {
+        let enter = std::mem::take(&mut self.model.direct_chat.search_enter);
+        let chat = &mut self.model.direct_chat;
+        let query = chat.search.trim().to_lowercase();
+        if query.chars().count() < 2 {
+            chat.search_at.clear();
+            return;
+        }
+        let found: Vec<String> = chat.messages.iter().rev().filter(|m| m.body.to_lowercase().contains(&query)).map(|m| m.id.clone()).collect();
+        let next = found.iter().position(|id| *id == chat.search_at).map_or(0, |at| (at + 1) % found.len());
+        match found.get(next) {
+            Some(id) => {
+                chat.search_at.clone_from(id);
+                self.go_to(&id.clone());
+            }
+            None if enter => self.toasts.push(ToastKind::Info, "Nada encontrado nesta conversa."),
+            None => {}
+        }
+    }
+
     fn toggle_reaction(&mut self, id: &str, emoji: i32) {
         let Some((author, number)) = parse_message_id(id) else { return };
         let problem = if self.in_direct() {
-            Some("Reações só valem nas conversas dos canais.".to_owned())
+            self.direct.react(author, number, emoji).err().map(str::to_owned)
         } else {
             match self.rooms.active().room() {
                 Some(room) => room.toggle_reaction(author, number, emoji),
@@ -543,6 +565,18 @@ impl App {
         if let Some((code, _)) = spaces::find_invite(caption.as_deref()) {
             menu.item("Copiar o convite", "\u{E8C8}", move |app, ctx| app.copy_text(ctx, code, "Convite copiado."));
         }
+        let own = if direct { row.mine } else { author == self.rooms.self_id() };
+        if own && !row.body.is_empty() {
+            let (old, key) = (row.body.clone(), id.to_owned());
+            menu.item("Editar a mensagem", "\u{E70F}", move |app, _| app.edit_message(key, old, direct));
+        }
+        if direct {
+            let react = key();
+            menu.item("Reagir…", "\u{E76E}", move |app, ctx| app.open_window(ReactionPicker::new(ctx, react)));
+        }
+        if direct && row.mine {
+            menu.separator().danger("Excluir para os dois", "\u{E74D}", move |app, _| app.delete_direct(number));
+        }
         if !direct && let Some(room) = self.rooms.active().room() {
             let mine = author == self.rooms.self_id();
             let file = self.channel_message_at(id).is_some_and(|m| m.file.is_some());
@@ -554,6 +588,49 @@ impl App {
             }
         }
         self.open_menu(ctx, menu);
+    }
+
+    fn edit_direct(&mut self, id: u64, text: &str) -> Option<String> {
+        self.direct.edit(id, text).err().map(str::to_owned)
+    }
+
+    /// (2.1.2) Apagar para os dois, numa conversa privada.
+    fn delete_direct(&mut self, id: u64) {
+        let dialog = Dialog::confirm("Excluir a mensagem?", "A mensagem some para você e para a outra pessoa. Quem já leu continua sabendo o que dizia.", "Excluir", true);
+        self.confirm(dialog, move |app, _| {
+            if let Err(problem) = app.direct.delete(id) {
+                app.toasts.push(ToastKind::Warning, problem);
+            }
+        });
+    }
+
+    /// (2.1.2) Pergunta o texto novo de uma mensagem sua.
+    fn edit_message(&mut self, id: String, old: String, direct: bool) {
+        let dialog = Dialog {
+            tile: Tile::Violet,
+            glyph: "\u{E70F}",
+            title: "Editar a mensagem".into(),
+            message: "O texto novo aparece para todo mundo, marcado como editado.".into(),
+            field: Some(Field { text: old, max: MAX_TEXT_LENGTH, ..Default::default() }),
+            confirm: "Salvar".into(),
+            cancel: "Cancelar".into(),
+            danger: false,
+        };
+        let place = self.rooms.active().id();
+        self.ask(dialog, move |app, _, text| {
+            let Some((author, number)) = parse_message_id(&id) else { return };
+            let problem = if direct {
+                app.edit_direct(number, &text)
+            } else {
+                match app.rooms.server(place).and_then(|server| server.room()) {
+                    Some(room) if author == app.rooms.self_id() => room.edit_message(number, &text),
+                    _ => Some("O servidor ainda não abriu.".into()),
+                }
+            };
+            if let Some(problem) = problem {
+                app.toasts.push(ToastKind::Warning, problem);
+            }
+        });
     }
 
     /// `other`: o nome de quem escreveu, se não foi você.
@@ -692,6 +769,7 @@ impl App {
             ChatAction::MessageMenu(id) => self.message_menu(ctx, &id),
             ChatAction::Pins => self.model.chat.info = Some(social::pinned(self.rooms.active(), self.rooms.pins(), &Clock::local())),
             ChatAction::Threads => self.model.chat.info = Some(social::threads(self.rooms.active(), &Clock::local())),
+            ChatAction::Search if direct => self.search_direct(),
             ChatAction::Search => {
                 let found = social::search(self.rooms.active(), &Clock::local(), &self.model.chat.search);
                 if found.is_some() || self.model.chat.info.as_ref().is_some_and(|info| info.search) {
@@ -726,6 +804,7 @@ impl Window for ReactionPicker {
             .rooms
             .active()
             .rules()
+            .filter(|_| !app.in_direct())
             .map(|rules| rules.emojis.values().map(|e| (e.reaction_index(), crate::model::EmojiChoice { code: e.code(), blob: e.icon.id.clone() })).collect())
             .unwrap_or_default();
         let mut chosen = None;

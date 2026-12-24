@@ -437,3 +437,30 @@ fn unsigned_or_forged_controls_are_ignored_and_pings_come_back() {
     });
     assert!(bia.room.peers().iter().any(|p| p.id == real));
 }
+
+#[test]
+fn an_edit_reaches_the_room_and_whoever_arrives_later() {
+    let (ana, _) = signed_room("Ana");
+    let (bia, _) = signed_room("Bia");
+    ana.link(&bia);
+    wait_until("se verem", Duration::from_secs(5), || ana.sees(&bia) && bia.sees(&ana));
+    let message = ana.room.send_chat("oi", None, None, None, None, None, None).unwrap();
+    wait_until("a mensagem", Duration::from_secs(3), || bia.room.messages().len() == 1);
+
+    // Só quem escreveu edita.
+    assert!(bia.room.edit_message(message.message_id, "nada disso").is_some());
+    assert!(ana.room.edit_message(message.message_id, "olá").is_none());
+    wait_until("a edição", Duration::from_secs(3), || bia.room.messages()[0].text == "olá" && bia.room.messages()[0].edited);
+    assert!(bia.count(|e| matches!(e, RoomEvent::MessageEdited(m) if m.text == "olá")) >= 1);
+
+    // O maior texto que dá para mandar também cabe na edição.
+    let long = "é".repeat(screenflow_room::packet::MAX_TEXT_LENGTH);
+    assert!(ana.room.edit_message(message.message_id, &long).is_none());
+    let expected = ana.room.messages()[0].text.clone();
+    wait_until("a edição longa", Duration::from_secs(3), || bia.room.messages()[0].text == expected);
+
+    // Quem chega depois já recebe o texto novo.
+    let (caio, _) = signed_room("Caio");
+    ana.link(&caio);
+    wait_until("o histórico", Duration::from_secs(10), || caio.room.messages().first().is_some_and(|m| m.text == expected && m.edited));
+}

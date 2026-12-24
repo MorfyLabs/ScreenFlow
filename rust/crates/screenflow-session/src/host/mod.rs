@@ -882,7 +882,7 @@ pub(crate) fn bye(reason: &str, code: &str, resume_seconds: i32) -> ControlMessa
 }
 
 fn grant_message(scope: RemoteControlScope, note: Option<&str>) -> ControlMessage {
-    ControlMessage::ControlGrant(ControlGrant { scope: scope.0 as i32, note: note.map(str::to_string), relative_mouse: !scope.is_none() })
+    ControlMessage::ControlGrant(ControlGrant { scope: scope.0 as i32, note: note.map(str::to_string), relative_mouse: !scope.is_none(), clipboard: scope.has(RemoteControlScope::KEYBOARD) })
 }
 
 fn random_hex<const N: usize>() -> String {

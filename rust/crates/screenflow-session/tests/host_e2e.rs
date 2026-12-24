@@ -200,6 +200,11 @@ fn denied_approval_is_rejected() {
     let mut viewer = TestViewer::connect(host.listening_addresses()[0], "Bia");
     let Outcome::Rejected(rejected) = viewer.authenticate(None) else { panic!("entrou sem aprovação") };
     assert_eq!(rejected.code, Rejected::DENIED);
+    // O host responde e só então tira a pessoa da lista.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    while !host.viewers().is_empty() && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
     assert!(host.viewers().is_empty());
 }
 

@@ -3,7 +3,7 @@ name = "screenflow-app"
 description = "O aplicativo ScreenFlow em Rust (interface egui com o visual da 1.8.5)"
 edition.workspace = true
 # A versão do programa (a da atualização pelo GitHub): a primeira em Rust vem depois da 1.8.5 em C#.
-version = "2.1.1"
+version = "2.1.2"
 publish.workspace = true
 
 [[bin]]

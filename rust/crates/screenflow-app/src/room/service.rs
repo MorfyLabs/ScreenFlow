@@ -814,6 +814,7 @@ impl RoomService {
             match &event {
                 RoomEvent::MessageReceived(message) => self.archive_message(message),
                 RoomEvent::MessageDeleted(author, id) => self.archive_deletion(*author, *id),
+                RoomEvent::MessageEdited(message) => self.archive_edit(message),
                 RoomEvent::BlobReceived(id, _) => self.archive_blob(id),
                 _ => {}
             }
@@ -842,6 +843,7 @@ impl RoomService {
                 news.extend(server.receive(&store.current, message, front).map(|arrived| News::Message(from, Box::new(arrived))));
             }
             RoomEvent::MessageDeleted(author, id) => server.remove_message(author, id),
+            RoomEvent::MessageEdited(message) => server.replace_message(&message),
             RoomEvent::DirectReceived(packet) => news.extend(server.room().cloned().map(|room| News::Direct(Box::new(packet), room))),
             RoomEvent::BlobReceived(..) => self.photos_changed = true,
             RoomEvent::KeyChanged(invite) => {

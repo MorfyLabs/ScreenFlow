@@ -521,6 +521,13 @@ fn inspect(shared: &Shared, sender: Uuid, kind: RoomPacketType, packet_data: &[u
         }
         // (1.6.0) Quem escreveu excluiu a mensagem: o servidor também esquece (não volta para quem chega depois).
         RoomPacketType::ChatControl => {
+            // (2.1.2) Editou: quem chega depois já recebe o texto novo.
+            if let Some(ChatControlMessage::Edit { message_id, text: new, .. }) = read_chat_control(body) {
+                let edited = shared.history.lock().unwrap().edit(sender, message_id, &screenflow_room::text::clean_text(Some(&new), screenflow_room::packet::MAX_TEXT_LENGTH));
+                if let (Some(edited), Some(archive)) = (edited.filter(|m| !m.text.is_empty()), &shared.archive) {
+                    archive.edit(&edited);
+                }
+            }
             if let Some(ChatControlMessage::Delete { author, message_id, .. }) = read_chat_control(body)
                 && author == sender
             {

@@ -186,6 +186,12 @@ impl RoomService {
         }
     }
 
+    pub(super) fn archive_edit(&self, message: &RoomChatMessage) {
+        if let Some(archive) = &self.archive.open {
+            archive.edit(message);
+        }
+    }
+
     pub(super) fn archive_deletion(&self, author: uuid::Uuid, id: u64) {
         if let Some(archive) = &self.archive.open {
             let time = self.network.find_message(author, id).map_or_else(|| screenflow_room::net_time::NetTime::now().to_unix_ms(), |message| message.time_ms);

@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 use uuid::Uuid;
 
 /// Quantas pessoas podem ter um canal (cada abertura custa uma assinatura).
-const MAX_PEERS: usize = 16;
+const MAX_PEERS: usize = 64;
 /// Aberturas por segundo, no máximo.
 const MAX_OPENS_PER_SECOND: u32 = 4;
 /// Quem não dá sinal há tanto tempo perde o canal (e solta o que estava apertado). Quem assiste manda um sinal a cada segundo.
@@ -147,6 +147,13 @@ pub(crate) fn on_tunnel(inner: &Arc<Inner>, conn: &Arc<Conn>, tunnel: Tunnel) {
                         identity_verified: member.is_some(),
                         key: Some(key),
                     }));
+                }
+                ControlMessage::ControlClipboard(input) => {
+                    if !control.scope_of(id).is_none()
+                        && let Some(chunk) = b64::decode(&input.data)
+                    {
+                        control.clipboard(id, &chunk, super::tick_ms(), member);
+                    }
                 }
                 ControlMessage::ControlInput(input) => {
                     if control.scope_of(id).is_none() {

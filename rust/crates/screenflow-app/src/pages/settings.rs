@@ -2,6 +2,7 @@
 //! da esquerda escolhe o assunto e a direita mostra os cartões dele. As escolhas ficam num rascunho até "Salvar
 //! alterações"; o tema e a cor valem na hora, como na 1.8.5.
 
+use screenflow_control::shortcut::{self, Shortcut, Shortcuts};
 use crate::i18n::tr;
 use crate::i18n::ResponseTr as _;
 use crate::i18n::PainterTr as _;
@@ -241,6 +242,8 @@ pub struct SettingsView {
     pub speakers: Vec<Device>,
     /// O botão da tecla de apertar para falar está esperando a tecla.
     pub capturing_key: bool,
+    /// (2.1.2) Qual atalho do controle está esperando as teclas (0 menu, 1 sair, 2 jogo).
+    pub capturing_shortcut: Option<usize>,
     pub archive_on: bool,
     /// O texto e a cor da bolinha.
     pub archive_status: (String, &'static str),
@@ -307,6 +310,7 @@ impl SettingsView {
         self.firewall_ok = None;
         self.set_networks(&[]);
         self.capturing_key = false;
+        self.capturing_shortcut = None;
         self.archive_status = ("Desligado. As conversas ficam só enquanto o ScreenFlow está aberto.".into(), "TextSubtle");
     }
 
@@ -360,7 +364,8 @@ pub fn merge(edited: AppSettings, settings: &mut AppSettings) {
         ($($field:ident),* $(,)?) => { $(settings.$field = edited.$field;)* };
     }
     copy!(
-        adaptive_quality, approve_each_viewer, audio_bitrate_kbps, bitrate_kbps, camera_fps, camera_resolution, control_port, device_name,
+        adaptive_quality, approve_each_viewer, audio_bitrate_kbps, bitrate_kbps, camera_fps, camera_resolution, control_exit_shortcut,
+        control_game_shortcut, control_menu_shortcut, control_port, device_name,
         discovery_port, fec_group_size, file_port, fps, gpu_video_renderer, hosted_server_name, hosted_server_password, keep_stream_volume,
         live_overlay, max_viewers, media_port, message_sounds, mic_gain_db, microphone_id, minimize_to_tray, run_as_admin, music_bitrate_kbps,
         notification_speaker_id, pin, player_in_own_window, preferred_encoder, preferred_network, push_to_talk, push_to_talk_key, resolution,
@@ -727,6 +732,7 @@ fn settings_page(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, images: 
                     player_card(ui, theme, gradients, view);
                 } else {
                     shortcuts_card(ui, theme);
+                    control_shortcuts_card(ui, theme, view);
                 }
             });
         }
@@ -1066,6 +1072,55 @@ fn shortcuts_card(ui: &mut Ui, theme: &Theme) {
             }
         }
     });
+}
+
+/// (2.1.2) Os atalhos de quem controla outro PC, à escolha.
+fn control_shortcuts_card(ui: &mut Ui, theme: &Theme, view: &mut SettingsView) {
+    form::card(ui, theme, form::STACK_GAP, |ui| {
+        form::card_header(ui, theme, Tile::Violet, "\u{E7FC}", "Atalhos do controle remoto", "Valem enquanto você controla outro PC.");
+        let pressed = view.capturing_shortcut.and_then(|_| pressed_combination(ui));
+        let d = &mut view.draft;
+        let now = Shortcuts::from_saved(&d.control_menu_shortcut, &d.control_exit_shortcut, &d.control_game_shortcut);
+        let rows = [
+            (&mut d.control_menu_shortcut, now.menu, "Abrir o menu"),
+            (&mut d.control_exit_shortcut, now.exit, "Parar de controlar"),
+            (&mut d.control_game_shortcut, now.game, "Modo de jogo do mouse"),
+        ];
+        for (index, (saved, shortcut, what)) in rows.into_iter().enumerate() {
+            let waiting = view.capturing_shortcut == Some(index);
+            let label = if waiting { "Aperte as teclas…".to_string() } else { shortcut.text() };
+            if form::caption_with_button(ui, theme, what, &label, None, 10.0).clicked() {
+                view.capturing_shortcut = (!waiting).then_some(index);
+            } else if waiting && let Some(chosen) = &pressed {
+                // Um atalho já usado por outra ação não entra.
+                if let Some(chosen) = chosen
+                    && ![now.menu, now.exit, now.game].iter().enumerate().any(|(other, used)| other != index && used == chosen)
+                {
+                    *saved = chosen.text();
+                }
+                view.capturing_shortcut = None;
+            }
+        }
+        form::caption(ui, theme, "Use Ctrl ou Alt com uma letra, número ou Home/End, ou uma tecla F sozinha. Esc cancela.", 0.0);
+    });
+}
+
+/// `Some(None)`: Esc.
+fn pressed_combination(ui: &Ui) -> Option<Option<Shortcut>> {
+    ui.input(|i| {
+        i.events.iter().find_map(|event| match event {
+            egui::Event::Key { key: egui::Key::Escape, pressed: true, .. } => Some(None),
+            egui::Event::Key { key, pressed: true, modifiers, .. } => {
+                let held = [(modifiers.ctrl, shortcut::CTRL), (modifiers.alt, shortcut::ALT), (modifiers.shift, shortcut::SHIFT)]
+                    .iter()
+                    .filter(|(on, _)| *on)
+                    .fold(0, |all, (_, bit)| all | bit);
+                let chosen = Shortcut { modifiers: held, key: shortcut::key_code(key.name())? };
+                chosen.usable().then_some(Some(chosen))
+            }
+            _ => None,
+        })
+    })
 }
 
 // ───────────────────────── Voz e sala ─────────────────────────
@@ -1625,7 +1680,7 @@ fn network_card(ui: &mut Ui, theme: &Theme, view: &mut SettingsView, actions: &m
             .hint("Medido pelo botão 'Testar banda' na Transmissão. Usado para dividir a qualidade entre quem assiste.");
         form::labeled_field_at(ui, theme, Rect::from_min_size(pos2(row.min.x + half + 12.0, row.min.y), vec2(half, row.height())), "Máximo de pessoas", &mut view.max_viewers, "");
         view.max_viewers.retain(|c| c.is_ascii_digit());
-        view.max_viewers.truncate(2);
+        view.max_viewers.truncate(4);
         ui.add_space(form::FIELD_GAP);
         let (text, dot) = match view.firewall_ok {
             Some(true) => (format!("Portas {}, {}, {} e {} (arquivos) liberadas no firewall.", view.draft.media_port, view.draft.control_port, view.draft.discovery_port, view.draft.file_port), solid(theme, "Success")),

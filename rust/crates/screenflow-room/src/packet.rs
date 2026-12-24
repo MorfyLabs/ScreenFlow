@@ -286,6 +286,8 @@ pub struct RoomChatMessage {
     pub reply: Option<ChatReply>,
     /// (2.0.4) Veio de outra conversa.
     pub forwarded: bool,
+    /// (2.1.2) O autor mudou o texto depois de mandar.
+    pub edited: bool,
 }
 
 impl RoomChatMessage {
@@ -304,6 +306,7 @@ impl RoomChatMessage {
             sticker: None,
             reply: None,
             forwarded: false,
+            edited: false,
         }
     }
 
@@ -841,6 +844,9 @@ fn encode_extras(message: &RoomChatMessage) -> Vec<u8> {
     if message.forwarded {
         attachments::fields::write(&mut fields, attachments::FORWARD_FIELD, &[]);
     }
+    if message.edited {
+        attachments::fields::write(&mut fields, attachments::EDITED_FIELD, &[]);
+    }
     fields
 }
 
@@ -851,6 +857,7 @@ struct Extras {
     sticker: Option<ChatSticker>,
     reply: Option<ChatReply>,
     forwarded: bool,
+    edited: bool,
 }
 
 /// Lê os campos novos; os que esta versão não conhece são pulados.
@@ -890,6 +897,7 @@ fn read_extras(data: &[u8]) -> Option<Extras> {
                 }
             }
             attachments::FORWARD_FIELD => extras.forwarded = true,
+            attachments::EDITED_FIELD => extras.edited = true,
             _ => {}
         }
         offset += size;
@@ -965,6 +973,7 @@ pub fn read_chat(body: &[u8]) -> Option<RoomChatMessage> {
         message.sticker = extras.sticker;
         message.reply = extras.reply;
         message.forwarded = extras.forwarded;
+        message.edited = extras.edited;
     }
     Some(message)
 }

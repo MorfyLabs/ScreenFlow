@@ -87,6 +87,8 @@ fn settings_match_csharp() {
                         assert!(!expected.starts_with("INVALID"), "{at}: o C# recusou ({}) e o Rust leu\n{input}", p.get(4).unwrap_or(&""));
                         s.migrate();
                         s.normalize_with(&machine);
+                        // (2.1.2) O teto de pessoas subiu de 64 para 1000; o resto continua igual ao C#.
+                        s.max_viewers = s.max_viewers.min(64);
                         let saved = mask_new_id(&unix(&s.to_json()), &input);
                         if let Some(hash) = expected.strip_prefix("fnv:") {
                             assert_eq!(fnv(saved.as_bytes()), hash, "{at}\nentrada: {input}\nRust gravou:\n{saved}");

@@ -455,6 +455,9 @@ pub struct ControlGrant {
     /// (2.0.3) Quem transmite entende o movimento relativo do mouse (o modo de jogo).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub relative_mouse: bool,
+    /// (2.1.2) Quem transmite aceita colar o que foi copiado no PC de quem controla.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub clipboard: bool,
 }
 
 impl ControlGrant {
@@ -561,12 +564,14 @@ pub enum ControlMessage {
     #[serde(rename = "ctlinput")] ControlInput(ControlInput),
     #[serde(rename = "tunnel")] Tunnel(Tunnel),
     #[serde(rename = "rumble")] Rumble(Rumble),
+    /// (2.1.2) Um pedaço do que quem controla vai colar; `data` como em [`ControlInput`]. Versões antigas ignoram.
+    #[serde(rename = "ctlclip")] ControlClipboard(ControlInput),
 }
 
 const KNOWN_TYPES: &[&str] = &[
     "hello", "challenge", "auth", "welcome", "rejected", "pending", "config", "ping", "pong", "stats", "nack", "keyframe", "bwtest",
     "bwresult", "bye", "remote", "media", "apps", "setquality", "mediacmd", "setapps", "mediaresult", "publish", "published", "audience",
-    "ctlgrant", "ctlask", "ctlinput",
+    "ctlgrant", "ctlask", "ctlinput", "ctlclip",
 ];
 
 /// O que chegou: uma mensagem conhecida, ou o tipo de uma mensagem de versão mais nova (lida e ignorada).

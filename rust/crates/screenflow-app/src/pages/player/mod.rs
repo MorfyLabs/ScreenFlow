@@ -35,7 +35,6 @@ use uuid::Uuid;
 const HIDE_AFTER: f64 = 2.5;
 /// Controlando o PC do host: quanto o menu fica depois de chamado sem o mouse perto dele, e o aviso de como chamar.
 const MENU_STAYS: f64 = 6.0;
-const HINT_STAYS: f64 = 4.0;
 /// Sem quadros da câmera por este tempo, o quadrinho some.
 const CAMERA_STALE: Duration = Duration::from_secs(3);
 /// Entre uma música e outra o app some por um instante: o que mostra a música espera antes de sair.
@@ -156,12 +155,10 @@ pub struct Player {
     pub pc_keys_off: bool,
     /// (2.0.3) Controlando no modo de jogo: o ponteiro fica parado e escondido.
     pub game_mode: bool,
-    /// Controlando, o menu flutuante só aparece quando pedido (Ctrl+Alt+M).
+    /// Controlando, o menu flutuante só aparece quando pedido (o botãozinho vermelho ou o atalho).
     control_menu: bool,
     /// Quando o menu pedido foi visto pela última vez com o mouse perto (nada: acabou de ser pedido).
     menu_seen: Option<f64>,
-    /// Desde quando está controlando (para o aviso de como chamar o menu).
-    control_since: Option<f64>,
     stall: Option<VideoStall>,
     /// Só o controle de jogo está indo.
     pub gamepad_on: bool,
@@ -240,7 +237,6 @@ impl Player {
             game_mode: false,
             control_menu: false,
             menu_seen: None,
-            control_since: None,
             stall: None,
             gamepad_on: false,
             own_areas: Vec::new(),
@@ -412,15 +408,16 @@ impl Player {
     fn control_text(&self) -> (Option<String>, &'static str) {
         let scope = self.pc_scope();
         let note = self.control.note.as_deref();
+        let keys = screenflow_control::shortcut::current();
         let text = if let Some((hint, _)) = &self.control.hint {
             Some(hint.clone())
         } else if self.controlling {
             let game = match (self.game_mode, scope.has(RemoteControlScope::MOUSE) && self.session.relative_mouse_available()) {
-                (true, _) => " · Modo de jogo (Ctrl+Alt+G sai)",
-                (false, true) => " · Ctrl+Alt+G: modo de jogo",
-                (false, false) => "",
+                (true, _) => format!(" · Modo de jogo ({} sai)", keys.game.text()),
+                (false, true) => format!(" · {}: modo de jogo", keys.game.text()),
+                (false, false) => String::new(),
             };
-            Some(format!("Controlando ({}){game} · Ctrl+Alt+Home para sair · Ctrl+Alt+M esconde", stats::scope(scope)))
+            Some(format!("Controlando ({}){game} · {} para sair · {} esconde", stats::scope(scope), keys.exit.text(), keys.menu.text()))
         } else if !scope.is_none() {
             Some(format!("Liberado: {}. Clique no botão para controlar", stats::scope(scope)))
         } else if note == Some(ControlGrant::NOTE_NOT_ALLOWED) {
@@ -442,7 +439,7 @@ impl Player {
             None
         };
         let tip = if self.controlling {
-            "Parar de controlar (Ctrl+Alt+Home)"
+            "Parar de controlar"
         } else if !scope.is_none() {
             "Controlar o PC de quem transmite"
         } else if self.control.asked {
@@ -975,7 +972,7 @@ mod tests {
 
         /// A barra está na tela e clicável.
         fn menu(&self) -> bool {
-            !self.player.own_areas.is_empty()
+            self.player.own_areas.iter().any(|area| area.width() > 100.0)
         }
 
         fn mouse_to(&mut self, at: Pos2) {
@@ -1016,13 +1013,32 @@ mod tests {
     }
 
     #[test]
+    fn the_red_dot_opens_and_closes_the_menu() {
+        let mut screen = Screen::new();
+        screen.frame(0.1, vec![]);
+        assert!(screen.player.own_areas.iter().all(|area| area.width() > 100.0), "só assistindo, não há botãozinho");
+        screen.player.controlling = true;
+        screen.frame(0.1, vec![]);
+        let at = screen.player.own_areas[0].center();
+        assert!(!screen.menu());
+        for open in [true, false] {
+            screen.mouse_to(at);
+            let button = |pressed| Event::PointerButton { pos: at, button: PointerButton::Primary, pressed, modifiers: Default::default() };
+            screen.frame(0.1, vec![button(true)]);
+            screen.frame(0.1, vec![button(false)]);
+            screen.frame(0.1, vec![]);
+            assert_eq!(screen.menu(), open);
+        }
+    }
+
+    #[test]
     fn the_hide_button_works_on_the_called_menu() {
         let mut screen = Screen::new();
         screen.player.controlling = true;
         screen.frame(0.1, vec![]);
         screen.player.toggle_control_menu();
         screen.mouse_to(pos2(640.0, 690.0));
-        let bar = screen.player.own_areas[0];
+        let bar = *screen.player.own_areas.iter().find(|area| area.width() > 100.0).unwrap();
         // O botão de esconder é o penúltimo da barra: 38 de largura, antes do de sair.
         let at = pos2(bar.max.x - 11.0 - 38.0 - 19.0, bar.center().y);
         screen.mouse_to(at);

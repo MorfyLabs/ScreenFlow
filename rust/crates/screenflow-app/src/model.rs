@@ -239,6 +239,10 @@ pub struct ChatView {
     pub messages: Vec<Message>,
     pub composer: String,
     pub search: String,
+    /// (2.1.2) Conversa privada: a mensagem em que a busca parou.
+    pub search_at: String,
+    /// A busca veio do Enter (só então avisa que não achou nada).
+    pub search_enter: bool,
     /// A largura da coluna da direita (os membros ou o cartão da pessoa); 0 fechada. Quem decide é [`Columns`].
     pub people_width: f32,
     pub activity: Option<Activity>,
@@ -473,6 +477,8 @@ pub enum Delivery {
     Pending,
     Sent,
     Delivered,
+    /// (2.1.2) A pessoa viu.
+    Read,
 }
 
 /// Uma mensagem do chat (`ChatMessageRow`).
@@ -494,6 +500,8 @@ pub struct Message {
     pub body: String,
     /// Veio de outra conversa.
     pub forwarded: bool,
+    /// (2.1.2) O texto foi mudado depois de mandado.
+    pub edited: bool,
     /// A mensagem respondida: autor e um pedaço do texto.
     pub reply: Option<(String, String)>,
     /// O id da mensagem respondida, para ir até ela.

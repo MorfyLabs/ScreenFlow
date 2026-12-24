@@ -145,6 +145,8 @@ pub enum RoomEvent {
     TypingChanged,
     /// Uma mensagem foi excluída por alguém (autor e id).
     MessageDeleted(Uuid, u64),
+    /// (2.1.2) O texto de uma mensagem mudou (a mensagem já com o texto novo).
+    MessageEdited(RoomChatMessage),
     /// (1.7.0) Alguém reagiu a uma mensagem (autor e id).
     ReactionsChanged(Uuid, u64),
     /// (1.5.0) Os canais do servidor por rede mudaram por causa de alguém.

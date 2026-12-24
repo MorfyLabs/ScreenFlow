@@ -142,7 +142,8 @@ pub fn show(
 
     let body = Rect::from_min_max(pos2(full.min.x, header.max.y), full.max);
     let (stage, chat) = if chat_open && body.width() > CHAT * 1.8 { body.split_left_right_at_x(body.max.x - CHAT) } else { (body, Rect::NOTHING) };
-    let dock = Rect::from_min_max(pos2(stage.min.x, stage.max.y - DOCK), stage.max);
+    // Sem estar na voz não há nada a mostrar embaixo: a transmissão usa o espaço todo.
+    let dock = Rect::from_min_max(pos2(stage.min.x, stage.max.y - if model.call.in_voice { DOCK } else { 0.0 }), stage.max);
     let pane = Rect::from_min_max(stage.min, pos2(stage.max.x, dock.min.y)).shrink(6.0);
 
     if tiles.is_empty() {
@@ -168,8 +169,8 @@ pub fn show(
             }
         }
     }
-    widgets::divider(ui, theme, Rect::from_min_size(dock.min, vec2(dock.width(), 1.0)));
-    if model.call.in_voice || !streams.is_empty() {
+    if model.call.in_voice {
+        widgets::divider(ui, theme, Rect::from_min_size(dock.min, vec2(dock.width(), 1.0)));
         let own = Own { muted: model.me.muted, deafened: model.me.deafened, stage: stage_self, effect: model.call.camera_effect };
         buttons(ui, theme, dock, model.voice.as_ref(), &own, &mut actions);
     }
@@ -407,12 +408,6 @@ fn buttons(ui: &Ui, theme: &Theme, rect: Rect, dock: Option<&VoiceDock>, own: &O
         row.push(button(glyph::MUSIC, tip, on(dock.party_live), CallAction::Dock(DockAction::Party)));
         row.push(button("✨", "Efeitos e fundo da câmera", on(own.effect), CallAction::Effects));
     }
-    let tip = if dock.can_remote {
-        "Pedir, usar ou largar o controle remoto desta transmissão"
-    } else {
-        "Controle remoto: assista a uma tela de alguém que libere o controle"
-    };
-    row.push(Button { enabled: dock.can_remote, ..button(glyph::GAMEPAD, tip, None, CallAction::Dock(DockAction::Remote)) });
     if voice {
         row.push(Button { width: 64.0, ..button(glyph::LEAVE_CALL, "Sair da voz", Some("Danger"), CallAction::Dock(DockAction::Leave)) });
     }

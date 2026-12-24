@@ -12,7 +12,7 @@ use uuid::Uuid;
 
 use crate::call::{CallReplayGuard, CallSignal, CallSignalVerdict};
 use crate::dict::DotnetDict;
-use crate::direct::{self, DirectIdentity, DirectPayload, DirectState, FriendAction};
+use crate::direct::{DirectUpdate, self, DirectIdentity, DirectPayload, DirectState, FriendAction};
 use crate::direct_store::{DirectContact, DirectRecord, DirectStore, FriendState, KEEP};
 use crate::net_time::NetTime;
 use crate::packet::{RoomPacketType, MAX_TEXT_LENGTH};
@@ -75,6 +75,10 @@ pub enum DirectEvent {
     FriendRequestReceived(Uuid),
     /// Chegou um sinal de chamada (já conferido contra repetição e validade).
     CallSignal(Uuid, CallSignal),
+    /// (2.1.2) Uma mensagem foi apagada para os dois: (conversa, autor, número).
+    MessageRemoved(Uuid, Uuid, u64),
+    /// (2.1.2) Uma mensagem que já existia mudou (texto, reação, "lida"): não é mensagem nova.
+    MessageUpdated(Uuid, Box<DirectRecord>),
     /// A amizade com a pessoa mudou por causa dela: quem era e quem passou a ser.
     FriendChangedByPeer(Uuid, FriendState, FriendState),
 }
@@ -100,6 +104,8 @@ pub struct DirectChat<T: DirectTransport> {
     new_conversations: RateLimiter<bool>,
     events: Vec<DirectEvent>,
     new_id: IdSource,
+    /// (2.1.2) Avisar "li" ao abrir a conversa (a versão em C# não tinha).
+    read_receipts: bool,
     clock: Clock,
 }
 
@@ -127,8 +133,15 @@ impl<T: DirectTransport> DirectChat<T> {
             new_conversations: RateLimiter::new(NEW_CONVERSATION_BURST, NEW_CONVERSATIONS_PER_SECOND),
             events: Vec::new(),
             new_id: Box::new(random_id),
+            read_receipts: true,
             clock: Box::new(NetTime::now),
         })
+    }
+
+    /// Sem o aviso de "li" (os testes que comparam com a versão em C#).
+    pub fn without_read_receipts(mut self) -> Self {
+        self.read_receipts = false;
+        self
     }
 
     /// Troca o sorteio dos números das mensagens (os testes repetem os da versão em C#).
@@ -279,6 +292,13 @@ impl<T: DirectTransport> DirectChat<T> {
     }
 
     pub fn mark_read(&mut self, peer: Uuid) {
+        // (2.1.2) Avisa quem mandou que as mensagens foram vistas.
+        if self.read_receipts
+            && self.store.find(peer).is_some_and(|c| c.unread > 0)
+            && let Some(last) = self.store.load(peer, usize::MAX).into_iter().rfind(|r| r.author == peer && r.friend == FriendAction::None)
+        {
+            self.send_update(peer, DirectUpdate::Read { id: last.id }, NetTime::now());
+        }
         let Some(contact) = self.store.find_mut(peer) else { return };
         if contact.unread <= 0 {
             return;
@@ -531,6 +551,10 @@ impl<T: DirectTransport> DirectChat<T> {
         if let Some(call) = payload.call {
             return self.on_call(sender, call, now);
         }
+        // Uma mudança numa mensagem: também não é confirmada nem guardada como mensagem.
+        if let Some(update) = payload.update {
+            return self.on_update(sender, id, update);
+        }
         let known = self.store.find(sender).is_some();
         // Quem você nunca viu só pode começar pedindo amizade; aceitar ou desfazer sem pedido não faz sentido.
         if !known && !matches!(payload.friend, FriendAction::None | FriendAction::Request) {
@@ -591,6 +615,140 @@ impl<T: DirectTransport> DirectChat<T> {
         self.events.push(DirectEvent::MessageChanged(sender, Box::new(record)));
         self.events.push(DirectEvent::ContactChanged(sender));
         DirectReceive::Message
+    }
+
+    fn on_update(&mut self, sender: Uuid, packet_id: u64, update: DirectUpdate) -> DirectReceive {
+        if self.store.find(sender).is_none_or(|c| c.friend == FriendState::Blocked) {
+            return DirectReceive::Ignored;
+        }
+        if !self.seen(sender).insert(packet_id) {
+            return DirectReceive::Duplicate;
+        }
+        let records = self.store.load(sender, usize::MAX);
+        match update {
+            // Só o que a própria pessoa escreveu.
+            DirectUpdate::Edit { id, text } => {
+                if let Some(record) = records.into_iter().find(|r| r.author == sender && r.id == id) {
+                    self.save_change(sender, DirectRecord { text, edited: true, ..record });
+                    self.refresh_preview(sender);
+                }
+            }
+            DirectUpdate::Delete { id } => {
+                if records.iter().any(|r| r.author == sender && r.id == id) {
+                    self.drop_message(sender, sender, id);
+                }
+            }
+            DirectUpdate::React { author, id, emoji, add } => {
+                if let Some(record) = records.into_iter().find(|r| r.author == author && r.id == id) {
+                    self.save_change(sender, reacted(record, sender, emoji, add));
+                }
+            }
+            // "Leu": a minha mensagem citada e as entregues antes dela.
+            DirectUpdate::Read { id } => {
+                let mine = self.self_id;
+                let Some(until) = records.iter().find(|r| r.author == mine && r.id == id).map(|r| r.time) else { return DirectReceive::Ignored };
+                for record in records.into_iter().filter(|r| r.author == mine && !r.read && r.time <= until && r.friend == FriendAction::None) {
+                    // A confirmação pode ter se perdido: quem leu, recebeu.
+                    self.outbox.remove(&(sender, record.id));
+                    self.save_change(sender, DirectRecord { read: true, state: DirectState::Delivered, ..record });
+                }
+            }
+        }
+        DirectReceive::Message
+    }
+
+    /// Grava uma mensagem mudada e avisa a tela.
+    fn save_change(&mut self, peer: Uuid, record: DirectRecord) {
+        self.store.append(peer, &record);
+        self.events.push(DirectEvent::MessageUpdated(peer, Box::new(record)));
+    }
+
+    /// A linha da lista de conversas volta a mostrar a última mensagem que existe.
+    fn refresh_preview(&mut self, peer: Uuid) {
+        let last = self.store.load(peer, usize::MAX).into_iter().rfind(|r| r.friend == FriendAction::None);
+        if let Some(contact) = self.store.find_mut(peer) {
+            contact.last_preview = last.as_ref().map(preview);
+            self.store.save_contacts();
+        }
+        self.events.push(DirectEvent::ContactChanged(peer));
+    }
+
+    fn drop_message(&mut self, peer: Uuid, author: Uuid, id: u64) {
+        self.store.erase(peer, author, id);
+        self.events.push(DirectEvent::MessageRemoved(peer, author, id));
+        self.refresh_preview(peer);
+    }
+
+    /// Manda uma mudança agora (duas vezes: o pacote pode se perder). `false`: a pessoa não está alcançável.
+    fn send_update(&mut self, peer: Uuid, update: DirectUpdate, now: NetTime) -> bool {
+        let Some(key) = self.store.find(peer).filter(|c| c.friend != FriendState::Blocked).and_then(|c| c.identity_key.clone()) else { return false };
+        if !self.transport.can_reach(peer, &key) {
+            return false;
+        }
+        let Some(pair) = self.identity.pair_key(&key, self.self_id, peer) else { return false };
+        let payload = DirectPayload { update: Some(update), ..DirectPayload::default() };
+        let body = direct::seal_message(&pair, self.self_id, peer, random_id(), now.to_unix_ms(), &payload);
+        let Some(packet) = direct::direct_packet(self.self_id, &body) else { return false };
+        let first = self.transport.send(peer, &key, packet.clone());
+        self.transport.send(peer, &key, packet) || first
+    }
+
+    fn own_message(&mut self, peer: Uuid, id: u64) -> Option<DirectRecord> {
+        let mine = self.self_id;
+        self.store.load(peer, usize::MAX).into_iter().find(|r| r.author == mine && r.id == id)
+    }
+
+    /// (2.1.2) Muda o texto de uma mensagem sua. O erro diz por que não deu.
+    pub fn edit_message(&mut self, peer: Uuid, id: u64, new: &str, now: NetTime) -> Result<(), &'static str> {
+        let record = self.own_message(peer, id).ok_or("Esta mensagem já não está na conversa.")?;
+        let clean = text::clean_text(Some(new), MAX_TEXT_LENGTH);
+        let new = text::trim_to_bytes(&clean, direct::text_budget(&DirectPayload { file: record.file.clone(), voice: record.voice.clone(), sticker: record.sticker.clone(), ..DirectPayload::default() })).to_string();
+        if new.is_empty() {
+            return Err("A mensagem não pode ficar vazia.");
+        }
+        if new == record.text {
+            return Ok(());
+        }
+        // Ainda na fila: segue já com o texto novo. Sem nunca ter saído, não há o que avisar.
+        let waiting = self.outbox.get_mut(&(peer, id)).map(|item| {
+            item.record.text.clone_from(&new);
+            item.record.edited = true;
+        });
+        let never_left = waiting.is_some() && record.state == DirectState::Pending;
+        if !never_left && !self.send_update(peer, DirectUpdate::Edit { id, text: new.clone() }, now) && waiting.is_none() {
+            return Err("Só dá para editar quando a outra pessoa está online.");
+        }
+        self.save_change(peer, DirectRecord { text: new, edited: true, ..record });
+        self.refresh_preview(peer);
+        Ok(())
+    }
+
+    /// (2.1.2) Põe ou tira a sua reação numa mensagem da conversa.
+    pub fn toggle_reaction(&mut self, peer: Uuid, author: Uuid, id: u64, emoji: u8, now: NetTime) -> Result<(), &'static str> {
+        let mine = self.self_id;
+        let record = self.store.load(peer, usize::MAX).into_iter().find(|r| r.author == author && r.id == id).ok_or("Esta mensagem já não está na conversa.")?;
+        let add = !record.reactions.contains(&(mine, emoji));
+        if !self.send_update(peer, DirectUpdate::React { author, id, emoji, add }, now) {
+            return Err("Só dá para reagir quando a outra pessoa está online.");
+        }
+        let changed = reacted(record, mine, emoji, add);
+        if let Some(item) = self.outbox.get_mut(&(peer, id)).filter(|_| author == mine) {
+            item.record.reactions.clone_from(&changed.reactions);
+        }
+        self.save_change(peer, changed);
+        Ok(())
+    }
+
+    /// (2.1.2) Apaga uma mensagem sua para os dois.
+    pub fn delete_message(&mut self, peer: Uuid, id: u64, now: NetTime) -> Result<(), &'static str> {
+        let record = self.own_message(peer, id).ok_or("Esta mensagem já não está na conversa.")?;
+        // Se nunca saiu deste PC, basta não mandar.
+        if record.state != DirectState::Pending && !self.send_update(peer, DirectUpdate::Delete { id }, now) {
+            return Err("Só dá para apagar para os dois quando a outra pessoa está online.");
+        }
+        self.outbox.remove(&(peer, id));
+        self.drop_message(peer, self.self_id, id);
+        Ok(())
     }
 
     fn on_call(&mut self, sender: Uuid, call: CallSignal, now: NetTime) -> DirectReceive {
@@ -718,6 +876,7 @@ impl<T: DirectTransport> DirectChat<T> {
             call: None,
             reply: record.reply.clone(),
             forwarded: record.forwarded,
+            update: None,
         };
         let body = direct::seal_message(&pair, self.self_id, peer, record.id, record.time.to_unix_ms(), &payload);
         let sent = match direct::direct_packet(self.self_id, &body) {
@@ -822,4 +981,13 @@ pub fn preview(record: &DirectRecord) -> String {
         (Some(_), true) => "📷 Imagem".into(),
         (Some(_), false) => format!("📷 {text}"),
     }
+}
+
+/// A mensagem com a reação de `who` posta ou tirada.
+fn reacted(mut record: DirectRecord, who: Uuid, emoji: u8, add: bool) -> DirectRecord {
+    record.reactions.retain(|one| *one != (who, emoji));
+    if add {
+        record.reactions.push((who, emoji));
+    }
+    record
 }

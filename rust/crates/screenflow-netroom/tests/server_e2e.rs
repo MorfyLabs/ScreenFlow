@@ -25,9 +25,22 @@ struct Room {
 
 impl Room {
     fn open(name: &str) -> Room {
+        Self::open_with(name, None)
+    }
+
+    /// Com a chave que assina as edições e exclusões deste PC.
+    fn signed(name: &str) -> Room {
+        let signer = Arc::new(screenflow_security::signer::SpaceSigner::create());
+        let room = Self::open_with(name, Some(signer.public_key_text()));
+        room.room.set_control_signer(Some(signer));
+        room
+    }
+
+    fn open_with(name: &str, key: Option<String>) -> Room {
         let events = Arc::new(Mutex::new(Vec::new()));
         let mut options = RoomOptions::new(Uuid::new_v4(), 0);
         options.broadcast_targets = Arc::new(Vec::new);
+        options.signing_key = key;
         let keep = events.clone();
         options.events = Some(Arc::new(move |event| keep.lock().unwrap().push(event)));
         let room = NetworkRoom::new(options, RoomLocalState::new(name));
@@ -267,4 +280,22 @@ fn server_streams_show_at_the_server_address_and_a_silent_server_is_noticed() {
     server.relay.stop();
     wait_until("o servidor calado", Duration::from_secs(12), || ana.state() == Some(RoomServerState::NoAnswer));
     assert!(ana.room.server_status().unwrap().text.contains("parou de responder"));
+}
+
+#[test]
+fn an_edit_through_the_server_reaches_whoever_arrives_later() {
+    let server = Server::start("sala", Some("segredo"), Vec::new());
+    let ana = Room::signed("Ana");
+    let bia = Room::signed("Bia");
+    for room in [&ana, &bia] {
+        room.room.use_server(Some(server.address()), Some("segredo"));
+    }
+    wait_until("se verem", Duration::from_secs(8), || ana.sees(&bia) && bia.sees(&ana));
+    let message = ana.room.send_chat("oi", None, None, None, None, None, None).unwrap();
+    wait_until("a mensagem", Duration::from_secs(5), || bia.messages_from(ana.room.self_id()) == ["oi"]);
+    assert!(ana.room.edit_message(message.message_id, "olá").is_none());
+    wait_until("a edição", Duration::from_secs(5), || bia.room.messages().iter().any(|m| m.text == "olá" && m.edited));
+    let carla = Room::open("Carla");
+    carla.room.use_server(Some(server.address()), Some("segredo"));
+    wait_until("o texto novo guardado", Duration::from_secs(8), || carla.messages_from(ana.room.self_id()) == ["olá"]);
 }

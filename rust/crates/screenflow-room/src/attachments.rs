@@ -463,6 +463,8 @@ impl ChatReply {
 pub const REPLY_FIELD: u8 = 5;
 /// (2.0.4) Marca de mensagem encaminhada (sem valor). Quem não conhece o campo pula.
 pub const FORWARD_FIELD: u8 = 8;
+/// (2.1.2) A mensagem foi editada (sem valor).
+pub const EDITED_FIELD: u8 = 9;
 const REPLY_MAX_NAME_BYTES: usize = 80;
 const REPLY_MAX_SNIPPET_BYTES: usize = 255;
 

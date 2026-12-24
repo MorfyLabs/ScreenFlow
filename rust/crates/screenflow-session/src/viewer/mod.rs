@@ -299,6 +299,8 @@ pub(crate) struct Inner {
     input_send: Mutex<()>,
     control_scope: AtomicU8,
     relative_mouse: AtomicBool,
+    paste_available: AtomicBool,
+    paste_id: std::sync::atomic::AtomicU32,
     /// A vibração pedida agora (pesado no byte de cima, leve no de baixo).
     rumble: AtomicU16,
     volume: Mutex<f32>,
@@ -393,6 +395,7 @@ impl Inner {
             scope = 0;
         }
         self.relative_mouse.store(scope != 0 && grant.relative_mouse, Ordering::SeqCst);
+        self.paste_available.store(scope != 0 && grant.clipboard, Ordering::SeqCst);
         if !RemoteControlScope(scope).has(RemoteControlScope::GAMEPAD) {
             self.rumble.store(0, Ordering::SeqCst);
         }
@@ -469,6 +472,8 @@ impl ViewerSession {
             relayed: Mutex::new(None),
             control_scope: AtomicU8::new(0),
             relative_mouse: AtomicBool::new(false),
+            paste_available: AtomicBool::new(false),
+            paste_id: Default::default(),
             rumble: AtomicU16::new(0),
             receive_audio: AtomicBool::new(true),
             audio: Mutex::new(None),
@@ -668,6 +673,44 @@ impl ViewerSession {
     /// (2.0.3) Quem transmite entende o movimento relativo (o modo de jogo do mouse).
     pub fn relative_mouse_available(&self) -> bool {
         self.inner.relative_mouse.load(Ordering::SeqCst)
+    }
+
+    /// (2.1.2) Quem transmite aceita colar o que foi copiado aqui.
+    pub fn paste_available(&self) -> bool {
+        self.inner.paste_available.load(Ordering::SeqCst)
+    }
+
+    /// (2.1.2) Manda o que foi copiado neste PC, em pedaços e sem pressa (o servidor limita os quadros por segundo).
+    /// Demora: chame fora da thread da janela. Falso: grande demais, sem permissão ou a conexão caiu.
+    pub fn send_clipboard(&self, clip: &screenflow_control::clipboard::Clip) -> bool {
+        if !self.paste_available() {
+            return false;
+        }
+        let Some(blob) = clip.encode() else { return false };
+        let relayed = self.inner.relay_available();
+        // Cerca de 0,4 MB/s pelo servidor e 1,6 MB/s direto: sobra caminho para o mouse, o teclado e o vídeo.
+        let (size, pace) = if relayed { (3000, 7) } else { (16 * 1024, 10) };
+        let id = self.inner.paste_id.fetch_add(1, Ordering::SeqCst);
+        for chunk in screenflow_control::clipboard::chunks(id, &blob, size) {
+            if !self.control_scope().has(RemoteControlScope::KEYBOARD) {
+                return false;
+            }
+            let Some(connection) = lock(&self.inner.connection).clone() else { return false };
+            let sent = if relayed {
+                let message = ControlMessage::ControlClipboard(ControlInput { sequence: 0, data: b64::encode(chunk) });
+                self.inner.relay_send(&connection.conn, &message).unwrap_or(false)
+            } else {
+                let Some(sealer) = lock(&self.inner.input_sealer).clone() else { return false };
+                let _turn = lock(&self.inner.input_send);
+                let (sequence, data) = sealer.seal(&chunk);
+                connection.try_send(&ControlMessage::ControlClipboard(ControlInput { sequence: sequence as i64, data: b64::encode(data) }))
+            };
+            if !sent {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(pace));
+        }
+        true
     }
 
     /// (2.0.3) A vibração que o jogo está pedindo (motor pesado, motor leve). Zeros sem o controle de jogo liberado.

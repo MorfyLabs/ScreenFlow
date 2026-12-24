@@ -11,6 +11,8 @@ use zeroize::Zeroizing;
 const HEADER: &[u8] = b"sf-input-v1";
 /// O maior pacote de eventos (`RemoteInputCodec.MaxPacketBytes`: 1 + 64 eventos de 16 bytes).
 pub const MAX_PACKET_BYTES: usize = 1 + 64 * 16;
+/// (2.1.2) O maior pedaço de um colar (conteúdo e cabeçalho).
+pub const MAX_CLIPBOARD_BYTES: usize = 16 * 1024 + 64;
 
 pub struct InputSealer {
     cipher: PacketCipher,
@@ -37,7 +39,12 @@ impl InputSealer {
     }
 
     pub fn try_open(&self, sequence: u64, sealed: &[u8]) -> Option<Vec<u8>> {
-        if sequence == 0 || sealed.len() <= TAG_SIZE || sealed.len() > MAX_PACKET_BYTES + TAG_SIZE {
+        self.try_open_up_to(sequence, sealed, MAX_PACKET_BYTES)
+    }
+
+    /// Como [`Self::try_open`], com outro tamanho máximo.
+    pub fn try_open_up_to(&self, sequence: u64, sealed: &[u8], maximum: usize) -> Option<Vec<u8>> {
+        if sequence == 0 || sealed.len() <= TAG_SIZE || sealed.len() > maximum + TAG_SIZE {
             return None;
         }
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
