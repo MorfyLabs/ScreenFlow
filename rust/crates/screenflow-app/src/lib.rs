@@ -9,6 +9,7 @@ pub mod demo_stickers;
 pub mod desk;
 #[cfg(windows)]
 pub mod desktop;
+pub mod i18n;
 pub mod keys;
 pub mod model;
 pub mod pages;

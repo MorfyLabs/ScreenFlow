@@ -98,6 +98,7 @@ impl App {
         // Transmissão nova: os cortes da anterior não valem mais.
         self.transmit.control.keys.clear();
         self.transmit.control.paused.clear();
+        host.set_separate_mice(!self.store.current.shared_pointer);
         live.session.set_remote_input(Some(host.clone()));
         let changed = post.clone();
         host.on_changed(move || changed.send(|_, _| {}));
@@ -291,6 +292,7 @@ impl App {
         rows.sort_by_key(|row| !row.asked);
         let view = &mut control.view;
         view.trusted = trusted;
+        view.own_mice = !self.store.current.shared_pointer;
         view.in_use = rows.iter().any(|row| row.granted);
         view.empty = if through_server {
             "Quem assiste pelo servidor aparece aqui quando pedir o controle, no botão do player. Precisa da versão 2.0.3 nos dois PCs e no servidor."
@@ -329,6 +331,13 @@ impl App {
             ControlAction::Grant(id) => {
                 if let Some(row) = row(self, id) {
                     self.grant(&row);
+                }
+            }
+            ControlAction::OwnMice(on) => {
+                self.store.current.shared_pointer = !on;
+                self.save("o mouse do controle remoto");
+                if let Some(control) = self.transmit.live.as_ref().and_then(|live| live.control.as_ref()) {
+                    control.host.set_separate_mice(on);
                 }
             }
             ControlAction::Always(id, false) => {

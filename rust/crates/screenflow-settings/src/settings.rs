@@ -217,6 +217,10 @@ pub struct AppSettings {
     pub trusted_controllers: Vec<String>,
     /// Abrir o ScreenFlow como administrador (o Windows pede permissão a cada abertura).
     pub run_as_admin: bool,
+    /// Controle remoto pelo ponteiro real, como antes da 2.1.1. Desligado, cada pessoa tem o seu mouse.
+    pub shared_pointer: bool,
+    /// A tela em inglês. Desligado, português.
+    pub english: bool,
     /// A versão dos termos de uso que a pessoa aceitou (0: nenhuma).
     pub accepted_terms: i32,
     pub max_viewers: i32,
@@ -392,6 +396,8 @@ impl AppSettings {
             approve_each_viewer: false,
             trusted_controllers: Vec::new(),
             run_as_admin: true,
+            shared_pointer: false,
+            english: false,
             accepted_terms: 0,
             max_viewers: 20,
             viewer_controls: true,
@@ -786,6 +792,8 @@ impl AppSettings {
             "ApproveEachViewer" => self.approve_each_viewer = boolean(v)?,
             "TrustedControllers" => self.trusted_controllers = list(v, string)?.into_iter().flatten().collect(),
             "RunAsAdmin" => self.run_as_admin = boolean(v)?,
+            "SharedPointer" => self.shared_pointer = boolean(v)?,
+            "English" => self.english = boolean(v)?,
             "AcceptedTerms" => self.accepted_terms = int(v)?,
             "MaxViewers" => self.max_viewers = int(v)?,
             "ViewerControls" => self.viewer_controls = boolean(v)?,
@@ -969,6 +977,12 @@ impl AppSettings {
         }
         if !self.run_as_admin {
             w.bool("RunAsAdmin", false);
+        }
+        if self.shared_pointer {
+            w.bool("SharedPointer", true);
+        }
+        if self.english {
+            w.bool("English", true);
         }
         w.raw("MaxViewers", &self.max_viewers.to_string());
         w.bool("ViewerControls", self.viewer_controls);

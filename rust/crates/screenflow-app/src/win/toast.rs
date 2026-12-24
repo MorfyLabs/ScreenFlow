@@ -129,12 +129,13 @@ fn build_xml(notice: &NativeNotice) -> String {
         xml.push_str(" duration=\"long\"");
     }
     xml.push_str("><visual><binding template=\"ToastGeneric\">");
-    xml.push_str(&format!("<text>{}</text>", escape(&notice.title)));
+    xml.push_str(&format!("<text>{}</text>", escape(&crate::i18n::tr(&notice.title))));
     if !notice.body.is_empty() {
-        xml.push_str(&format!("<text>{}</text>", escape(&notice.body)));
+        xml.push_str(&format!("<text>{}</text>", escape(&crate::i18n::tr(&notice.body))));
     }
     if notice.count > 1 {
-        xml.push_str(&format!("<text placement=\"attribution\">{} notificações</text>", notice.count));
+        let count = format!("{} notificações", notice.count);
+        xml.push_str(&format!("<text placement=\"attribution\">{}</text>", escape(&crate::i18n::tr(&count))));
     }
     xml.push_str("</binding></visual><audio silent=\"true\"/></toast>");
     xml

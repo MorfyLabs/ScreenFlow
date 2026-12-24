@@ -1,6 +1,8 @@
 //! O Início (`HomePage.xaml`): os amigos com as abas Disponível, Todos, Pendente, Transmissões e Adicionar amigo, a busca,
 //! e a coluna "Ativo agora" à direita.
 
+use crate::i18n::ResponseTr as _;
+use crate::i18n::PainterTr as _;
 use crate::model::{FriendRow, FriendState, Home, HomeSection, HomeTab, StreamRow, Suggestion, unread_text};
 use crate::theme::Theme;
 use crate::ui::avatar::{self, Avatar};
@@ -155,7 +157,7 @@ pub fn show(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, home: &mut Ho
 fn header(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, main: Rect, home: &Home, actions: &mut Vec<HomeAction>) -> f32 {
     let mut y = main.min.y + 24.0;
     let x = main.min.x + 16.0;
-    ui.painter().text(pos2(x + 8.0, y), Align2::CENTER_CENTER, glyph::PEOPLE, icon(15.0), solid(theme, "TextMuted"));
+    ui.painter().label(pos2(x + 8.0, y), Align2::CENTER_CENTER, glyph::PEOPLE, icon(15.0), solid(theme, "TextMuted"));
     let title = widgets::text(ui, pos2(x + 16.0 + 8.0, y), Align2::LEFT_CENTER, "Amigos", font(14.5, Weight::DisplayBold), solid(theme, "Text"));
     let mut x = title.max.x + 22.0;
     let pending = incoming(home);
@@ -258,7 +260,7 @@ fn person_text(ui: &Ui, theme: &Theme, row: Rect, (x, right): (f32, f32), text: 
         let b = widgets::network_badge(ui, theme, pos2(badge_right, top + 9.0), label, key);
         badge_right = b.min.x - 8.0;
     }
-    widgets::text_trimmed(ui, pos2(x, top), name, font(14.0, Weight::SemiBold), solid(theme, "Text"), (badge_right - x).max(10.0));
+    widgets::raw_trimmed(ui, pos2(x, top), name, font(14.0, Weight::SemiBold), solid(theme, "Text"), (badge_right - x).max(10.0));
     widgets::text_trimmed(ui, pos2(x, top + 19.0), status, font(12.0, Weight::Regular), solid(theme, "TextSubtle"), (right - x).max(10.0));
     if let Some(w) = warning {
         widgets::text_trimmed(ui, pos2(x, top + 36.0), w, font(12.0, Weight::Regular), solid(theme, "Danger"), (right - x).max(10.0));
@@ -429,7 +431,7 @@ fn active_card(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, left: f32,
         right = b.min.x - 6.0;
     }
     let x = face.max.x + 9.0;
-    widgets::text_trimmed(ui, pos2(x, inner.min.y), &friend.name, font(14.0, Weight::SemiBold), solid(theme, "Text"), right - x);
+    widgets::raw_trimmed(ui, pos2(x, inner.min.y), &friend.name, font(14.0, Weight::SemiBold), solid(theme, "Text"), right - x);
     widgets::text_trimmed(ui, pos2(x, inner.min.y + 19.0), &friend.status_text(), font(11.5, Weight::Regular), solid(theme, "TextSubtle"), right - x);
     let mut y = inner.min.y + 34.0;
     if friend.is_screen_live() {
@@ -440,12 +442,12 @@ fn active_card(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, left: f32,
             stops: vec![(0xFF102B4F, 0.0), (0xFF173D3A, 1.0)],
         };
         gradients.fill_brush(ui.painter(), "miniatura-ao-vivo", &brush, thumb, 7.0);
-        ui.painter().text(thumb.center(), Align2::CENTER_CENTER, "\u{E7F4}", icon(26.0), Color32::from_rgba_unmultiplied(255, 255, 255, 0xC8));
+        ui.painter().label(thumb.center(), Align2::CENTER_CENTER, "\u{E7F4}", icon(26.0), Color32::from_rgba_unmultiplied(255, 255, 255, 0xC8));
         let f = font(9.0, Weight::Bold);
         let w = widgets::text_width(ui, "AO VIVO", f.clone()) + 8.0;
         let live = Rect::from_min_size(thumb.min + vec2(6.0, 6.0), vec2(w, 14.0));
         ui.painter().rect_filled(live, 4.0, solid(theme, "Danger"));
-        ui.painter().text(live.center(), Align2::CENTER_CENTER, "AO VIVO", f, Color32::WHITE);
+        ui.painter().label(live.center(), Align2::CENTER_CENTER, "AO VIVO", f, Color32::WHITE);
         y = thumb.max.y + 8.0;
         let label = if friend.action_text.is_empty() { "Assistir" } else { &friend.action_text };
         let b = Rect::from_min_size(pos2(inner.min.x, y), vec2(inner.width(), 32.0));
@@ -457,7 +459,7 @@ fn active_card(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, left: f32,
     if friend.party {
         y += 8.0;
         let wave = Rect::from_min_size(pos2(inner.min.x, y), vec2(inner.width(), 30.0));
-        let response = ui.interact(wave, ui.scope_id().with(("festa", &friend.id)), Sense::click()).on_hover_text("Ouvir a festa de música");
+        let response = ui.interact(wave, ui.scope_id().with(("festa", &friend.id)), Sense::click()).hint("Ouvir a festa de música");
         for i in 0..22 {
             let h = 6.0 + (i as f32 * 1.7 + 4.5).sin().abs() * 22.0;
             let bar = Rect::from_min_size(pos2(wave.min.x + i as f32 * 5.0, wave.center().y - h / 2.0), vec2(3.0, h));

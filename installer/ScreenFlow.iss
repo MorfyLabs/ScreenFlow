@@ -2,7 +2,7 @@
 ; configurações (que ficam em {localappdata}\ScreenFlow e não são tocadas).
 #define MyAppName "ScreenFlow"
 #ifndef MyAppVersion
-  #define MyAppVersion "2.1.0"
+  #define MyAppVersion "2.1.1"
 #endif
 #define MyAppPublisher "KaykyFerro"
 #define MyAppExeName "ScreenFlow.exe"
@@ -22,7 +22,8 @@
 
 [Setup]
 ; Termos de uso: a tela de aceite da instalação (a atualização feita pelo app é silenciosa; o app mostra os termos ao abrir).
-LicenseFile=..\TERMOS.md
+; (2.1.1) Pergunta o idioma ao instalar; a atualização silenciosa usa o da vez anterior sem perguntar.
+ShowLanguageDialog=yes
 ; Mesmo AppId da versão anterior (ScreenFlow Remote) para atualizar no lugar.
 AppId={{C67E4FCB-DF9E-4E61-AFC2-8E70F66AA5B0}
 AppName={#MyAppName}
@@ -61,16 +62,79 @@ CloseApplications=yes
 RestartApplications=no
 
 [Languages]
-Name: "brazilianportuguese"; MessagesFile: "compiler:Languages\BrazilianPortuguese.isl"
+Name: "brazilianportuguese"; MessagesFile: "compiler:Languages\BrazilianPortuguese.isl"; LicenseFile: "..\TERMOS.md"
+Name: "english"; MessagesFile: "compiler:Default.isl"; LicenseFile: "..\TERMS.md"
+
+[CustomMessages]
+brazilianportuguese.AddressMissing=Digite o IP do servidor (por exemplo 100.64.1.2 ou 26.12.34.56) ou o nome do PC no Tailscale.
+english.AddressMissing=Type the server's IP (for example 100.64.1.2 or 26.12.34.56) or the PC's Tailscale name.
+brazilianportuguese.ServiceStays=O serviço da Rede privada continua instalado neste PC (a remoção não foi autorizada ou falhou).%nPara tirar depois, abra o Prompt de Comando como administrador e rode:%nsc stop ScreenFlowNetwork%nsc delete ScreenFlowNetwork%ne apague a pasta "C:\Program Files\ScreenFlow Network".
+english.ServiceStays=The Private Network service is still installed on this PC (removal was not allowed or failed).%nTo remove it later, open Command Prompt as administrator and run:%nsc stop ScreenFlowNetwork%nsc delete ScreenFlowNetwork%nand delete the folder "C:\Program Files\ScreenFlow Network".
+brazilianportuguese.TaskFirewall=Liberar as portas do ScreenFlow no Firewall do Windows (recomendado; o Windows pede permissão uma vez)
+english.TaskFirewall=Open ScreenFlow's ports in Windows Firewall (recommended; Windows asks permission once)
+brazilianportuguese.GroupNet=Rede:
+english.GroupNet=Network:
+brazilianportuguese.TaskTailscale=Instalar o Tailscale junto: junta os PCs pela internet, sem abrir portas no roteador (cada pessoa entra na própria conta)
+english.TaskTailscale=Install Tailscale too: joins the PCs over the internet without opening router ports (each person signs into their own account)
+brazilianportuguese.TaskRadmin=Instalar o Radmin VPN junto: rede com nome e senha
+english.TaskRadmin=Install Radmin VPN too: network with name and password
+brazilianportuguese.GroupVpn=VPN para juntar os PCs (opcional; baixada do site oficial e conferida):
+english.GroupVpn=VPN to join the PCs (optional; downloaded from the official site and verified):
+brazilianportuguese.TaskSpeech=Baixar o reconhecimento de fala para transcrever áudios (466 MB; a transcrição é feita no seu PC)
+english.TaskSpeech=Download speech recognition to transcribe audio (466 MB; transcription happens on your PC)
+brazilianportuguese.GroupFeatures=Recursos:
+english.GroupFeatures=Features:
+brazilianportuguese.TaskAutostart=Abrir o ScreenFlow junto com o Windows (fica só na bandeja; dá para desligar no Perfil)
+english.TaskAutostart=Open ScreenFlow with Windows (tray only; can be turned off in Profile)
+brazilianportuguese.GroupStartup=Início:
+english.GroupStartup=Startup:
+brazilianportuguese.TaskDesktop=Criar atalho na área de trabalho
+english.TaskDesktop=Create desktop shortcut
+brazilianportuguese.GroupShortcuts=Atalhos adicionais:
+english.GroupShortcuts=Additional shortcuts:
+brazilianportuguese.RunOpen=Abrir o ScreenFlow
+english.RunOpen=Open ScreenFlow
+brazilianportuguese.Opening=Liberando as portas do ScreenFlow no Firewall do Windows...
+english.Opening=Opening ScreenFlow's ports in Windows Firewall...
+brazilianportuguese.ServerTitle=Servidor ScreenFlow
+english.ServerTitle=ScreenFlow server
+brazilianportuguese.ServerAsk=Como este PC vai usar o ScreenFlow?
+english.ServerAsk=How will this PC use ScreenFlow?
+brazilianportuguese.ServerHelp=Com um servidor, todo mundo entra num PC só (o seu PC servidor no Tailscale, por exemplo): o chat, a voz e as transmissões passam por ele. Dá para mudar depois em Configurações > Servidor.
+english.ServerHelp=With a server, everyone joins a single PC (your server PC on Tailscale, for example): chat, voice and broadcasts go through it. You can change this later in Settings > Server.
+brazilianportuguese.ServerDefault=Padrão (o que já está configurado; num PC novo, o servidor que vem com o instalador)
+english.ServerDefault=Default (what is already configured; on a new PC, the server that comes with the installer)
+brazilianportuguese.ServerJoin=Entrar num servidor ScreenFlow
+english.ServerJoin=Join a ScreenFlow server
+brazilianportuguese.ServerHost=Este PC é o servidor (ele precisa ficar ligado; os outros entram com o endereço dele)
+english.ServerHost=This PC is the server (it must stay on; others join with its address)
+brazilianportuguese.JoinTitle=Entrar num servidor
+english.JoinTitle=Join a server
+brazilianportuguese.JoinAsk=Qual é o endereço do servidor?
+english.JoinAsk=What is the server address?
+brazilianportuguese.JoinHelp=O IP do PC servidor no Tailscale (100.x) ou no Radmin VPN (26.x), ou o nome dele no Tailscale. Se o servidor usa outra porta, coloque depois de dois pontos (100.64.1.2:47810).
+english.JoinHelp=The server PC's Tailscale (100.x) or Radmin VPN (26.x) IP, or its Tailscale name. If the server uses another port, add it after a colon (100.64.1.2:47810).
+brazilianportuguese.JoinField=Endereço do servidor:
+english.JoinField=Server address:
+brazilianportuguese.SpeechTitle=Reconhecimento de fala
+english.SpeechTitle=Speech recognition
+brazilianportuguese.SpeechHelp=Baixando o que o botão "Transcrever" usa (466 MB).
+english.SpeechHelp=Downloading what the "Transcribe" button uses (466 MB).
+brazilianportuguese.SpeechFail=Não deu para baixar o reconhecimento de fala agora. A instalação continua e o ScreenFlow baixa depois.
+english.SpeechFail=Couldn't download speech recognition now. Setup continues and ScreenFlow downloads it later.
+brazilianportuguese.SpeechPrepare=Preparando o reconhecimento de fala (pode levar um minuto)...
+english.SpeechPrepare=Preparing speech recognition (may take a minute)...
 
 [Tasks]
-Name: "firewall"; Description: "Liberar as portas do ScreenFlow no Firewall do Windows (recomendado; o Windows pede permissão uma vez)"; GroupDescription: "Rede:"
+Name: "firewall"; Description: "{cm:TaskFirewall}"; GroupDescription: "{cm:GroupNet}"
 ; (1.4.1) O ScreenFlow baixa do site oficial, confere a assinatura digital e instala quando abrir (o Windows pede permissão).
-Name: "tailscale"; Description: "Instalar o Tailscale junto: junta os PCs pela internet, sem abrir portas no roteador (cada pessoa entra na própria conta)"; GroupDescription: "VPN para juntar os PCs (opcional; baixada do site oficial e conferida):"; Flags: unchecked
-Name: "radmin"; Description: "Instalar o Radmin VPN junto: rede com nome e senha"; GroupDescription: "VPN para juntar os PCs (opcional; baixada do site oficial e conferida):"; Flags: unchecked
+Name: "tailscale"; Description: "{cm:TaskTailscale}"; GroupDescription: "{cm:GroupVpn}"; Flags: unchecked
+Name: "radmin"; Description: "{cm:TaskRadmin}"; GroupDescription: "{cm:GroupVpn}"; Flags: unchecked
 ; (1.7.5) Vem marcado: abrir o ScreenFlow junto com o Windows (só na bandeja). Dá para desligar aqui ou no Perfil, dentro do app.
-Name: "autostart"; Description: "Abrir o ScreenFlow junto com o Windows (fica só na bandeja; dá para desligar no Perfil)"; GroupDescription: "Início:"
-Name: "desktopicon"; Description: "Criar atalho na área de trabalho"; GroupDescription: "Atalhos adicionais:"; Flags: unchecked
+; (2.1.1) O reconhecimento de fala (botão "Transcrever" dos áudios) já vem baixado na instalação.
+Name: "transcricao"; Description: "{cm:TaskSpeech}"; GroupDescription: "{cm:GroupFeatures}"
+Name: "autostart"; Description: "{cm:TaskAutostart}"; GroupDescription: "{cm:GroupStartup}"
+Name: "desktopicon"; Description: "{cm:TaskDesktop}"; GroupDescription: "{cm:GroupShortcuts}"; Flags: unchecked
 
 [InstallDelete]
 ; Remove o executável antigo (ScreenFlow.Remote.exe) de instalações anteriores.
@@ -105,7 +169,7 @@ Root: HKCU; Subkey: "Software\Classes\screenflow\shell\open\command"; ValueType:
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "ScreenFlow"; ValueData: """{app}\{#MyAppExeName}"" --bandeja"; Tasks: autostart; Flags: uninsdeletevalue; Check: ShouldWriteAutostart
 
 [Run]
-Filename: "{app}\{#MyAppExeName}"; Description: "Abrir o ScreenFlow"; Flags: postinstall nowait skipifsilent
+Filename: "{app}\{#MyAppExeName}"; Description: "{cm:RunOpen}"; Flags: postinstall nowait skipifsilent
 ; Atualização silenciosa feita pelo próprio app: reabre o ScreenFlow no fim.
 Filename: "{app}\{#MyAppExeName}"; Flags: nowait; Check: WizardSilent
 
@@ -113,6 +177,8 @@ Filename: "{app}\{#MyAppExeName}"; Flags: nowait; Check: WizardSilent
 var
   ServerPage: TInputOptionWizardPage;
   AddressPage: TInputQueryWizardPage;
+  SpeechPage: TDownloadWizardPage;
+  SpeechReady: Boolean;
 
 const
   RuleMedia = 'ScreenFlow mídia (UDP {#MediaPort})';
@@ -197,7 +263,7 @@ begin
               ReplaceRule(RuleServerMedia, 'protocol=UDP localport={#ServerMediaPort} program="' + Exe + '"') +
               ReplaceRule(RuleServerRoom, 'protocol=UDP localport={#ServerRoomPort} program="' + Exe + '"');
   Script := Script + 'exit /b 0';
-  WizardForm.StatusLabel.Caption := 'Liberando as portas do ScreenFlow no Firewall do Windows...';
+  WizardForm.StatusLabel.Caption := CustomMessage('Opening');
   if not ShellExec('runas', ExpandConstant('{cmd}'), '/c ' + Script, '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
     Log('Permissão para criar as regras do firewall recusada: ' + SysErrorMessage(ResultCode))
   else if FirewallReady then
@@ -266,20 +332,72 @@ procedure InitializeWizard;
 begin
   LightTerms;
   ServerPage := CreateInputOptionPage(wpSelectTasks,
-    'Servidor ScreenFlow', 'Como este PC vai usar o ScreenFlow?',
-    'Com um servidor, todo mundo entra num PC só (o seu PC servidor no Tailscale, por exemplo): o chat, a voz e as transmissões passam por ele. ' +
-    'Dá para mudar depois em Configurações > Servidor.',
+    CustomMessage('ServerTitle'), CustomMessage('ServerAsk'), CustomMessage('ServerHelp'),
     True, False);
-  ServerPage.Add('Padrão (o que já está configurado; num PC novo, o servidor que vem com o instalador)');
-  ServerPage.Add('Entrar num servidor ScreenFlow');
-  ServerPage.Add('Este PC é o servidor (ele precisa ficar ligado; os outros entram com o endereço dele)');
+  ServerPage.Add(CustomMessage('ServerDefault'));
+  ServerPage.Add(CustomMessage('ServerJoin'));
+  ServerPage.Add(CustomMessage('ServerHost'));
   ServerPage.SelectedValueIndex := 0;
 
   AddressPage := CreateInputQueryPage(ServerPage.ID,
-    'Entrar num servidor', 'Qual é o endereço do servidor?',
-    'O IP do PC servidor no Tailscale (100.x) ou no Radmin VPN (26.x), ou o nome dele no Tailscale. ' +
-    'Se o servidor usa outra porta, coloque depois de dois pontos (100.64.1.2:47810).');
-  AddressPage.Add('Endereço do servidor:', False);
+    CustomMessage('JoinTitle'), CustomMessage('JoinAsk'), CustomMessage('JoinHelp'));
+  AddressPage.Add(CustomMessage('JoinField'), False);
+
+  SpeechPage := CreateDownloadPage(CustomMessage('SpeechTitle'), CustomMessage('SpeechHelp'), nil);
+end;
+
+{ ───────────── (2.1.1) Reconhecimento de fala ───────────── }
+
+{ O mesmo pacote, endereço e conferência do app (speech_model.rs). }
+const
+  SpeechUrl = 'https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2';
+  SpeechSha256 = 'a2bc508667e1016024d4a335627c1f3d866a0b9e70a2279fed299b18e756e3d1';
+  SpeechFile = 'reconhecimento.tar.bz2';
+
+function SpeechFolder: String;
+begin
+  Result := ExpandConstant('{localappdata}\ScreenFlow\transcricao\parakeet-v3');
+end;
+
+function SpeechInstalled: Boolean;
+var
+  Folder: String;
+begin
+  Folder := SpeechFolder;
+  Result := FileExists(Folder + '\encoder.int8.onnx') and FileExists(Folder + '\decoder.int8.onnx')
+    and FileExists(Folder + '\joiner.int8.onnx') and FileExists(Folder + '\tokens.txt');
+end;
+
+{ Falhou ou a pessoa parou: a instalação segue, e o app baixa depois em segundo plano. }
+procedure DownloadSpeech;
+begin
+  SpeechPage.Clear;
+  SpeechPage.Add(SpeechUrl, SpeechFile, SpeechSha256);
+  SpeechPage.Show;
+  try
+    try
+      SpeechPage.Download;
+      SpeechReady := True;
+    except
+      Log('Reconhecimento de fala não baixado: ' + GetExceptionMessage);
+      if not SpeechPage.AbortedByUser then
+        SuppressibleMsgBox(CustomMessage('SpeechFail'), mbInformation, MB_OK, IDOK);
+    end;
+  finally
+    SpeechPage.Hide;
+  end;
+end;
+
+procedure InstallSpeech;
+var
+  ResultCode: Integer;
+begin
+  if not SpeechReady then exit;
+  WizardForm.StatusLabel.Caption := CustomMessage('SpeechPrepare');
+  if not Exec(ExpandConstant('{app}\ScreenFlow-Transcrever.exe'),
+      'extrair "' + ExpandConstant('{tmp}\') + SpeechFile + '" "' + SpeechFolder + '"', '', SW_HIDE, ewWaitUntilTerminated, ResultCode)
+    or (ResultCode <> 0) then
+    Log('O reconhecimento de fala não abriu; o ScreenFlow baixa depois.');
 end;
 
 function ShouldSkipPage(PageID: Integer): Boolean;
@@ -309,12 +427,14 @@ end;
 function NextButtonClick(CurPageID: Integer): Boolean;
 begin
   Result := True;
+  if (CurPageID = wpReady) and not WizardSilent and WizardIsTaskSelected('transcricao') and not SpeechInstalled then
+    DownloadSpeech;
   if (AddressPage <> nil) and (CurPageID = AddressPage.ID) then
   begin
     AddressPage.Values[0] := Trim(AddressPage.Values[0]);
     if not IsValidAddress(AddressPage.Values[0]) then
     begin
-      MsgBox('Digite o IP do servidor (por exemplo 100.64.1.2 ou 26.12.34.56) ou o nome do PC no Tailscale.', mbError, MB_OK);
+      MsgBox(CustomMessage('AddressMissing'), mbError, MB_OK);
       Result := False;
     end;
   end;
@@ -410,6 +530,25 @@ begin
     ForceDirectories(ExpandConstant('{localappdata}\ScreenFlow'));
     SaveStringToFile(ExpandConstant('{#TermsFile}'), '1', False);
   end;
+  if (CurStep = ssPostInstall) and not WizardSilent then
+  begin
+    { Quem desmarcou: o app não baixa sozinho (o botão "Transcrever" ainda pergunta e baixa). }
+    if WizardIsTaskSelected('transcricao') then
+      DeleteFile(ExpandConstant('{localappdata}\ScreenFlow\sem-transcricao.txt'))
+    else
+      SaveStringToFile(ExpandConstant('{localappdata}\ScreenFlow\sem-transcricao.txt'), '1', False);
+    InstallSpeech;
+    { (2.1.1) O idioma escolhido aqui: o app lê ao abrir e apaga o arquivo. A atualização silenciosa não mexe (vale o
+      que a pessoa escolheu dentro do app). }
+    if not WizardSilent then
+    begin
+      ForceDirectories(ExpandConstant('{localappdata}\ScreenFlow'));
+      if ActiveLanguage = 'english' then
+        SaveStringToFile(ExpandConstant('{localappdata}\ScreenFlow\idioma.txt'), 'en', False)
+      else
+        SaveStringToFile(ExpandConstant('{localappdata}\ScreenFlow\idioma.txt'), 'pt', False);
+    end;
+  end;
   if CurStep = ssPostInstall then
   begin
     if WizardIsTaskSelected('firewall') then
@@ -439,10 +578,7 @@ begin
       '', SW_HIDE, ewWaitUntilTerminated, ResultCode) and not RegKeyExists(HKLM, 'SYSTEM\CurrentControlSet\Services\ScreenFlowNetwork') then
     Log('Rede privada: serviço removido.')
   else
-    MsgBox('O serviço da Rede privada continua instalado neste PC (a remoção não foi autorizada ou falhou).' + #13#10 +
-           'Para tirar depois, abra o Prompt de Comando como administrador e rode:' + #13#10 +
-           'sc stop ScreenFlowNetwork' + #13#10 + 'sc delete ScreenFlowNetwork' + #13#10 +
-           'e apague a pasta "C:\Program Files\ScreenFlow Network".', mbInformation, MB_OK);
+    MsgBox(CustomMessage('ServiceStays'), mbInformation, MB_OK);
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);

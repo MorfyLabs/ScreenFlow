@@ -3,13 +3,15 @@
 
 use crate::areas;
 use crate::plan::{self, MAPVK_VK_TO_VSC_EX, Planned};
+use crate::virtual_mouse::MiceThread;
 use screenflow_control::area::desk_units;
 use screenflow_control::event::RemoteInputEvent;
-use screenflow_control::host::InputInjector;
+use screenflow_control::host::{InputInjector, VirtualMouse};
 use screenflow_room::log;
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
+use uuid::Uuid;
 use windows::Win32::Foundation::{GetLastError, POINT};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBD_EVENT_FLAGS, KEYBDINPUT, MAP_VIRTUAL_KEY_TYPE, MOUSE_EVENT_FLAGS, MOUSEINPUT, MapVirtualKeyW,
@@ -27,6 +29,8 @@ pub fn last_send_succeeded() -> bool {
 #[derive(Default)]
 pub struct SendInputInjector {
     last_failure_log: Mutex<Option<Instant>>,
+    /// (2.1.1) Criada no primeiro clique de um mouse à parte.
+    mice: OnceLock<Option<MiceThread>>,
 }
 
 impl SendInputInjector {
@@ -68,6 +72,22 @@ impl InputInjector for SendInputInjector {
     fn inject(&self, e: &RemoteInputEvent) -> Result<(), String> {
         if let Some(planned) = plan::plan(e, |vk| unsafe { MapVirtualKeyW(vk, MAP_VIRTUAL_KEY_TYPE(MAPVK_VK_TO_VSC_EX)) }) {
             self.send(to_input(planned));
+        }
+        Ok(())
+    }
+
+    fn separate_mice(&self) -> bool {
+        true
+    }
+
+    fn virtual_mouse(&self, pointer: Uuid, at: (u16, u16), action: VirtualMouse) -> Result<(), String> {
+        let screen = areas::virtual_screen();
+        // O mesmo cálculo do Windows para o pixel de uma posição de 0 a 65535 (o das setas).
+        let x = screen.x + (i64::from(at.0) * i64::from(screen.width) / 65536) as i32;
+        let y = screen.y + (i64::from(at.1) * i64::from(screen.height) / 65536) as i32;
+        match self.mice.get_or_init(|| MiceThread::start().ok()) {
+            Some(mice) => mice.send(pointer, x, y, action),
+            None => return Err("não deu para criar a thread dos mouses".into()),
         }
         Ok(())
     }

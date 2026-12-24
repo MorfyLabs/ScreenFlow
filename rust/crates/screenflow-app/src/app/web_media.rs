@@ -2,6 +2,8 @@
 //! `KlipyService.cs`): os emojis guardados no app e a busca do KLIPY. O GIF escolhido é baixado e anexado como um arquivo
 //! comum, então quem recebe vê mesmo sem internet.
 
+use crate::i18n::ResponseTr as _;
+use crate::i18n::PainterTr as _;
 use super::App;
 use super::windows::Window;
 use crate::theme::Theme;
@@ -315,11 +317,11 @@ impl WebPicker {
         }
         for (i, first) in groups.iter().enumerate() {
             let rect = Rect::from_min_size(at + vec2(i as f32 * 38.0, 0.0), vec2(38.0, 32.0));
-            let response = widgets::hit(ui, rect).on_hover_text(&first.group);
+            let response = widgets::hit(ui, rect).hint(&first.group);
             if self.group == first.group || response.hovered() {
                 ui.painter().rect_filled(rect, 10.0, solid(theme, if self.group == first.group { "AccentSoft" } else { "SurfaceHover" }));
             }
-            ui.painter().text(rect.center(), Align2::CENTER_CENTER, &first.emoji, font(17.0, Weight::Regular), solid(theme, "Text"));
+            ui.painter().label(rect.center(), Align2::CENTER_CENTER, &first.emoji, font(17.0, Weight::Regular), solid(theme, "Text"));
             if response.clicked() {
                 (self.group, self.top) = (&first.group, true);
                 self.search.clear();
@@ -349,7 +351,7 @@ impl WebPicker {
                 None => act = act.or(Some(Do::Thumb(item.preview.clone()))),
             }
             let response = widgets::hit(ui, rect);
-            let response = if item.title.is_empty() { response } else { response.on_hover_text(&item.title) };
+            let response = if item.title.is_empty() { response } else { response.on_hover_text(item.title.as_str()) };
             if response.hovered() {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
                 ui.painter().rect_filled(rect, 8.0, Color32::from_white_alpha(18));
@@ -400,11 +402,11 @@ fn emoji_grid(ui: &mut Ui, theme: &Theme, emojis: &[&EmojiEntry]) -> Option<Do> 
         if !ui.is_rect_visible(rect) {
             continue;
         }
-        let response = widgets::hit(ui, rect).on_hover_text(&entry.name);
+        let response = widgets::hit(ui, rect).on_hover_text(entry.name.as_str());
         if response.hovered() {
             ui.painter().rect_filled(rect, 8.0, solid(theme, "SurfaceHover"));
         }
-        ui.painter().text(rect.center(), Align2::CENTER_CENTER, &entry.emoji, font(24.0, Weight::Regular), solid(theme, "Text"));
+        ui.painter().label(rect.center(), Align2::CENTER_CENTER, &entry.emoji, font(24.0, Weight::Regular), solid(theme, "Text"));
         if response.clicked() {
             act = Some(Do::Insert(entry.emoji.clone()));
         }

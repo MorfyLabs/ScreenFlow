@@ -1,6 +1,8 @@
 //! A coluna dos canais de um servidor aberto (`ChannelsCard` de `ChatPage.xaml`): o nome com o selo da rede, os canais
 //! de texto, os canais de voz com quem está em cada um, e o painel da voz conectada em cima do seu cartão.
 
+use crate::i18n::ResponseTr as _;
+use crate::i18n::PainterTr as _;
 use crate::model::{ServerView, VoiceDock, VoiceMember, unread_text};
 use crate::theme::Theme;
 use crate::ui::avatar::{self, Avatar};
@@ -55,7 +57,7 @@ pub fn show(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect, s
         let badge = widgets::network_badge(ui, theme, pos2(right, inner.center().y), &server.network_label, key);
         right = badge.min.x - 8.0;
     }
-    widgets::text_trimmed(ui, pos2(inner.min.x, inner.center().y - 10.0), &server.name, font(14.5, Weight::DisplayBold), solid(theme, "Text"), right - inner.min.x);
+    widgets::raw_trimmed(ui, pos2(inner.min.x, inner.center().y - 10.0), &server.name, font(14.5, Weight::DisplayBold), solid(theme, "Text"), right - inner.min.x);
     if menu_clicked || header_hit.clicked() {
         actions.push(ChannelAction::ServerMenu);
     }
@@ -80,7 +82,7 @@ pub fn show(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect, s
                 let (slot, _) = ui.allocate_exact_size(vec2(list.width(), 36.0), Sense::hover());
                 let row = Rect::from_min_size(pos2(left, slot.min.y + 1.0), vec2(width, 34.0));
                 let response = widgets::hit(ui, row);
-                let response = if channel.topic.is_empty() { response } else { response.on_hover_text(&channel.topic) };
+                let response = if channel.topic.is_empty() { response } else { response.hint(&channel.topic) };
                 let hovered = response.hovered();
                 if channel.selected {
                     ui.painter().rect_filled(row, 8.0, solid(theme, "AccentSoft"));
@@ -115,7 +117,7 @@ pub fn show(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect, s
                     widgets::text(ui, pos2(x, row.center().y - 1.0), Align2::LEFT_CENTER, "#", font(18.0, Weight::Regular), solid(theme, hash_key));
                 }
                 let name_x = x + 16.0 + 8.0;
-                widgets::text_trimmed(ui, pos2(name_x, row.center().y - 9.0), &channel.name, font(14.0, weight), solid(theme, name_key), right - name_x);
+                widgets::raw_trimmed(ui, pos2(name_x, row.center().y - 9.0), &channel.name, font(14.0, weight), solid(theme, name_key), right - name_x);
                 if response.clicked() {
                     actions.push(ChannelAction::OpenText(channel.id.clone()));
                 }
@@ -134,7 +136,7 @@ pub fn show(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect, s
                 ui.add_space(1.0);
                 let (slot, _) = ui.allocate_exact_size(vec2(list.width(), 34.0), Sense::hover());
                 let row = Rect::from_min_size(pos2(left, slot.min.y), vec2(width, 34.0));
-                let response = widgets::hit(ui, row).on_hover_text(&channel.hint);
+                let response = widgets::hit(ui, row).hint(&channel.hint);
                 let hovered = response.hovered();
                 if hovered {
                     ui.painter().rect_filled(row, 8.0, solid(theme, "SurfaceHover"));
@@ -159,7 +161,7 @@ pub fn show(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect, s
                 let x = row.min.x + 9.0;
                 widgets::text(ui, pos2(x + 8.0, row.center().y), Align2::CENTER_CENTER, channel.glyph(), icon(15.0), solid(theme, glyph_key));
                 let name_x = x + 16.0 + 8.0;
-                widgets::text_trimmed(ui, pos2(name_x, row.center().y - 9.0), &channel.name, font(14.0, weight), solid(theme, name_key), right - name_x);
+                widgets::raw_trimmed(ui, pos2(name_x, row.center().y - 9.0), &channel.name, font(14.0, weight), solid(theme, name_key), right - name_x);
                 if response.clicked() && !channel.current {
                     actions.push(ChannelAction::JoinVoice(channel.id.clone()));
                 }
@@ -192,7 +194,7 @@ fn category(ui: &mut Ui, theme: &Theme, (left, width): (f32, f32), group: Catego
     let row = Rect::from_min_size(pos2(left + 2.0, slot.min.y), vec2(width - 2.0, 26.0));
     let add_rect = Rect::from_min_size(pos2(row.max.x - 26.0, row.min.y), vec2(26.0, 26.0));
     let title = Rect::from_min_max(row.min, pos2(add_rect.min.x, row.max.y));
-    let response = widgets::hit(ui, title).on_hover_text("Recolher ou abrir");
+    let response = widgets::hit(ui, title).hint("Recolher ou abrir");
     // O ▾ (▸ recolhido) da Segoe UI: a Inter não tem esse caractere, então o triângulo é desenhado.
     let c = pos2(row.min.x + 3.5, row.center().y);
     let points = if collapsed {
@@ -240,7 +242,7 @@ fn voice_member(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, left: f32
     for (g, struck) in icons.iter().rev() {
         let cell = Rect::from_min_size(pos2(right - 16.0, row.center().y - 8.0), vec2(16.0, 16.0));
         let key = if *struck { "Danger" } else { "TextSubtle" };
-        ui.painter().text(cell.center(), Align2::CENTER_CENTER, *g, icon(12.0), solid(theme, key));
+        ui.painter().label(cell.center(), Align2::CENTER_CENTER, *g, icon(12.0), solid(theme, key));
         if *struck {
             ui.painter().line_segment([cell.min + vec2(2.5, 2.5), cell.min + vec2(13.5, 13.5)], Stroke::new(1.7, solid(theme, key)));
         }
@@ -252,20 +254,20 @@ fn voice_member(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, left: f32
     }
     let name_x = face.max.x + 9.0;
     let name_key = if member.speaking { "Text" } else { "TextMuted" };
-    let name = widgets::text_trimmed(ui, pos2(name_x, row.center().y - 8.5), &member.name, font(13.0, Weight::Regular), solid(theme, name_key), (right - name_x).min(110.0));
+    let name = widgets::raw_trimmed(ui, pos2(name_x, row.center().y - 8.5), &member.name, font(13.0, Weight::Regular), solid(theme, name_key), (right - name_x).min(110.0));
     let mut x = name.max.x;
     if member.live {
         let f = font(9.0, Weight::Bold);
         let w = widgets::text_width(ui, "AO VIVO", f.clone()) + 8.0;
         let pill = Rect::from_min_size(pos2(x + 6.0, row.center().y - 7.5), vec2(w, 15.0));
         ui.painter().rect_filled(pill, 4.0, solid(theme, "Danger"));
-        ui.painter().text(pill.center(), Align2::CENTER_CENTER, "AO VIVO", f, Color32::WHITE);
+        ui.painter().label(pill.center(), Align2::CENTER_CENTER, "AO VIVO", f, Color32::WHITE);
         x = pill.max.x;
     }
     if member.party {
         widgets::text(ui, pos2(x + 6.0, row.center().y), Align2::LEFT_CENTER, glyph::MUSIC, icon(12.0), solid(theme, "TextMuted"));
     }
-    if member.hint.is_empty() { response } else { response.on_hover_text(&member.hint) }
+    if member.hint.is_empty() { response } else { response.hint(&member.hint) }
 }
 
 /// O painel "Voz conectada": o sinal, o canal, sair, e os botões de tela, câmera, festa e controle remoto.
@@ -282,7 +284,7 @@ pub fn voice_dock(ui: &mut Ui, theme: &Theme, rect: Rect, dock: &VoiceDock, acti
         Some(ms) => format!("Ping da voz: {:.0} ms ({label}). É o tempo de ida e volta até quem está no canal com você (a média).", ms.round()),
         None => "Ping da voz: ninguém respondeu ainda (sozinho no canal, ou os outros estão numa versão antiga).".into(),
     };
-    widgets::hit(ui, signal).on_hover_text(tip);
+    widgets::hit(ui, signal).hint(tip);
     let ping_text = dock.ping.map(|ms| format!("{:.0} ms", ms.round())).unwrap_or_else(|| "—".into());
     let canvas = pos2(signal.center().x - 8.0, signal.center().y - 10.0);
     for i in 0..3u8 {
@@ -295,7 +297,7 @@ pub fn voice_dock(ui: &mut Ui, theme: &Theme, rect: Rect, dock: &VoiceDock, acti
 
     let text_x = signal.max.x + 6.0;
     let text_rect = Rect::from_min_max(pos2(text_x, top.min.y), pos2(leave.min.x, top.max.y));
-    let open = widgets::hit(ui, text_rect).on_hover_text("Abrir a chamada");
+    let open = widgets::hit(ui, text_rect).hint("Abrir a chamada");
     let title = if dock.connecting { "Conectando…" } else { "Voz conectada" };
     widgets::text(ui, pos2(text_x, top.center().y - 16.0), Align2::LEFT_TOP, title, font(12.5, Weight::Bold), solid(theme, "AccentText"));
     widgets::text_trimmed(ui, pos2(text_x, top.center().y + 1.0), &dock.text, font(11.0, Weight::Regular), solid(theme, "TextSubtle"), text_rect.width());
@@ -324,7 +326,7 @@ pub fn voice_dock(ui: &mut Ui, theme: &Theme, rect: Rect, dock: &VoiceDock, acti
     ];
     for (i, (g, on, enabled, tip, action)) in buttons.into_iter().enumerate() {
         let b = Rect::from_min_size(pos2(row.min.x + cell * i as f32 + 3.0, row.min.y), vec2(cell - 6.0, 32.0));
-        let response = widgets::hit(ui, b).on_hover_text(tip);
+        let response = widgets::hit(ui, b).hint(tip);
         let hovered = response.hovered() && enabled;
         let fill = if on {
             "AccentSoft"
@@ -342,7 +344,7 @@ pub fn voice_dock(ui: &mut Ui, theme: &Theme, rect: Rect, dock: &VoiceDock, acti
             solid(theme, "TextMuted")
         };
         let ink = if enabled { ink } else { ink.gamma_multiply(0.4) };
-        ui.painter().text(b.center(), Align2::CENTER_CENTER, g, icon(14.0), ink);
+        ui.painter().label(b.center(), Align2::CENTER_CENTER, g, icon(14.0), ink);
         if enabled && response.clicked() {
             actions.push(action);
         }

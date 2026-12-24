@@ -1,5 +1,7 @@
 //! As mensagens de voz na conversa: o player de cada uma e a barra de gravar no lugar da caixa de escrever.
 
+use crate::i18n::ResponseTr as _;
+use crate::i18n::PainterTr as _;
 use super::{ChatAction, VoiceAct, strips};
 use crate::model::{Transcript, VoiceBar, VoiceCard, VoiceState};
 use crate::theme::Theme;
@@ -47,7 +49,7 @@ pub(super) fn show(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, at: Po
         VoiceState::Ready if card.started => "Continuar de onde parou",
         VoiceState::Ready => "Ouvir",
     };
-    let press = widgets::hit(ui, button).on_hover_text(tip);
+    let press = widgets::hit(ui, button).hint(tip);
     let fade = if card.state == VoiceState::Broken { 0.45 } else if press.hovered() { 0.88 } else { 1.0 };
     let ink = if ready {
         gradients.fill(ui.painter(), theme, "AccentGradient", button, 19.0);
@@ -66,7 +68,7 @@ pub(super) fn show(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, at: Po
             VoiceState::Ready if card.playing => "\u{E769}",
             VoiceState::Ready => "\u{E768}",
         };
-        ui.painter().text(button.center(), Align2::CENTER_CENTER, glyph, icon(14.0), ink.gamma_multiply(fade));
+        ui.painter().label(button.center(), Align2::CENTER_CENTER, glyph, icon(14.0), ink.gamma_multiply(fade));
     }
     if press.clicked() && card.state != VoiceState::Broken {
         press.request_focus();
@@ -84,16 +86,16 @@ pub(super) fn show(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, at: Po
         }
     }
     let speed = Rect::from_min_size(pos2(rect.max.x - 11.0 - 42.0, rect.min.y + 10.0), vec2(42.0, 24.0));
-    let chip = widgets::hit(ui, speed).on_hover_text("Velocidade (sem mudar o tom da voz)");
+    let chip = widgets::hit(ui, speed).hint("Velocidade (sem mudar o tom da voz)");
     ui.painter().rect(speed, 12.0, solid(theme, if chip.hovered() { "SurfaceHover" } else { "Surface" }), Stroke::new(1.0, solid(theme, "Border")), egui::StrokeKind::Inside);
-    ui.painter().text(speed.center(), Align2::CENTER_CENTER, &card.speed, font(11.5, Weight::SemiBold), solid(theme, "TextMuted"));
+    ui.painter().label(speed.center(), Align2::CENTER_CENTER, &card.speed, font(11.5, Weight::SemiBold), solid(theme, "TextMuted"));
     if chip.clicked() {
         act(VoiceAct::Speed);
     }
     let wave = Rect::from_min_max(pos2(button.max.x + 10.0, rect.min.y + 9.0), pos2(speed.min.x - 8.0, rect.min.y + 9.0 + 26.0));
     ui.add_enabled_ui(ready, |ui| {
         let response = ui.interact(wave, ui.scope_id().with(("onda", id, at.y as i32)), Sense::click_and_drag());
-        let response = response.on_hover_text("Clique ou arraste para pular").on_hover_cursor(CursorIcon::PointingHand);
+        let response = response.hint("Clique ou arraste para pular").on_hover_cursor(CursorIcon::PointingHand);
         if (response.clicked() || response.dragged()) && let Some(pointer) = response.interact_pointer_pos() {
             act(VoiceAct::Seek((((pointer.x - wave.min.x) / wave.width()).clamp(0.0, 1.0) * 1000.0) as u16));
         }
@@ -113,7 +115,7 @@ pub(super) fn show(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, at: Po
     if card.unplayed {
         let dot = pos2(rect.max.x - 17.0, cy);
         ui.painter().circle_filled(dot, 4.0, solid(theme, "AccentText"));
-        widgets::hit(ui, Rect::from_center_size(dot, vec2(14.0, 14.0))).on_hover_text("Você ainda não ouviu");
+        widgets::hit(ui, Rect::from_center_size(dot, vec2(14.0, 14.0))).hint("Você ainda não ouviu");
     }
 }
 
@@ -168,10 +170,10 @@ pub(super) fn composer(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, re
     }
     let send = Rect::from_min_size(pos2(inner.max.x - 46.0, cy - 20.0), vec2(46.0, 40.0));
     let tip = if voice.preview.is_some() { "Mandar a mensagem de voz (Enter)" } else { "Parar e mandar (Enter)" };
-    if widgets::primary_button(ui, theme, gradients, send, "", 14.0).on_hover_text(tip).clicked() {
+    if widgets::primary_button(ui, theme, gradients, send, "", 14.0).hint(tip).clicked() {
         actions.push(ChatAction::SendVoice);
     }
-    ui.painter().text(send.center(), Align2::CENTER_CENTER, "\u{E724}", icon(16.0), solid(theme, "OnAccent"));
+    ui.painter().label(send.center(), Align2::CENTER_CENTER, "\u{E724}", icon(16.0), solid(theme, "OnAccent"));
     let left = discard.max.x + 6.0;
     match &voice.preview {
         Some(card) => show(ui, theme, gradients, pos2(left, cy - HEIGHT / 2.0), send.min.x - 14.0 - left, card, actions),

@@ -1,6 +1,7 @@
 //! O mixer rápido (`MixerPopup` de `MainWindow.xaml`), aberto pelo botão do mixer embaixo da coluna: os três volumes
 //! compactos e "Mais opções de som", que abre as Configurações de voz.
 
+use crate::i18n::tr;
 use crate::theme::Theme;
 use crate::ui::fonts::{Weight, font};
 use crate::ui::paint::Gradients;
@@ -69,7 +70,7 @@ pub fn show(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, panel: &mut Q
                 actions.push(QuickMixerAction::Changed(panel.mixer.clone()));
             }
             ui.add_space(6.0);
-            let note = ui.fonts_mut(|f| f.layout("Só o som do ScreenFlow: os mesmos volumes aparecem no misturador do Windows.".into(), font(12.0, Weight::Regular), solid(theme, "TextSubtle"), rows.width()));
+            let note = ui.fonts_mut(|f| f.layout(tr("Só o som do ScreenFlow: os mesmos volumes aparecem no misturador do Windows.").into_owned(), font(12.0, Weight::Regular), solid(theme, "TextSubtle"), rows.width()));
             let (slot, _) = ui.allocate_exact_size(vec2(rows.width(), note.size().y), Sense::hover());
             ui.painter().galley(slot.min, note, Color32::PLACEHOLDER);
         });

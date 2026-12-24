@@ -62,6 +62,9 @@ impl Clock {
 const MONTHS: [&str; 12] =
     ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
 
+const MONTHS_EN: [&str; 12] =
+    ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
 /// "20:05" hoje; "24/11 20:05" em outro dia.
 pub fn time_text(clock: &Clock, ms: i64) -> String {
     let t = clock.at(ms);
@@ -75,7 +78,11 @@ pub fn time_text(clock: &Clock, ms: i64) -> String {
 /// A linha do dia: "3 de dezembro de 2026".
 pub fn day_text(clock: &Clock, ms: i64) -> String {
     let t = clock.at(ms);
-    format!("{} de {} de {:04}", t.day, MONTHS[(t.month as usize + 11) % 12], t.year)
+    let month = (t.month as usize + 11) % 12;
+    if crate::i18n::english() {
+        return format!("{} {}, {:04}", MONTHS_EN[month], t.day, t.year);
+    }
+    format!("{} de {} de {:04}", t.day, MONTHS[month], t.year)
 }
 
 /// O tempo desde que você entrou num canal de voz ("0:12:05").

@@ -11,6 +11,8 @@ mod stats;
 pub use feed::Feed;
 pub use stats::{decimal, scope as scope_text, thousands};
 
+use crate::i18n::ResponseTr as _;
+use crate::i18n::PainterTr as _;
 use crate::platform::Spot;
 use crate::theme::Theme;
 use crate::ui::fonts::{Weight, font, icon};
@@ -149,6 +151,9 @@ pub struct Player {
     control: Control,
     /// Mouse e teclado deste PC estão indo para o host.
     pub controlling: bool,
+    /// Desligados no menu enquanto controla (o host continua deixando: é só não mandar daqui).
+    pub pc_mouse_off: bool,
+    pub pc_keys_off: bool,
     /// (2.0.3) Controlando no modo de jogo: o ponteiro fica parado e escondido.
     pub game_mode: bool,
     /// Controlando, o menu flutuante só aparece quando pedido (Ctrl+Alt+M).
@@ -230,6 +235,8 @@ impl Player {
             spectrum: Spectrum::default(),
             control: Control::default(),
             controlling: false,
+            pc_mouse_off: false,
+            pc_keys_off: false,
             game_mode: false,
             control_menu: false,
             menu_seen: None,
@@ -632,8 +639,14 @@ impl Player {
             let (min, size) = (rect.min.to_vec2() * scale, rect.size() * scale);
             ScreenRect::new(min.x.round() as i32, min.y.round() as i32, size.x.round() as i32, size.y.round() as i32)
         };
-        let keys_to_host = place.keys && ctx.memory(|m| m.focused().is_none());
-        Some(Spot { view: pixels(&self.view), video: self.video_size(), pass_through: self.own_areas.iter().map(pixels).collect(), keys_to_host })
+        let keys_to_host = place.keys && !self.pc_keys_off && ctx.memory(|m| m.focused().is_none());
+        Some(Spot {
+            view: pixels(&self.view),
+            video: self.video_size(),
+            pass_through: self.own_areas.iter().map(pixels).collect(),
+            keys_to_host,
+            mouse_to_host: !self.pc_mouse_off,
+        })
     }
 
     fn picture(&self, ui: &Ui, rect: Rect) {
@@ -646,7 +659,7 @@ impl Player {
 
     fn keys(&mut self, ui: &Ui, place: Place, actions: &mut Vec<PlayerAction>) {
         // Controlando o PC do host, as teclas são de lá.
-        if self.controlling && self.pc_scope().has(RemoteControlScope::KEYBOARD) {
+        if self.controlling && !self.pc_keys_off && self.pc_scope().has(RemoteControlScope::KEYBOARD) {
             return;
         }
         let pressed = |keys: &[Key]| ui.input(|i| !i.modifiers.ctrl && !i.modifiers.alt && keys.iter().any(|key| i.key_pressed(*key)));
@@ -707,9 +720,9 @@ impl Player {
         self.own_areas.push(pip);
         let body = ui
             .interact(pip, ui.scope_id().with("quadrinho"), Sense::click_and_drag())
-            .on_hover_text("Câmera de quem está transmitindo. Arraste para onde quiser, puxe o canto de baixo (ou use a rodinha do mouse) para mudar o tamanho, clique duas vezes para trocar de canto; C esconde e mostra.");
+            .hint("Câmera de quem está transmitindo. Arraste para onde quiser, puxe o canto de baixo (ou use a rodinha do mouse) para mudar o tamanho, clique duas vezes para trocar de canto; C esconde e mostra.");
         let corner = Rect::from_min_size(pip.max - vec2(26.0, 26.0), vec2(26.0, 26.0));
-        let grip = ui.interact(corner, ui.scope_id().with("canto da câmera"), Sense::drag()).on_hover_text("Puxe para mudar o tamanho");
+        let grip = ui.interact(corner, ui.scope_id().with("canto da câmera"), Sense::drag()).hint("Puxe para mudar o tamanho");
         if grip.hovered() || grip.dragged() {
             ui.ctx().set_cursor_icon(CursorIcon::ResizeNwSe);
         } else if body.hovered() {
@@ -789,7 +802,7 @@ impl Player {
                 let width = widgets::text_width(ui, text, f.clone()) + pad * 2.0;
                 let r = Rect::from_min_size(pos2(right - width, rect.min.y + 10.0), vec2(width, 19.0));
                 painter.rect_filled(r, radius, fill);
-                painter.text(r.center(), Align2::CENTER_CENTER, text, f, Color32::WHITE);
+                painter.label(r.center(), Align2::CENTER_CENTER, text, f, Color32::WHITE);
                 right = r.min.x - 6.0;
             };
             if self.stats_shown
@@ -823,7 +836,7 @@ impl Player {
             let width = lines.iter().map(|line| line.size().x).fold(0.0, f32::max);
             let panel = Rect::from_min_size(rect.min + vec2(18.0, 18.0), vec2(width + 34.0, 24.0 + 22.0 + 18.0 * lines.len() as f32));
             painter.rect(panel, 14.0, color(0xE60B1224), Stroke::new(1.0, color(0x26FFFFFF)), StrokeKind::Inside);
-            painter.text(panel.min + vec2(17.0, 13.0), Align2::LEFT_TOP, "ESTATÍSTICAS", font(11.0, Weight::Bold), solid(theme, "AccentText"));
+            painter.label(panel.min + vec2(17.0, 13.0), Align2::LEFT_TOP, "ESTATÍSTICAS", font(11.0, Weight::Bold), solid(theme, "AccentText"));
             for (i, line) in lines.into_iter().enumerate() {
                 painter.galley(panel.min + vec2(17.0, 35.0 + 18.0 * i as f32), line, Color32::WHITE);
             }
@@ -847,13 +860,13 @@ impl Player {
         let painter = ui.painter().clone();
         let icon_tile = |r: Rect, radius: f32, size: f32| {
             painter.rect_filled(r, radius, solid(theme, fill));
-            painter.text(r.center(), Align2::CENTER_CENTER, glyph, icon(size), solid(theme, ink));
+            painter.label(r.center(), Align2::CENTER_CENTER, glyph, icon(size), solid(theme, ink));
         };
         // Num quadro pequeno, só o símbolo e o título.
         if rect.width() < 380.0 || rect.height() < 330.0 {
             let tile = Rect::from_center_size(rect.center() - vec2(0.0, 14.0), vec2(40.0, 40.0));
             icon_tile(tile, 12.0, 17.0);
-            painter.text(pos2(rect.center().x, tile.max.y + 8.0), Align2::CENTER_TOP, title, font(13.0, Weight::SemiBold), solid(theme, "Text"));
+            painter.label(pos2(rect.center().x, tile.max.y + 8.0), Align2::CENTER_TOP, title, font(13.0, Weight::SemiBold), solid(theme, "Text"));
             return;
         }
         let close = matches!(self.state, ConnectionState::Error | ConnectionState::Closed) || waiting || stall.is_some();
@@ -876,7 +889,7 @@ impl Player {
         let center = card.center().x;
         let tile = Rect::from_min_size(pos2(center - 34.0, card.min.y + 35.0), vec2(68.0, 68.0));
         icon_tile(tile, 20.0, 28.0);
-        painter.text(pos2(center, tile.max.y + 20.0), Align2::CENTER_TOP, title, font(24.0, Weight::DisplayBold), solid(theme, "Text"));
+        painter.label(pos2(center, tile.max.y + 20.0), Align2::CENTER_TOP, title, font(24.0, Weight::DisplayBold), solid(theme, "Text"));
         let mut y = tile.max.y + 60.0;
         let message_h = message.height();
         message.paint(&painter, pos2(card.min.x + 41.0, y));

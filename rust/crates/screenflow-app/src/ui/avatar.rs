@@ -1,6 +1,7 @@
 //! A bolinha de alguém (`AvatarView` + `AvatarColors`): a foto, ou a inicial do nome sobre a cor da pessoa (sempre a
 //! mesma para o mesmo PC), com a bolinha do status no canto.
 
+use crate::i18n::PainterTr as _;
 use super::fonts::{Weight, font};
 use super::paint::{Gradients, color};
 use crate::theme::{Brush, Shape, Theme};
@@ -77,7 +78,7 @@ pub fn paint(painter: &Painter, gradients: &mut Gradients, rect: Rect, avatar: &
     let index = avatar.palette % PALETTE.len();
     gradients.fill_brush(painter, &format!("avatar{index}"), &brush(index), circle, radius);
     let text = color(PALETTE[index].2);
-    painter.text(circle.center() + vec2(0.0, 0.5), Align2::CENTER_CENTER, initial(avatar.name), font(avatar.font_size, Weight::Bold), text);
+    painter.label(circle.center() + vec2(0.0, 0.5), Align2::CENTER_CENTER, initial(avatar.name), font(avatar.font_size, Weight::Bold), text);
 }
 
 /// A bolinha do status no canto de baixo à direita, com a borda na cor do fundo em volta.

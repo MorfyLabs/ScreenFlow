@@ -1,6 +1,7 @@
 //! "Cargos" de um servidor (`ServerRolesWindow.cs`): o dono, o nome e a foto para todo mundo, os cargos, as pessoas e os
 //! emojis. O que vale vem sempre do servidor; aqui só fica o que ainda está sendo digitado.
 
+use crate::i18n::ResponseTr as _;
 use super::App;
 use super::servers::{colored, limit, segments};
 use super::windows::Window;
@@ -294,7 +295,7 @@ fn check(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, on: bool, enable
         widgets::text(ui, pos2(rect.min.x + 26.0, rect.center().y), Align2::LEFT_CENTER, text, font(13.0, Weight::Regular), solid(theme, "Text"));
         clicked = response.clicked();
         if !hint.is_empty() {
-            response.on_hover_text(hint);
+            response.hint(hint);
         }
     });
     clicked
@@ -314,7 +315,7 @@ fn swatches(ui: &mut Ui, theme: &Theme, current: &mut i32, enabled: bool) {
             *current = *swatch;
         }
         if *swatch == 0 {
-            response.on_hover_text("Sem cor");
+            response.hint("Sem cor");
         }
     }
 }
@@ -449,7 +450,7 @@ impl Roles {
                     }
                     let dot = if other.color == 0 { Color32::GRAY } else { rgb(other.color) };
                     ui.painter().circle_filled(pos2(rect.min.x + 15.0, rect.center().y), 5.0, dot);
-                    widgets::text_trimmed(ui, pos2(rect.min.x + 28.0, rect.min.y + 8.0), &other.name, font(13.0, Weight::Regular), solid(theme, "Text"), 150.0);
+                    widgets::raw_trimmed(ui, pos2(rect.min.x + 28.0, rect.min.y + 8.0), &other.name, font(13.0, Weight::Regular), solid(theme, "Text"), 150.0);
                     if response.clicked() {
                         chosen = Some(RoleDraft::of(other));
                     }
@@ -610,7 +611,7 @@ fn person_card(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, s: &Snapsh
     avatar::paint(ui.painter(), gradients, face, &Avatar { name: &person.name, palette: avatar::palette_index(&id.to_bytes_le()), photo, font_size: 14.0 });
     let left = face.max.x + 12.0;
     let ink = rules.color_of(id).map_or_else(|| solid(theme, "Text"), rgb);
-    widgets::text_trimmed(ui, pos2(left, head.min.y), &person.name, font(14.0, Weight::SemiBold), ink, head.max.x - left);
+    widgets::raw_trimmed(ui, pos2(left, head.min.y), &person.name, font(14.0, Weight::SemiBold), ink, head.max.x - left);
     widgets::text_trimmed(ui, pos2(left, head.min.y + 20.0), &status.join(" · "), font(12.0, Weight::Regular), solid(theme, "TextSubtle"), head.max.x - left);
     if person.key_changed {
         ui.add_space(4.0);

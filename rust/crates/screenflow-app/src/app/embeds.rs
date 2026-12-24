@@ -154,7 +154,7 @@ impl App {
         for window in &mut self.embeds.windows {
             let video = matches!(window.content, WebContent::Video(_));
             let (size, least) = if video { (vec2(1100.0, 700.0), vec2(560.0, 380.0)) } else { (vec2(960.0, 620.0), vec2(420.0, 320.0)) };
-            let builder = ViewportBuilder::default().with_title(window.title.clone()).with_inner_size(size).with_min_inner_size(least).with_icon(icon.clone()).with_taskbar(taskbar);
+            let builder = ViewportBuilder::default().with_title(crate::i18n::tr(&window.title).into_owned()).with_inner_size(size).with_min_inner_size(least).with_icon(icon.clone()).with_taskbar(taskbar);
             ctx.show_viewport_immediate(ViewportId::from_hash_of(("pagina", window.number)), builder, |ui, _| {
                 let ctx = ui.ctx().clone();
                 let rect = ctx.content_rect();

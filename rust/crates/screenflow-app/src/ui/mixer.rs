@@ -2,6 +2,9 @@
 //! um com o mudo, o controle deslizante de 0 a 100% e o número. Nas Configurações (com a explicação de cada um) e no
 //! painel rápido da voz (compacto).
 
+use crate::i18n::tr;
+use crate::i18n::ResponseTr as _;
+use crate::i18n::PainterTr as _;
 use crate::theme::{Theme, tokens};
 use crate::ui::fonts::{Weight, font, icon};
 use crate::ui::form;
@@ -28,13 +31,13 @@ pub fn rows(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, mixer: &mut A
         };
         let width = ui.available_width();
         let middle_w = width - 40.0 - 12.0 - 12.0 - 70.0;
-        let hint_g = (!compact).then(|| ui.fonts_mut(|f| f.layout(hint.to_string(), font(tokens::FONT_SIZE_CAPTION, Weight::Regular), solid(theme, "TextSubtle"), middle_w)));
+        let hint_g = (!compact).then(|| ui.fonts_mut(|f| f.layout(tr(hint).into_owned(), font(tokens::FONT_SIZE_CAPTION, Weight::Regular), solid(theme, "TextSubtle"), middle_w)));
         let height = 16.0 + 2.0 + hint_g.as_ref().map_or(0.0, |g| g.size().y + 4.0) + 24.0;
         let (row, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
         // O mudo (`VoiceToggle`): 40 × 36, vermelho com o risco quando está sem som.
         let mute = Rect::from_min_size(pos2(row.min.x, row.center().y - 18.0), vec2(40.0, 36.0));
         let tip = if *muted { format!("{name}: sem som (clique para voltar)") } else { format!("Silenciar: {name}") };
-        let response = widgets::hit(ui, mute).on_hover_text(tip);
+        let response = widgets::hit(ui, mute).hint(tip);
         let (fill, ink) = if *muted {
             (solid(theme, "DangerSoft"), solid(theme, "Danger"))
         } else if response.hovered() {
@@ -43,7 +46,7 @@ pub fn rows(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, mixer: &mut A
             (solid(theme, "SurfaceRaised"), solid(theme, "TextMuted"))
         };
         ui.painter().rect(mute, 10.0, fill, Stroke::new(1.0, solid(theme, "Border")), egui::StrokeKind::Inside);
-        ui.painter().text(mute.center(), Align2::CENTER_CENTER, *glyph, icon(16.0), ink);
+        ui.painter().label(mute.center(), Align2::CENTER_CENTER, *glyph, icon(16.0), ink);
         if *muted {
             let c = mute.center();
             ui.painter().line_segment([c + vec2(-6.5, -6.5), c + vec2(6.5, 6.5)], Stroke::new(2.2, solid(theme, "Danger")));

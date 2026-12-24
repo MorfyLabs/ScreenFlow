@@ -1,5 +1,6 @@
 //! O que abre em cima da caixa de escrever: a lista de quem dá para chamar com @ e os emojis do servidor.
 
+use crate::i18n::ResponseTr as _;
 use crate::model::{ChatView, EmojiChoice};
 use crate::theme::Theme;
 use crate::ui::fonts::{Weight, font};
@@ -133,7 +134,7 @@ pub(super) fn show(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, chat: 
                 if index == chat.mention.selected || response.hovered() {
                     ui.painter().rect_filled(line, 8.0, solid(theme, if index == chat.mention.selected { "AccentSoft" } else { "SurfaceHover" }));
                 }
-                widgets::text(ui, pos2(line.min.x + 10.0, line.center().y), Align2::LEFT_CENTER, &format!("@{name}"), font(14.0, Weight::Regular), solid(theme, "Text"));
+                widgets::raw_text(ui, pos2(line.min.x + 10.0, line.center().y), Align2::LEFT_CENTER, &format!("@{name}"), font(14.0, Weight::Regular), solid(theme, "Text"));
                 if response.clicked() {
                     clicked = Some(index);
                 }
@@ -184,7 +185,7 @@ pub(super) fn show(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, chat: 
 
 /// Um emoji do servidor numa grade: a imagem ou, enquanto ela não chega, o nome.
 pub(crate) fn emoji_button(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect, emoji: &EmojiChoice) -> bool {
-    let response = widgets::hit(ui, rect).on_hover_text(&emoji.code);
+    let response = widgets::hit(ui, rect).hint(&emoji.code);
     if response.hovered() {
         ui.painter().rect_filled(rect, 10.0, solid(theme, "SurfaceHover"));
     }

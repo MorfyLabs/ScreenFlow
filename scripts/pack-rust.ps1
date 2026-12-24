@@ -27,6 +27,7 @@ Copy-Item (Join-Path $root "rust/target/release/ScreenFlow-Transcrever.exe") $De
 Copy-Item (Join-Path $root "installer/licencas/*") (Join-Path $Destination "licenses")
 Copy-Item (Join-Path $root "LICENSE") (Join-Path $Destination "licenses/ScreenFlow-LICENSE.txt")
 Copy-Item (Join-Path $root "TERMOS.md") (Join-Path $Destination "licenses/ScreenFlow-TERMOS.txt")
+Copy-Item (Join-Path $root "TERMS.md") (Join-Path $Destination "licenses/ScreenFlow-TERMS.txt")
 Copy-Item (Join-Path $root "third_party/native/*.dll") $Destination
 Copy-Item (Join-Path $root "third_party/native/licenses/*") (Join-Path $Destination "licenses")
 Copy-Item (Join-Path $root "rust/crates/screenflow-app/assets/fonts/OFL.txt") (Join-Path $Destination "licenses/Inter-OFL.txt")
@@ -39,4 +40,11 @@ Copy-Item (Join-Path $root "third_party/ffmpeg/*.txt") (Join-Path $Destination "
 foreach ($file in "ScreenFlow.exe", "ScreenFlow-Transcrever.exe", "rnnoise.dll", "onnxruntime.dll", "ffmpeg/avcodec-61.dll", "ffmpeg/avutil-59.dll", "ffmpeg/swscale-8.dll", "ffmpeg/swresample-5.dll") {
     if (-not (Test-Path (Join-Path $Destination $file))) { throw "Faltou $file no que vai para o instalador." }
 }
+# A lista que o "Reparar arquivos" do app confere (sha256 e caminho de cada arquivo instalado).
+$base = (Resolve-Path $Destination).Path.TrimEnd('\') + '\'
+$lines = Get-ChildItem $Destination -Recurse -File | ForEach-Object {
+    "{0}  {1}" -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower(), $_.FullName.Substring($base.Length).Replace('\', '/')
+}
+[IO.File]::WriteAllLines((Join-Path $base "arquivos.sha256"), [string[]]$lines)
+
 Get-ChildItem $Destination -Recurse -File | ForEach-Object { Write-Host ("{0,12}  {1}" -f $_.Length, $_.Name) }

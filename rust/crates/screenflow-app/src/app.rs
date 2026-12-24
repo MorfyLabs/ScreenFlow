@@ -232,6 +232,19 @@ impl App {
         let startup = setup.startup;
         // Antes do pedido do instalador: o que a pessoa escolher nele vale mais.
         default_server::connect_new_install(&mut store);
+        // O idioma escolhido no instalador (o arquivo é apagado depois de lido).
+        let language = setup.data.join("idioma.txt");
+        if let Ok(chosen) = std::fs::read_to_string(&language) {
+            let _ = std::fs::remove_file(&language);
+            store.current.english = chosen.trim() == "en";
+            if let Err(error) = store.save() {
+                log::warn(&format!("O idioma não foi guardado: {error}"));
+            }
+        }
+        // Só liga: nos testes, que dividem o processo, o padrão continua sendo português.
+        if store.current.english {
+            crate::i18n::set_english(true);
+        }
         if startup.options.apply(&mut store.current) {
             let role = store.current.server_role;
             match store.save() {
@@ -352,6 +365,7 @@ impl App {
         app.start_desk();
         app.trim_gifs();
         app.start_setup(startup.options);
+        app.fetch_speech_in_background();
         app
     }
 
@@ -616,6 +630,9 @@ impl App {
                 }
             }
             // O instalador fecha o ScreenFlow e abre a versão nova no fim.
+            UpdateEvent::FilesOk(checked) => {
+                self.toasts.push(ToastKind::Success, format!("Nenhum problema: {checked} arquivos do programa conferidos."));
+            }
             UpdateEvent::Ready(path) => match self.platform.launch_installer(&path) {
                 Ok(()) => self.exit(ctx),
                 Err(error) => self.updates.failed_to_launch(&error),
@@ -666,6 +683,13 @@ impl App {
             }
             UpdatesAction::OpenReleases => self.open_link(screenflow_update::RELEASES_PAGE),
             UpdatesAction::OpenTerms => self.open_link(terms::TERMS_URL),
+            UpdatesAction::Repair => {
+                if let Some(folder) = std::env::current_exe().ok().and_then(|exe| exe.parent().map(Path::to_path_buf)) {
+                    // O reconhecimento de fala também: se faltar algum pedaço dele, baixa de novo.
+                    self.fetch_speech_in_background();
+                    self.updates.repair(folder);
+                }
+            }
         }
     }
 
@@ -771,6 +795,12 @@ impl App {
                 self.store.current.theme = i32::from(light);
                 self.store.current.color_theme = color;
                 self.save("o tema");
+            }
+            SettingsAction::Language(english) => {
+                crate::i18n::set_english(english);
+                self.store.current.english = english;
+                self.save("o idioma");
+                ctx.request_repaint();
             }
             SettingsAction::Mixer(mixer) => {
                 // O mixer vale e grava na hora (o `MixerPanel`), sem esperar "Salvar alterações".

@@ -22,6 +22,10 @@ pub fn current_version() -> Version {
 pub trait Source: Send + Sync + 'static {
     fn check(&self) -> Result<Option<ReleaseInfo>, UpdateError>;
     fn download(&self, release: &ReleaseInfo, progress: &mut dyn FnMut(f64), cancel: &AtomicBool) -> Result<PathBuf, UpdateError>;
+    /// O release da versão instalada (para reparar).
+    fn installed_release(&self) -> Result<Option<ReleaseInfo>, UpdateError> {
+        Ok(None)
+    }
 }
 
 impl Source for Updater {
@@ -32,6 +36,10 @@ impl Source for Updater {
     fn download(&self, release: &ReleaseInfo, progress: &mut dyn FnMut(f64), cancel: &AtomicBool) -> Result<PathBuf, UpdateError> {
         Updater::download(self, release, progress, cancel)
     }
+
+    fn installed_release(&self) -> Result<Option<ReleaseInfo>, UpdateError> {
+        Updater::installed_release(self)
+    }
 }
 
 /// O que a tela mostra.
@@ -40,6 +48,8 @@ pub struct UpdateState {
     pub available: Option<ReleaseInfo>,
     pub checking: bool,
     pub installing: bool,
+    /// (2.1.1) Conferindo ou reinstalando a versão atual.
+    pub repairing: bool,
     /// Dá para cancelar enquanto o instalador está sendo baixado e conferido (depois disso ele já abriu).
     pub can_cancel: bool,
     /// De 0 a 1.
@@ -54,6 +64,8 @@ pub enum UpdateEvent {
     Checked { release: Option<ReleaseInfo>, manual: bool },
     /// O instalador está baixado e conferido.
     Ready(PathBuf),
+    /// Todos os arquivos do programa conferidos, sem nada errado.
+    FilesOk(usize),
 }
 
 struct Inner {
@@ -188,6 +200,70 @@ impl UpdateService {
                         s.can_cancel = false;
                         s.error = Some(text);
                     });
+                }
+            }
+        });
+    }
+
+    /// (2.1.1) Confere os arquivos de `folder`; com algum errado, baixa o instalador da mesma versão (o fim chega em
+    /// [`UpdateEvent::Ready`]).
+    pub fn repair(&self, folder: PathBuf) {
+        {
+            let mut state = self.inner.state();
+            if state.checking || state.installing {
+                return;
+            }
+            state.installing = true;
+            state.repairing = true;
+            state.can_cancel = true;
+            state.progress = 0.0;
+            state.error = None;
+        }
+        self.inner.cancel.store(false, Ordering::SeqCst);
+        (self.inner.wake)();
+        let inner = Arc::clone(&self.inner);
+        spawn("reparo", move || {
+            let stop = |error: Option<String>| {
+                inner.change(|s| {
+                    (s.installing, s.repairing, s.can_cancel) = (false, false, false);
+                    s.error = error;
+                });
+            };
+            let report = screenflow_update::repair::check(&folder);
+            if report.bad.is_empty() {
+                stop(None);
+                return inner.push(UpdateEvent::FilesOk(report.checked));
+            }
+            log::warn(&format!("Arquivos com problema: {}.", report.bad.join(", ")));
+            let downloaded = match inner.source.installed_release() {
+                Ok(Some(release)) => {
+                    let mut shown = -1;
+                    inner.source.download(
+                        &release,
+                        &mut |p| {
+                            let percent = (p * 100.0) as i32;
+                            if percent != shown {
+                                shown = percent;
+                                inner.change(|s| s.progress = p);
+                            }
+                        },
+                        &inner.cancel,
+                    )
+                }
+                Ok(None) => Err(UpdateError::Failed("Não achei no GitHub o instalador desta versão. Baixe o mais novo pela página de downloads.".into())),
+                Err(error) => Err(error),
+            };
+            match downloaded {
+                Ok(path) => {
+                    inner.change(|s| {
+                        s.can_cancel = false;
+                        s.progress = 1.0;
+                    });
+                    inner.push(UpdateEvent::Ready(path));
+                }
+                Err(error) => {
+                    log::warn(&format!("O reparo falhou: {error}"));
+                    stop(Some(format!("Não deu para reparar ({} arquivo(s) com problema): {error}", report.bad.len())));
                 }
             }
         });

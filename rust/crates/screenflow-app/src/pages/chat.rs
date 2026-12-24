@@ -13,6 +13,9 @@ mod sticker;
 mod strips;
 mod voice;
 
+use crate::i18n::tr;
+use crate::i18n::ResponseTr as _;
+use crate::i18n::PainterTr as _;
 use crate::model::{Activity, Blocked, Card, ChatView, Delivery, DirectPerson, Follow, MemberRow};
 use crate::theme::{Theme, tokens};
 use crate::ui::avatar::{self, Avatar};
@@ -280,7 +283,7 @@ fn direct_header(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, inner: R
             let width = widgets::button_width(ui, label, 12.5, 12.0);
             let rect = Rect::from_min_size(pos2(limit - width, cy - 15.0), vec2(width, 30.0));
             let response = ui.add_enabled_ui(enabled, |ui| widgets::button(ui, theme, rect, label, 12.5)).inner;
-            if response.on_hover_text(&tip).on_disabled_hover_text(&tip).clicked() {
+            if response.hint(&tip).on_disabled_hover_text(&tip).clicked() {
                 actions.push(action);
             }
             limit = rect.min.x - 8.0;
@@ -292,7 +295,7 @@ fn direct_header(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, inner: R
     let status = if person.online { avatar::Status::Online } else { avatar::Status::Invisible };
     avatar::status_dot(ui.painter(), theme, face, status, "ChatGlass", 8.0, 2.0);
     let title_x = face.max.x + 9.0;
-    let title = widgets::text_trimmed(ui, pos2(title_x, cy - 9.5), &person.name, font(14.5, Weight::DisplayBold), solid(theme, "Text"), 220.0f32.min(limit - title_x));
+    let title = widgets::raw_trimmed(ui, pos2(title_x, cy - 9.5), &person.name, font(14.5, Weight::DisplayBold), solid(theme, "Text"), 220.0f32.min(limit - title_x));
     let topic = if person.has_key { format!("cifrada · {}", person.status_text) } else { person.status_text.clone() };
     let mut x = topic_divider(ui, theme, title.max.x, cy);
     let subtle = solid(theme, "TextSubtle");
@@ -301,8 +304,8 @@ fn direct_header(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, inner: R
         x = lock.max.x + 5.0;
     }
     if limit - x > 20.0 {
-        let r = widgets::text_trimmed(ui, pos2(x, cy - 8.0), &topic, font(12.0, Weight::Regular), subtle, limit - x);
-        widgets::hit(ui, r).on_hover_text(&topic);
+        let r = widgets::raw_trimmed(ui, pos2(x, cy - 8.0), &topic, font(12.0, Weight::Regular), subtle, limit - x);
+        widgets::hit(ui, r).on_hover_text(topic.as_str());
     }
 }
 
@@ -323,7 +326,7 @@ fn header(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect, cha
     // A direita: fixadas, conversas, avisos, membros e a busca.
     let search = Rect::from_min_size(pos2(inner.max.x - 170.0, cy - 15.0), vec2(170.0, 30.0));
     let typed = widgets::text_box(ui, theme, search, &mut chat.search, "🔍 Buscar no servidor", 12.5, vec2(10.0, 4.0))
-        .on_hover_text("Procura no texto e no nome de quem escreveu, em todos os canais (Enter abre a lista; Esc fecha)");
+        .hint("Procura no texto e no nome de quem escreveu, em todos os canais (Enter abre a lista; Esc fecha)");
     if typed.changed() || (typed.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter))) {
         actions.push(ChatAction::Search);
     }
@@ -360,9 +363,9 @@ fn header(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect, cha
         if pill.min.x > inner.min.x + 200.0 {
             let (ink, fill, border) = if archive.problem { ("Amber", "AmberSoft", "AmberSoft") } else { ("AccentText", "AccentSoft", "AccentBorder") };
             widgets::pill(ui, pill, solid(theme, fill), solid(theme, border));
-            ui.painter().text(pos2(pill.min.x + 19.0, cy), Align2::CENTER_CENTER, "\u{E753}", icon(12.0), solid(theme, ink));
+            ui.painter().label(pos2(pill.min.x + 19.0, cy), Align2::CENTER_CENTER, "\u{E753}", icon(12.0), solid(theme, ink));
             widgets::text(ui, pos2(pill.min.x + 32.0, cy), Align2::LEFT_CENTER, archive.text, f, solid(theme, ink));
-            if widgets::hit(ui, pill).on_hover_text(&archive.tip).clicked() {
+            if widgets::hit(ui, pill).hint(&archive.tip).clicked() {
                 actions.push(ChatAction::Archive);
             }
             limit = pill.min.x - 8.0;
@@ -371,18 +374,23 @@ fn header(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect, cha
     // A esquerda: # nome | assunto.
     let hash = widgets::text(ui, pos2(inner.min.x, cy - 1.0), Align2::LEFT_CENTER, "#", font(20.0, Weight::Regular), solid(theme, "TextSubtle"));
     let title_x = hash.max.x + 7.0;
-    let title = widgets::text_trimmed(ui, pos2(title_x, cy - 9.5), &chat.title, font(14.5, Weight::DisplayBold), solid(theme, "Text"), 220.0f32.min(limit - title_x));
+    let title = widgets::raw_trimmed(ui, pos2(title_x, cy - 9.5), &chat.title, font(14.5, Weight::DisplayBold), solid(theme, "Text"), 220.0f32.min(limit - title_x));
     let topic_x = topic_divider(ui, theme, title.max.x, cy);
     if !chat.topic.is_empty() && limit - topic_x > 20.0 {
-        let r = widgets::text_trimmed(ui, pos2(topic_x, cy - 8.0), &chat.topic, font(12.0, Weight::Regular), solid(theme, "TextSubtle"), limit - topic_x);
-        widgets::hit(ui, r).on_hover_text(&chat.topic);
+        let r = widgets::raw_trimmed(ui, pos2(topic_x, cy - 8.0), &chat.topic, font(12.0, Weight::Regular), solid(theme, "TextSubtle"), limit - topic_x);
+        widgets::hit(ui, r).on_hover_text(chat.topic.as_str());
     }
 }
 
 // ───────────────────────── Mensagens ─────────────────────────
 
 fn layout(ui: &Ui, value: &str, font: FontId, fill: Color32, width: f32) -> Arc<Galley> {
-    ui.fonts_mut(|f| f.layout(value.to_string(), font, fill, width.max(1.0)))
+    ui.fonts_mut(|f| f.layout(tr(value).into_owned(), font, fill, width.max(1.0)))
+}
+
+/// O texto escrito por alguém: nunca é traduzido.
+fn layout_raw(ui: &Ui, value: &str, font: FontId, fill: Color32, width: f32) -> Arc<Galley> {
+    ui.fonts_mut(|f| f.layout(value.to_owned(), font, fill, width.max(1.0)))
 }
 
 fn messages(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect, chat: &mut ChatView, actions: &mut Vec<ChatAction>) {
@@ -482,7 +490,7 @@ fn lock_line(ui: &mut Ui, theme: &Theme, rect: Rect) {
     let (slot, _) = ui.allocate_exact_size(vec2(rect.width(), 12.0 + 18.0), Sense::hover());
     let cy = slot.min.y + 12.0 + 9.0;
     let left = rect.min.x + 16.0 + 10.0;
-    ui.painter().text(pos2(left + 20.0, cy), Align2::CENTER_CENTER, g::LOCK, icon(14.0), solid(theme, "TextMuted"));
+    ui.painter().label(pos2(left + 20.0, cy), Align2::CENTER_CENTER, g::LOCK, icon(14.0), solid(theme, "TextMuted"));
     widgets::text(ui, pos2(left + 40.0 + 6.0, cy), Align2::LEFT_CENTER, "Esta conversa é cifrada com uma chave só de vocês dois.", font(14.0, Weight::Regular), solid(theme, "TextMuted"));
 }
 
@@ -608,11 +616,11 @@ fn composer(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect, b
     let attach = at(row.min.x);
     if !chat.emojis.is_empty() {
         let rect = at(stickers.min.x - 2.0 - 34.0);
-        let response = widgets::hit(ui, rect).on_hover_text("Emojis deste servidor");
+        let response = widgets::hit(ui, rect).hint("Emojis deste servidor");
         if response.hovered() {
             ui.painter().rect_filled(rect, 10.0, solid(theme, "SurfaceHover"));
         }
-        ui.painter().text(rect.center(), Align2::CENTER_CENTER, "😀", font(17.0, Weight::Regular), solid(theme, "TextMuted"));
+        ui.painter().label(rect.center(), Align2::CENTER_CENTER, "😀", font(17.0, Weight::Regular), solid(theme, "TextMuted"));
         if response.clicked() && open {
             chat.emojis_open = !chat.emojis_open;
         }
@@ -622,12 +630,12 @@ fn composer(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect, b
         if button(ui, mic, glyph::MIC, "Gravar uma mensagem de voz (até 5 minutos)") {
             actions.push(ChatAction::RecordVoice);
         }
-        let response = widgets::hit(ui, gif).on_hover_text("GIFs da web (KLIPY)");
+        let response = widgets::hit(ui, gif).hint("GIFs da web (KLIPY)");
         if response.hovered() {
             ui.painter().rect_filled(gif, 10.0, solid(theme, "SurfaceHover"));
         }
         let ink = if response.hovered() { solid(theme, "Text") } else { solid(theme, "TextMuted") };
-        ui.painter().text(gif.center(), Align2::CENTER_CENTER, "GIF", font(12.0, Weight::Bold), ink);
+        ui.painter().label(gif.center(), Align2::CENTER_CENTER, "GIF", font(12.0, Weight::Bold), ink);
         if response.clicked() {
             actions.push(ChatAction::Gifs);
         }
@@ -682,7 +690,7 @@ fn composer(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect, b
         .text_color(solid(theme, "Text"))
         .char_limit(MAX_LENGTH)
         .return_key(KeyboardShortcut::new(Modifiers::SHIFT, Key::Enter))
-        .hint_text(egui::RichText::new(placeholder).color(solid(theme, "TextSubtle")).font(f))
+        .hint_text(egui::RichText::new(tr(&placeholder).into_owned()).color(solid(theme, "TextSubtle")).font(f))
         .desired_rows(1)
         .desired_width(field.width());
     let mut child = ui.new_child(UiBuilder::new().max_rect(field));
@@ -699,8 +707,8 @@ fn composer(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect, b
     let ready = open && (!text::is_null_or_white_space(Some(&chat.composer)) || chat.attachment.is_some() || chat.sticker.is_some() || !chat.files.is_empty());
     let clicked = ui
         .add_enabled_ui(ready, |ui| {
-            let clicked = widgets::primary_button(ui, theme, gradients, send, "", 14.0).on_hover_text("Enviar (Enter)").clicked();
-            ui.painter().text(send.center(), Align2::CENTER_CENTER, g::SEND, icon(14.0), solid(theme, "OnAccent"));
+            let clicked = widgets::primary_button(ui, theme, gradients, send, "", 14.0).hint("Enviar (Enter)").clicked();
+            ui.painter().label(send.center(), Align2::CENTER_CENTER, g::SEND, icon(14.0), solid(theme, "OnAccent"));
             clicked
         })
         .inner;
@@ -757,7 +765,7 @@ fn activity_card(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, (left, w
     let wave = if activity.party { 8.0 + WAVE } else { 0.0 };
     let (slot, _) = ui.allocate_exact_size(vec2(width + 16.0, 2.0 + 10.0 + LINES + wave + 10.0), Sense::hover());
     let card = Rect::from_min_size(pos2(left, slot.min.y), vec2(width, slot.height()));
-    let response = widgets::hit(ui, card).on_hover_text("Assistir ou ouvir");
+    let response = widgets::hit(ui, card).hint("Assistir ou ouvir");
     ui.painter().rect(card, 10.0, solid(theme, "Surface"), Stroke::new(1.0, solid(theme, "Divider")), egui::StrokeKind::Inside);
     let row = Rect::from_min_size(card.min + vec2(11.0, 11.0), vec2(width - 22.0, LINES));
     let face = Rect::from_min_size(pos2(row.min.x, row.center().y - 12.0), vec2(24.0, 24.0));
@@ -779,7 +787,7 @@ fn activity_card(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, (left, w
         right = button.min.x - 6.0;
     }
     let x = face.max.x + 9.0;
-    widgets::text_trimmed(ui, pos2(x, row.center().y - 17.0), &activity.name, font(14.0, Weight::SemiBold), solid(theme, "Text"), right - x);
+    widgets::raw_trimmed(ui, pos2(x, row.center().y - 17.0), &activity.name, font(14.0, Weight::SemiBold), solid(theme, "Text"), right - x);
     widgets::text_trimmed(ui, pos2(x, row.center().y + 1.0), &activity.text, font(11.5, Weight::Regular), solid(theme, "TextSubtle"), right - x);
     if watch || response.clicked() {
         actions.push(ChatAction::WatchActivity);
@@ -797,7 +805,7 @@ fn member_row(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, left: f32, 
     let (slot, _) = ui.allocate_exact_size(vec2(width + 16.0, 42.0 + 1.0), Sense::hover());
     let row = Rect::from_min_size(pos2(left, slot.min.y), vec2(width, 42.0));
     let response = widgets::hit(ui, row);
-    let response = response.on_hover_text(match (member.offline, member.role.is_empty()) {
+    let response = response.hint(match (member.offline, member.role.is_empty()) {
         (true, _) => "Offline",
         (false, true) => "Ver perfil",
         (false, false) => &member.role,
@@ -830,7 +838,7 @@ fn member_row(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, left: f32, 
     let has_subtitle = !member.subtitle.is_empty();
     let name_y = if has_subtitle { row.center().y - 17.0 } else { row.center().y - 9.0 };
     let crown = if member.crown { 20.0 } else { 0.0 };
-    let name = widgets::text_trimmed(ui, pos2(x, name_y), &member.name, font(14.0, Weight::SemiBold), fade(name_ink), max_w - crown);
+    let name = widgets::raw_trimmed(ui, pos2(x, name_y), &member.name, font(14.0, Weight::SemiBold), fade(name_ink), max_w - crown);
     if member.crown {
         widgets::text(ui, pos2(name.max.x + 5.0, name.center().y), Align2::LEFT_CENTER, "👑", font(12.0, Weight::Regular), fade(solid(theme, "Amber")));
     }
@@ -872,8 +880,8 @@ fn profile(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect, pe
             avatar::status_dot(ui.painter(), theme, face, status, "Surface", 20.0, 3.5);
             ui.add_space(12.0);
             let (slot, _) = ui.allocate_exact_size(vec2(inner.width(), 24.0), Sense::hover());
-            let name_w = widgets::text_width(ui, &person.name, font(17.0, Weight::SemiBold)).min(width);
-            widgets::text_trimmed(ui, pos2(cx - name_w / 2.0, slot.min.y), &person.name, font(17.0, Weight::SemiBold), solid(theme, "Text"), width);
+            let name_w = widgets::raw_width(ui, &person.name, font(17.0, Weight::SemiBold)).min(width);
+            widgets::raw_trimmed(ui, pos2(cx - name_w / 2.0, slot.min.y), &person.name, font(17.0, Weight::SemiBold), solid(theme, "Text"), width);
             ui.add_space(3.0);
             centered(ui, theme, inner, &person.status_text, width);
             ui.add_space(20.0);
@@ -920,7 +928,7 @@ fn profile(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect, pe
 /// Um texto pequeno centralizado, quebrando linha.
 fn centered(ui: &mut Ui, theme: &Theme, inner: Rect, text: &str, width: f32) {
     let mut job = egui::text::LayoutJob::single_section(
-        text.to_owned(),
+        tr(text).into_owned(),
         egui::TextFormat::simple(font(tokens::FONT_SIZE_CAPTION, Weight::Regular), solid(theme, "TextSubtle")),
     );
     job.wrap.max_width = width;

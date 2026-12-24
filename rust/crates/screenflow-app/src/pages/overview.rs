@@ -1,5 +1,7 @@
 //! A tela "Visão geral" (`OverviewPage.xaml`): começar a transmitir, conectar em alguém e o resumo deste PC.
 
+use crate::i18n::ResponseTr as _;
+use crate::i18n::PainterTr as _;
 use super::settings::{CAMERA_QUALITIES, Images, SettingsAction, music_label};
 use super::transmit::check_box;
 use crate::theme::{Theme, tokens};
@@ -141,7 +143,7 @@ fn start_card(
     let mut y = rect.min.y + 26.0;
     let tile = Rect::from_min_size(pos2(left, y), vec2(44.0, 44.0));
     ui.painter().rect(tile, 12.0, color(0x262EE6A6), Stroke::new(1.0, color(0x552EE6A6)), StrokeKind::Inside);
-    ui.painter().text(tile.center(), Align2::CENTER_CENTER, texts.glyph, icon(19.0), color(0xFF5DF5C2));
+    ui.painter().label(tile.center(), Align2::CENTER_CENTER, texts.glyph, icon(19.0), color(0xFF5DF5C2));
 
     // Os três modos, encostados à direita (só o ícone quando não cabem).
     let modes = [(StreamMode::Screen, "\u{E7F4}", "Tela"), (StreamMode::Camera, "\u{E8B8}", "Câmera"), (StreamMode::AudioOnly, "\u{E8D6}", "Festa de música")];
@@ -165,11 +167,11 @@ fn start_card(
             color(0xFFD9E2F5).gamma_multiply(dim)
         };
         let gx = if compact { r.center().x } else { r.min.x + 21.0 };
-        ui.painter().text(pos2(gx, r.center().y), Align2::CENTER_CENTER, glyph, icon(14.0), ink);
+        ui.painter().label(pos2(gx, r.center().y), Align2::CENTER_CENTER, glyph, icon(14.0), ink);
         if !compact {
             widgets::text(ui, pos2(r.min.x + 36.0, r.center().y), Align2::LEFT_CENTER, label, f.clone(), ink);
         }
-        if response.on_hover_text(label).clicked() && !live && !checked {
+        if response.hint(label).clicked() && !live && !checked {
             view.picked.mode = mode;
             actions.push(SettingsAction::Overview(OverviewAction::Mode(mode)));
         }
@@ -224,7 +226,7 @@ fn start_card(
             *value = !*value;
         }
         if !tip.is_empty() {
-            response.on_hover_text(tip);
+            response.hint(tip);
         }
         width
     };
@@ -249,7 +251,7 @@ fn start_card(
     if widgets::primary_button(ui, theme, gradients, button, "", 15.0).clicked() {
         actions.push(SettingsAction::Overview(OverviewAction::Start));
     }
-    ui.painter().text(pos2(left + 31.0, button.center().y), Align2::CENTER_CENTER, texts.glyph, icon(17.0), solid(theme, "OnAccent"));
+    ui.painter().label(pos2(left + 31.0, button.center().y), Align2::CENTER_CENTER, texts.glyph, icon(17.0), solid(theme, "OnAccent"));
     widgets::text(ui, pos2(left + 50.0, button.center().y), Align2::LEFT_CENTER, label, font(15.0, Weight::SemiBold), solid(theme, "OnAccent"));
     if let Some(live) = &view.live {
         let f = font(12.0, Weight::SemiBold);
@@ -330,7 +332,7 @@ fn connect_card(ui: &mut Ui, theme: &Theme, rect: Rect, about: Lines, chips: &[(
     y += 25.0;
     for (host, place) in chips {
         let r = place.translate(vec2(left, y));
-        if chip(ui, theme, r, host, egui::FontId::monospace(12.5)).on_hover_text(format!("Conectar em {host}")).clicked() {
+        if chip(ui, theme, r, host, egui::FontId::monospace(12.5)).hint(format!("Conectar em {host}")).clicked() {
             view.address.clone_from(host);
             actions.push(SettingsAction::Overview(OverviewAction::Connect(host.clone())));
         }
@@ -374,7 +376,7 @@ fn environment(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, view: &Ove
         let value_height = value.height();
         value.paint(ui.painter(), pos2(x, y));
         if i == 2 && !view.gpu_tip.is_empty() {
-            ui.interact(Rect::from_min_size(pos2(x, y), vec2(text_width, value_height)), ui.scope_id().with("placa"), Sense::hover()).on_hover_text(&view.gpu_tip);
+            ui.interact(Rect::from_min_size(pos2(x, y), vec2(text_width, value_height)), ui.scope_id().with("placa"), Sense::hover()).hint(&view.gpu_tip);
         }
         y += value_height + 2.0;
         let detail_height = detail.height();

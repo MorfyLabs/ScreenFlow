@@ -2,6 +2,9 @@
 //! favoritas e os pacotes), a grade e, embaixo, a prévia da figurinha com o mouse em cima. Abre pelo botão da caixa de
 //! escrever (em cima dela) ou por "Pacotes de figurinhas" no Início (ao lado do item).
 
+use crate::i18n::tr;
+use crate::i18n::ResponseTr as _;
+use crate::i18n::PainterTr as _;
 use crate::sticker_art::ArtCache;
 use crate::theme::Theme;
 use crate::ui::fonts::{Weight, font, icon};
@@ -236,12 +239,12 @@ fn body(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, card: Rect, parts
     }
     let label_w = widgets::text_width(ui, "Criar", font(14.0, Weight::SemiBold));
     let create = Rect::from_min_size(pos2(import.min.x - 6.0 - (14.0 + 12.0 + 7.0 + label_w + 14.0), row.min.y), vec2(14.0 + 12.0 + 7.0 + label_w + 14.0, 36.0));
-    if widgets::primary_button(ui, theme, gradients, create, "", 14.0).on_hover_text("Criar uma figurinha de uma imagem, GIF, WebP ou vídeo").clicked() {
+    if widgets::primary_button(ui, theme, gradients, create, "", 14.0).hint("Criar uma figurinha de uma imagem, GIF, WebP ou vídeo").clicked() {
         actions.push(StickerAction::Create);
     }
     let ink = solid(theme, "OnAccent");
-    painter.text(pos2(create.min.x + 14.0 + 6.0, create.center().y), Align2::CENTER_CENTER, g::ADD, icon(12.0), ink);
-    painter.text(pos2(create.min.x + 14.0 + 12.0 + 7.0, create.center().y), Align2::LEFT_CENTER, "Criar", font(14.0, Weight::SemiBold), ink);
+    painter.label(pos2(create.min.x + 14.0 + 6.0, create.center().y), Align2::CENTER_CENTER, g::ADD, icon(12.0), ink);
+    painter.label(pos2(create.min.x + 14.0 + 12.0 + 7.0, create.center().y), Align2::LEFT_CENTER, "Criar", font(14.0, Weight::SemiBold), ink);
     let search = Rect::from_min_max(row.min, pos2(create.min.x - 8.0, row.max.y));
     let style = BoxStyle { placeholder: "Procurar pelo nome ou etiqueta", font: font(14.0, Weight::Regular), padding: vec2(12.0, 8.0), password: false };
     panel.was_searching = !panel.search.is_empty();
@@ -265,7 +268,7 @@ fn body(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, card: Rect, parts
         if cell.max.x > strip.max.x {
             break;
         }
-        let response = widgets::hit(ui, cell).on_hover_text(tab.hint());
+        let response = widgets::hit(ui, cell).hint(tab.hint());
         let selected = !searching && tab.key() == key;
         if selected {
             painter.rect(cell, 12.0, solid(theme, "AccentSoft"), Stroke::new(1.5, solid(theme, "AccentBorder")), egui::StrokeKind::Inside);
@@ -286,7 +289,7 @@ fn body(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, card: Rect, parts
                     Tab::Favorites => g::FAVORITES,
                     Tab::Pack(_) => g::PACK,
                 };
-                painter.text(cell.center(), Align2::CENTER_CENTER, glyph, icon(17.0), solid(theme, "TextMuted"));
+                painter.label(cell.center(), Align2::CENTER_CENTER, glyph, icon(17.0), solid(theme, "TextMuted"));
             }
         }
         if response.clicked() {
@@ -336,7 +339,7 @@ fn cells(ui: &mut Ui, theme: &Theme, grid: Rect, content: &Content, parts: Parts
                 for (i, info) in chunk.iter().enumerate() {
                     let cell = Rect::from_min_size(pos2(left + 2.0 + i as f32 * (CELL + 4.0), line.min.y + 2.0), vec2(CELL, CELL));
                     let hint = if info.name.is_empty() { info.description() } else { format!("{} · {}", info.name, info.description()) };
-                    let response = widgets::hit(ui, cell).on_hover_text(hint);
+                    let response = widgets::hit(ui, cell).hint(hint);
                     if response.hovered() {
                         ui.painter().rect(cell, 14.0, solid(theme, "SurfaceHover"), Stroke::new(1.5, solid(theme, "AccentBorder")), egui::StrokeKind::Inside);
                         if panel.preview.as_ref().is_none_or(|(id, _)| id != &info.id) {
@@ -352,7 +355,7 @@ fn cells(ui: &mut Ui, theme: &Theme, grid: Rect, content: &Content, parts: Parts
                         if show {
                             let dot = Rect::from_min_size(pos2(badge_x - 20.0, cell.max.y - 5.0 - 20.0), vec2(20.0, 20.0));
                             ui.painter().circle_filled(dot.center(), 10.0, Color32::from_black_alpha(0xB3));
-                            ui.painter().text(dot.center() + vec2(0.5, 0.0), Align2::CENTER_CENTER, glyph, icon(9.0), Color32::WHITE);
+                            ui.painter().label(dot.center() + vec2(0.5, 0.0), Align2::CENTER_CENTER, glyph, icon(9.0), Color32::WHITE);
                             badge_x = dot.min.x - 3.0;
                         }
                     }
@@ -378,17 +381,17 @@ fn fit(cell: Rect, size: egui::Vec2) -> Rect {
 
 fn empty(ui: &mut Ui, theme: &Theme, grid: Rect, (title, text): &(String, String)) {
     let width = grid.width() - 56.0;
-    let title_g = ui.fonts_mut(|f| f.layout(title.clone(), font(15.0, Weight::SemiBold), solid(theme, "Text"), width));
-    let text_g = ui.fonts_mut(|f| f.layout(text.clone(), font(13.0, Weight::Regular), solid(theme, "TextMuted"), width));
+    let title_g = ui.fonts_mut(|f| f.layout(tr(title).into_owned(), font(15.0, Weight::SemiBold), solid(theme, "Text"), width));
+    let text_g = ui.fonts_mut(|f| f.layout(tr(text).into_owned(), font(13.0, Weight::Regular), solid(theme, "TextMuted"), width));
     let height = 52.0 + 14.0 + title_g.size().y + 4.0 + text_g.size().y;
     let top = grid.center().y - height / 2.0;
     let tile = Rect::from_center_size(pos2(grid.center().x, top + 26.0), vec2(52.0, 52.0));
     ui.painter().rect_filled(tile, 15.0, solid(theme, "VioletSoft"));
-    ui.painter().text(tile.center(), Align2::CENTER_CENTER, g::EMPTY, icon(22.0), solid(theme, "Violet"));
+    ui.painter().label(tile.center(), Align2::CENTER_CENTER, g::EMPTY, icon(22.0), solid(theme, "Violet"));
     let y = tile.max.y + 14.0;
     let title_h = title_g.size().y;
     ui.painter().galley(pos2(grid.center().x - title_g.size().x / 2.0, y), title_g, Color32::PLACEHOLDER);
-    let mut job = egui::text::LayoutJob::single_section(text.clone(), egui::TextFormat::simple(font(13.0, Weight::Regular), solid(theme, "TextMuted")));
+    let mut job = egui::text::LayoutJob::single_section(tr(text).into_owned(), egui::TextFormat::simple(font(13.0, Weight::Regular), solid(theme, "TextMuted")));
     job.wrap.max_width = width;
     job.halign = egui::Align::Center;
     let centered = ui.fonts_mut(|f| f.layout_job(job));
@@ -415,7 +418,7 @@ fn preview(ui: &mut Ui, theme: &Theme, footer: Rect, panel: &StickerPanel, libra
     if info.has_audio() {
         let playing = panel.sound.as_ref() == Some(id);
         let tip = if playing { "Pausar o som".to_owned() } else { format!("Tocar o som ({})", screenflow_media::voice_note::clock(info.audio_ms)) };
-        if sound_button(ui, theme, Rect::from_center_size(pos2(inner.max.x - 13.0, cy), vec2(26.0, 26.0)), if playing { "\u{E769}" } else { g::PLAY }).on_hover_text(tip).clicked() {
+        if sound_button(ui, theme, Rect::from_center_size(pos2(inner.max.x - 13.0, cy), vec2(26.0, 26.0)), if playing { "\u{E769}" } else { g::PLAY }).hint(tip).clicked() {
             sound = Some(id.clone());
         }
         width -= 34.0;
@@ -432,7 +435,7 @@ pub fn sound_button(ui: &Ui, theme: &Theme, rect: Rect, glyph: &str) -> egui::Re
     let response = widgets::hit(ui, rect);
     let opacity = if response.hovered() { 0.86 } else { 1.0 };
     ui.painter().circle_filled(rect.center(), 13.0, solid(theme, "Accent").gamma_multiply(opacity));
-    ui.painter().text(rect.center() + vec2(0.5, 0.0), Align2::CENTER_CENTER, glyph, icon(11.0), solid(theme, "OnAccent"));
+    ui.painter().label(rect.center() + vec2(0.5, 0.0), Align2::CENTER_CENTER, glyph, icon(11.0), solid(theme, "OnAccent"));
     response
 }
 

@@ -165,7 +165,8 @@ impl Watching {
     pub(super) fn draw(&mut self, ui: &mut egui::Ui, index: usize, rect: Rect, focus: Option<&str>, actions: &mut Vec<(u64, PlayerAction)>) {
         let count = self.players.iter().filter(|w| !w.window).count();
         let Some(watched) = self.players.iter_mut().filter(|w| !w.window).nth(index) else { return };
-        let keys = count == 1 || focus == Some(&watched.player.key);
+        // Quem está sendo controlado recebe o teclado mesmo com outras transmissões abertas ao lado.
+        let keys = count == 1 || watched.player.controlling || focus == Some(&watched.player.key);
         let place = Place { embedded: true, fullscreen: false, keys };
         let done = watched.player.show(ui, &self.theme, &mut self.gradients, rect, place);
         actions.extend(done.into_iter().map(|action| (watched.id, action)));
@@ -797,7 +798,7 @@ impl App {
         for watched in players.iter_mut().filter(|w| w.window) {
             let silent = if watched.player.silent && !watched.player.is_self { " (sem som)" } else { "" };
             let title = format!("{}{silent} · ScreenFlow", watched.player.label);
-            let mut builder = ViewportBuilder::default().with_title(title).with_inner_size(vec2(1280.0, 760.0)).with_min_inner_size(vec2(640.0, 400.0));
+            let mut builder = ViewportBuilder::default().with_title(crate::i18n::tr(&title).into_owned()).with_inner_size(vec2(1280.0, 760.0)).with_min_inner_size(vec2(640.0, 400.0));
             builder = builder.with_icon(icon.clone());
             let (id, fullscreen) = (watched.id, watched.window_fullscreen);
             ctx.show_viewport_immediate(viewport(id), builder, |ui, _| {

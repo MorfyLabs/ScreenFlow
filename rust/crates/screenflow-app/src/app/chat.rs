@@ -1,6 +1,7 @@
 //! O conteúdo das conversas na janela: o que está pronto para mandar em cada uma, as imagens, as respostas, as reações,
 //! as fixadas, a busca e o que dá para fazer com uma mensagem.
 
+use crate::i18n::PainterTr as _;
 use super::App;
 use super::viewer::Source;
 use super::files::PendingFile;
@@ -740,7 +741,7 @@ impl Window for ReactionPicker {
                     if response.hovered() {
                         ui.painter().rect_filled(cell, 10.0, solid(theme, "SurfaceHover"));
                     }
-                    ui.painter().text(cell.center(), Align2::CENTER_CENTER, *emoji, font(20.0, Weight::Regular), solid(theme, "Text"));
+                    ui.painter().label(cell.center(), Align2::CENTER_CENTER, *emoji, font(20.0, Weight::Regular), solid(theme, "Text"));
                     if response.clicked() {
                         chosen = Some(index as i32);
                     }

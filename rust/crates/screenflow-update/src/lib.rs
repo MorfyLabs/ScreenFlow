@@ -11,6 +11,7 @@ pub mod gamepad_driver;
 pub mod integrity;
 pub mod radmin;
 pub mod release;
+pub mod repair;
 #[cfg(windows)]
 mod shell;
 pub mod speech_model;

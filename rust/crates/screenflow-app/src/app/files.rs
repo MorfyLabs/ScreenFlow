@@ -179,10 +179,12 @@ impl Item {
             FileDownloadState::Waiting => "Na fila (até 3 downloads ao mesmo tempo).".into(),
             FileDownloadState::Connecting => format!("Conectando ao PC de {name}…"),
             FileDownloadState::Downloading => {
-                let mut line = format!("{} de {}", files::size_text(status.received), self.file.size_text());
+                let of = if crate::i18n::english() { "of" } else { "de" };
+                let mut line = format!("{} {of} {}", files::size_text(status.received), self.file.size_text());
                 if status.bytes_per_second > 1.0 {
                     let left = ((self.file.size - status.received) as f64 / status.bytes_per_second).ceil() as i32;
-                    line += &format!(" · {} · falta {}", files::speed_text(status.bytes_per_second), duration_text(left));
+                    let (speed, left) = (files::speed_text(status.bytes_per_second), duration_text(left));
+                    line += &if crate::i18n::english() { format!(" · {speed} · {left} left") } else { format!(" · {speed} · falta {left}") };
                 }
                 line
             }

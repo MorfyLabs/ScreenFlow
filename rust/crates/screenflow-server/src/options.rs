@@ -10,7 +10,7 @@ use screenflow_room::room_state::MAX_PEERS;
 use screenflow_room::text;
 
 /// A versão que o servidor mostra e manda para os apps (a mesma do `screenflow-app`; o scripts/pack-rust.ps1 confere).
-pub const DISPLAY_VERSION: &str = "2.1.0";
+pub const DISPLAY_VERSION: &str = "2.1.1";
 pub const DEFAULT_CONTROL_PORT: i32 = 47810;
 pub const DEFAULT_MEDIA_PORT: i32 = 47811;
 pub const DEFAULT_ROOM_PORT: i32 = 47812;

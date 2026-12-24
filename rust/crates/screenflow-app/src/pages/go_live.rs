@@ -1,6 +1,7 @@
 //! A janela antes de entrar ao vivo (`GoLiveDialog.cs`): a tela ou janela com as miniaturas (ou a câmera, ou o app da
 //! festa), o som e a qualidade.
 
+use crate::i18n::PainterTr as _;
 use super::transmit::{Choice, choice_card};
 use crate::theme::Theme;
 use crate::ui::dialog::{self, Head};
@@ -172,19 +173,19 @@ fn sources(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, view: &mut GoL
                     }
                     None => {
                         let g = if source.window { "\u{E737}" } else { glyph::SCREEN };
-                        ui.painter().text(frame.center(), Align2::CENTER_CENTER, g, icon(22.0), solid(theme, "Text").gamma_multiply(0.35));
+                        ui.painter().label(frame.center(), Align2::CENTER_CENTER, g, icon(22.0), solid(theme, "Text").gamma_multiply(0.35));
                     }
                 }
                 if checked {
                     widgets::gradient_border(ui, theme, rect, crate::theme::tokens::RADIUS_LG, "BrandGradient", 2.0);
                     let check = Rect::from_min_size(pos2(rect.max.x - 36.0, rect.min.y + 14.0), vec2(22.0, 22.0));
                     gradients.fill(ui.painter(), theme, "AccentGradient", check, 11.0);
-                    ui.painter().text(check.center(), Align2::CENTER_CENTER, glyph::CHECK, icon(11.0), solid(theme, "OnAccent"));
+                    ui.painter().label(check.center(), Align2::CENTER_CENTER, glyph::CHECK, icon(11.0), solid(theme, "OnAccent"));
                 }
                 let x = rect.min.x + 14.0;
-                widgets::text_trimmed(ui, pos2(x, frame.max.y + 8.0), &source.name, font(12.5, Weight::SemiBold), solid(theme, "Text"), TILE - 28.0);
+                widgets::raw_trimmed(ui, pos2(x, frame.max.y + 8.0), &source.name, font(12.5, Weight::SemiBold), solid(theme, "Text"), TILE - 28.0);
                 widgets::text(ui, pos2(x, frame.max.y + 27.0), Align2::LEFT_TOP, &source.detail, font(11.5, Weight::Regular), solid(theme, "TextSubtle"));
-                if response.on_hover_text(&source.name).clicked() {
+                if response.on_hover_text(source.name.as_str()).clicked() {
                     view.problem = None;
                     *action = Some(GoLiveAction::Source(i));
                 }
