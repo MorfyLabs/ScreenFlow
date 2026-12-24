@@ -399,7 +399,7 @@ impl AppSettings {
             shared_pointer: false,
             english: false,
             accepted_terms: 0,
-            max_viewers: 20,
+            max_viewers: 1000,
             viewer_controls: true,
             upload_mbps: 0.0,
             recent_hosts: Vec::new(),
@@ -568,7 +568,7 @@ impl AppSettings {
         self.bitrate_kbps = if self.bitrate_kbps <= 0 { 0 } else { self.bitrate_kbps.clamp(1_000, 200_000) };
         self.audio_bitrate_kbps = self.audio_bitrate_kbps.clamp(64, 256);
         self.fec_group_size = self.fec_group_size.clamp(0, 32);
-        self.max_viewers = self.max_viewers.clamp(1, 64);
+        self.max_viewers = self.max_viewers.clamp(1, 1000);
         self.upload_mbps = fmt::clamp(self.upload_mbps, 0.0, 100_000.0);
         self.volume = fmt::clamp(self.volume, 0.0, 1.0);
         if !screenflow_security::session::is_valid_pin(self.pin.as_deref()) {

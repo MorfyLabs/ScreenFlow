@@ -320,9 +320,11 @@ impl App {
         options.pin = request.server_password.clone();
         options.volume = settings.volume as f32;
         options.decoders = decoders;
-        // Quem vê a própria tela pede o máximo: quem transmite usa o menor pedido de todos.
+        // (2.1.2) Não limita o tamanho pela tela de quem assiste: a qualidade é a que quem transmite escolheu (antes, um
+        // monitor de 1080p puxava o 1440p de todo mundo para 1080p). Os quadros por segundo seguem a tela, que não mostra
+        // mais do que isso.
         let screen = self.platform.screen().unwrap_or((1920, 1080, 60));
-        (options.max_width, options.max_height, options.max_fps) = if request.is_self() { (7680, 4320, 480) } else { (screen.0.max(1280), screen.1.max(720), screen.2.max(60)) };
+        (options.max_width, options.max_height, options.max_fps) = (7680, 4320, if request.is_self() { 480 } else { screen.2.max(60) });
         options.stream_id = request.stream_id.clone();
         options.via_server = request.via_server();
         options.alternate_hosts = live.iter().flat_map(|live| &live.addresses).map(ToString::to_string).filter(|a| *a != request.host).collect();

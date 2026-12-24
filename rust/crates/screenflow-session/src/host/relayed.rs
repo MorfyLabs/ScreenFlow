@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 use uuid::Uuid;
 
 /// Quantas pessoas podem ter um canal (cada abertura custa uma assinatura).
-const MAX_PEERS: usize = 16;
+const MAX_PEERS: usize = 64;
 /// Aberturas por segundo, no máximo.
 const MAX_OPENS_PER_SECOND: u32 = 4;
 /// Quem não dá sinal há tanto tempo perde o canal (e solta o que estava apertado). Quem assiste manda um sinal a cada segundo.

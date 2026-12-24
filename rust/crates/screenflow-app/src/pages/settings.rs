@@ -1625,7 +1625,7 @@ fn network_card(ui: &mut Ui, theme: &Theme, view: &mut SettingsView, actions: &m
             .hint("Medido pelo botão 'Testar banda' na Transmissão. Usado para dividir a qualidade entre quem assiste.");
         form::labeled_field_at(ui, theme, Rect::from_min_size(pos2(row.min.x + half + 12.0, row.min.y), vec2(half, row.height())), "Máximo de pessoas", &mut view.max_viewers, "");
         view.max_viewers.retain(|c| c.is_ascii_digit());
-        view.max_viewers.truncate(2);
+        view.max_viewers.truncate(4);
         ui.add_space(form::FIELD_GAP);
         let (text, dot) = match view.firewall_ok {
             Some(true) => (format!("Portas {}, {}, {} e {} (arquivos) liberadas no firewall.", view.draft.media_port, view.draft.control_port, view.draft.discovery_port, view.draft.file_port), solid(theme, "Success")),

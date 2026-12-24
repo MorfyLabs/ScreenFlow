@@ -48,7 +48,7 @@ impl ServerOptions {
             room_port: DEFAULT_ROOM_PORT,
             password: None,
             max_streams: 16,
-            max_viewers_per_stream: 64,
+            max_viewers_per_stream: 1000,
             max_members: 128,
             data_directory: None,
             offline_grace: Duration::from_secs(120),
@@ -76,7 +76,7 @@ impl ServerOptions {
             media_port: port(self.media_port, DEFAULT_MEDIA_PORT),
             room_port: port(self.room_port, DEFAULT_ROOM_PORT),
             max_streams: self.max_streams.clamp(1, 64),
-            max_viewers_per_stream: self.max_viewers_per_stream.clamp(1, 256),
+            max_viewers_per_stream: self.max_viewers_per_stream.clamp(1, 1000),
             max_members: self.max_members.clamp(2, MAX_PEERS as i32),
             ..self.clone()
         }
@@ -130,7 +130,7 @@ Uso: screenflow-servidor [opções]
   --porta N              Portas N (TCP), N+1 e N+2 (UDP) (padrão: {DEFAULT_CONTROL_PORT})
   --pasta PASTA          Onde guardar o chat, os canais e o log
   --max-transmissoes N   Transmissões ao mesmo tempo (padrão: 16)
-  --max-assistindo N     Pessoas assistindo cada transmissão (padrão: 64)
+  --max-assistindo N     Pessoas assistindo cada transmissão (padrão: 1000)
   --max-pessoas N        Pessoas na sala (padrão: 128, no máximo {MAX_PEERS})
   --detalhes             Log com mais detalhes
   --versao               Mostra a versão e sai
@@ -255,7 +255,7 @@ impl ServerCommandLine {
         }
         let limits = [
             (max_streams, 1, 64, "--max-transmissoes"),
-            (max_viewers, 1, 256, "--max-assistindo"),
+            (max_viewers, 1, 1000, "--max-assistindo"),
             (max_members, 2, MAX_PEERS as i32, "--max-pessoas"),
         ];
         let mut values = [None; 3];
