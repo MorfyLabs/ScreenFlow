@@ -1781,8 +1781,8 @@ Mede a banda até esta pessoa por 3 segundos	Measures bandwidth to this person f
 Até eu cortar	Until I cut it
 Controle remoto do seu PC	Remote control of your PC
 Quem você liberar mexe no seu PC como se estivesse na frente dele. Só entra sem perguntar quem você marcar em \"Sempre permitir\", e você corta quando quiser. Tecla de pânico (corta todo mundo, até o controle de jogo e com jogo em tela cheia): Ctrl+Alt+F12.	Whoever you allow uses your PC as if in front of it. Only those checked in \"Always allow\" join without asking, and you cut it whenever you want. Panic key (cuts everyone, even game controller and full-screen games): Ctrl+Alt+F12.
-Cada pessoa usa um mouse só dela (o seu ponteiro não se mexe)	Each person uses their own mouse (your pointer doesn't move)
-Jogos, a barra de tarefas e o menu Iniciar só atendem o mouse de verdade: para mexer neles, desmarque.	Games, the taskbar and the Start menu only obey the real mouse: to use them, uncheck.
+Cada pessoa usa mouse e teclado só dela	Each person uses their own mouse and keyboard
+Na barra de tarefas, no menu Iniciar e nos menus o ponteiro pula por um instante. Jogos só atendem o mouse de verdade.	On the taskbar, the Start menu and menus, the pointer jumps for a moment. Games only obey the real mouse.
 Mouse (seta própria)	Mouse (own pointer)
 Teclado	Keyboard
 Controle de jogo	Game controller

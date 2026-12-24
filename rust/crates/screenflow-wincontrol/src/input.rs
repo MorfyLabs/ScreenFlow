@@ -55,7 +55,7 @@ impl SendInputInjector {
     }
 }
 
-fn to_input(planned: Planned) -> INPUT {
+pub(crate) fn to_input(planned: Planned) -> INPUT {
     match planned {
         Planned::Mouse { flags, data, dx, dy } => INPUT {
             r#type: INPUT_MOUSE,
@@ -88,6 +88,14 @@ impl InputInjector for SendInputInjector {
         match self.mice.get_or_init(|| MiceThread::start().ok()) {
             Some(mice) => mice.send(pointer, x, y, action),
             None => return Err("não deu para criar a thread dos mouses".into()),
+        }
+        Ok(())
+    }
+
+    fn virtual_key(&self, pointer: Uuid, e: &RemoteInputEvent) -> Result<(), String> {
+        match self.mice.get_or_init(|| MiceThread::start().ok()) {
+            Some(mice) => mice.key(pointer, *e),
+            None => return Err("não deu para criar a thread dos teclados".into()),
         }
         Ok(())
     }

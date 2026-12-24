@@ -73,6 +73,40 @@ pub fn plan(e: &RemoteInputEvent, map_vk: impl FnOnce(u32) -> u32) -> Option<Pla
     }
 }
 
+/// Janelas do próprio Windows que ignoram clique por mensagem: barra de tarefas, bandeja, menu Iniciar, busca, central
+/// de notificações, menus e programas da Microsoft Store. Nelas o clique usa o mouse de verdade por um instante.
+pub fn needs_real_mouse(class: &str) -> bool {
+    [
+        "Shell_TrayWnd",
+        "Shell_SecondaryTrayWnd",
+        "NotifyIconOverflowWindow",
+        "TopLevelWindowForOverflowXamlIsland",
+        "Windows.UI.Core.CoreWindow",
+        "XamlExplorerHostIslandWindow",
+        "Xaml_WindowedPopupClass",
+        "ApplicationFrameWindow",
+        "ControlCenterWindow",
+        "#32768",
+    ]
+    .contains(&class)
+}
+
+/// Shift, Ctrl, Alt e a tecla Windows.
+pub fn is_modifier(virtual_key: u16) -> bool {
+    matches!(virtual_key, 0x10..=0x12 | 0x5B | 0x5C | 0xA0..=0xA5)
+}
+
+/// As teclas de uma pessoa com os modificadores dela apertados antes e soltos depois.
+pub fn wrapped(modifiers: &[RemoteInputEvent], keys: &[RemoteInputEvent]) -> Vec<RemoteInputEvent> {
+    let release = |mut e: RemoteInputEvent| {
+        e.down = false;
+        e
+    };
+    // Só quem está apertando uma tecla precisa dos modificadores (soltar não).
+    let around: &[RemoteInputEvent] = if keys.iter().any(|k| k.down) { modifiers } else { &[] };
+    around.iter().copied().chain(keys.iter().copied()).chain(around.iter().rev().copied().map(release)).collect()
+}
+
 /// O retângulo da fonte transmitida na área de trabalho: o monitor, ou a janela (`window` devolve o retângulo dela,
 /// `None` se fechou ou está minimizada). `None` quando não dá para saber (câmera, janela sem handle).
 pub fn source_rect(target: &CaptureTarget, monitor: Option<&DisplayMonitor>, window: impl FnOnce(isize) -> Option<ScreenRect>) -> Option<ScreenRect> {
@@ -97,4 +131,25 @@ pub fn input_area(
 ) -> Option<RemoteInputArea> {
     let source = source_rect(target, monitor, window)?;
     Some(RemoteInputArea::new(RemoteInputArea::crop(source, area.region.as_ref()), virtual_screen))
+}
+
+#[cfg(test)]
+mod keyboard_tests {
+    use super::*;
+
+    #[test]
+    fn modifiers_go_around_a_key_and_only_that_one() {
+        let key = |vk, down| RemoteInputEvent::key(vk, 0, down, false);
+        let ctrl = key(0x11, true);
+        let typed: Vec<(u16, bool)> = wrapped(&[ctrl], &[key(0x43, true)]).iter().map(|e| (e.virtual_key, e.down)).collect();
+        assert_eq!(typed, [(0x11, true), (0x43, true), (0x11, false)]);
+        assert_eq!(wrapped(&[ctrl], &[key(0x43, false)]).len(), 1);
+        assert!(is_modifier(0x5B) && is_modifier(0xA5) && !is_modifier(0x41));
+    }
+
+    #[test]
+    fn only_the_shell_needs_the_real_mouse() {
+        assert!(needs_real_mouse("Shell_TrayWnd") && needs_real_mouse("#32768") && needs_real_mouse("Windows.UI.Core.CoreWindow"));
+        assert!(!needs_real_mouse("Chrome_WidgetWin_1") && !needs_real_mouse("Notepad"));
+    }
 }

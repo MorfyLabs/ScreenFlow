@@ -41,6 +41,12 @@ pub trait InputInjector: Send + Sync {
     fn virtual_mouse(&self, _pointer: Uuid, _at: (u16, u16), _action: VirtualMouse) -> Result<(), String> {
         Ok(())
     }
+
+    /// (2.1.2) O teclado à parte de `pointer`: as teclas vão para a janela em que ele clicou por último. Só é chamado com
+    /// [`Self::separate_mice`] verdadeiro.
+    fn virtual_key(&self, _pointer: Uuid, e: &RemoteInputEvent) -> Result<(), String> {
+        self.inject(e)
+    }
 }
 
 /// O que o mouse à parte de uma pessoa faz. Botões como no [`RemoteInputEvent`].
@@ -487,6 +493,11 @@ impl State {
             RemoteInputKind::Wheel => {
                 if entry.has_pointer && !ctx.no_area_now() {
                     ctx.virtual_mouse(entry, VirtualMouse::Wheel { delta: e.delta, horizontal: e.horizontal });
+                }
+            }
+            RemoteInputKind::Key => {
+                if let Err(message) = ctx.injector.virtual_key(entry.id, e) {
+                    log::warn(&format!("Controle remoto: {message}"));
                 }
             }
             _ => return false,

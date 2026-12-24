@@ -3,18 +3,29 @@
 //! diferentes ao mesmo tempo. Limite do Windows: jogos e alguns programas (barra de tarefas, menu Iniciar) só atendem o
 //! mouse de verdade e ignoram essas mensagens; para eles existe a opção do ponteiro único.
 //!
+//! (2.1.2) Nas partes do Windows que só atendem o mouse de verdade (barra de tarefas, bandeja, menu Iniciar, menus),
+//! o clique pega o ponteiro emprestado só enquanto o botão está apertado e devolve para onde estava.
+//!
+//! (2.1.2) O teclado também é de cada um: a tecla vai para a janela em que a pessoa clicou por último. O Windows só
+//! digita na janela da frente, então ela vem para a frente na hora da tecla; se o dono do PC está digitando, a tecla
+//! espera ele parar e a janela dele volta logo depois.
+//!
 //! Tudo roda numa thread própria: ativar a janela de outro programa pode demorar, e quem recebe a rede não espera.
 
-use screenflow_control::event::{MOUSE_BUTTON_LEFT, MOUSE_BUTTON_MIDDLE, MOUSE_BUTTON_RIGHT, MOUSE_BUTTON_X1};
+use crate::owner;
+use crate::plan::{self, MAPVK_VK_TO_VSC_EX};
+use screenflow_control::event::{MOUSE_BUTTON_LEFT, MOUSE_BUTTON_MIDDLE, MOUSE_BUTTON_RIGHT, MOUSE_BUTTON_X1, RemoteInputEvent};
 use screenflow_control::host::VirtualMouse;
 use std::collections::HashMap;
-use std::sync::mpsc::{Sender, channel};
+use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
 use std::time::{Duration, Instant};
 use uuid::Uuid;
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::ScreenToClient;
 use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
-use windows::Win32::UI::Input::KeyboardAndMouse::{GetDoubleClickTime, SetFocus};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    GetAsyncKeyState, GetDoubleClickTime, INPUT, MAP_VIRTUAL_KEY_TYPE, MapVirtualKeyW, SendInput, SetFocus, VK_LBUTTON, VK_RBUTTON,
+};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 const MK_LBUTTON: usize = 0x0001;
@@ -66,6 +77,30 @@ fn window_rect(window: HWND) -> Option<RECT> {
     unsafe { GetWindowRect(window, &mut rect) }.ok().map(|()| rect)
 }
 
+fn send_inputs(inputs: &[INPUT]) {
+    if !inputs.is_empty() {
+        let _ = unsafe { SendInput(inputs, size_of::<INPUT>() as i32) };
+    }
+}
+
+/// Uma entrada do `SendInput` que não faz nada (o mouse anda zero). O Windows só deixa trazer uma janela para a frente
+/// quem acabou de mandar entrada: sem isto, com o ScreenFlow em segundo plano (liberação pelo "sempre permitir"), a
+/// janela clicada não vinha e o teclado não ia para ela.
+fn claim_foreground() {
+    send_inputs(&[crate::input::to_input(plan::Planned::Mouse { flags: plan::MOUSEEVENTF_MOVE, data: 0, dx: 0, dy: 0 })]);
+}
+
+fn class_of(window: HWND) -> String {
+    let mut name = [0u16; 96];
+    let length = unsafe { GetClassNameW(window, &mut name) };
+    String::from_utf16_lossy(&name[..usize::try_from(length).unwrap_or(0)])
+}
+
+fn needs_real_at(window: HWND) -> bool {
+    let root = unsafe { GetAncestor(window, GA_ROOT) };
+    plan::needs_real_mouse(&class_of(root)) || plan::needs_real_mouse(&class_of(window))
+}
+
 /// Traz a janela para a frente, para o teclado ir para ela.
 fn activate(root: HWND, window: HWND) {
     unsafe {
@@ -76,6 +111,7 @@ fn activate(root: HWND, window: HWND) {
         let attached_front = front != root && front_thread != 0 && front_thread != own && AttachThreadInput(own, front_thread, true).as_bool();
         let attached_target = target_thread != 0 && target_thread != own && target_thread != front_thread && AttachThreadInput(own, target_thread, true).as_bool();
         if front != root {
+            claim_foreground();
             let _ = SetForegroundWindow(root);
         }
         if attached_target || (attached_front && target_thread == front_thread) {
@@ -101,6 +137,8 @@ enum Grab {
     Edge { window: isize, hit: u32, from: (i32, i32), rect: RECT },
     /// Num botão da barra de título: vale se soltar em cima dele.
     Caption { window: isize, hit: u32 },
+    /// Com o mouse de verdade emprestado; `back` é onde ele estava.
+    Real { back: (i32, i32) },
     Nothing,
 }
 
@@ -109,11 +147,37 @@ struct Mouse {
     grabs: HashMap<u8, Grab>,
     /// O último aperto: quando, onde, que botão e em que janela (para o duplo clique).
     last_down: Option<(Instant, (i32, i32), u8, isize)>,
+    /// A janela em que a pessoa clicou por último (a de fora e a de dentro): é para onde o teclado dela vai.
+    focus: Option<(isize, isize)>,
+    /// Ctrl, Shift, Alt e Windows que ela está segurando.
+    modifiers: Vec<RemoteInputEvent>,
+    /// O modificador apertado sozinho até agora (soltar assim é um toque, como a tecla Windows).
+    lone: Option<u16>,
+}
+
+/// O botão do mouse de verdade, com o ponteiro em `at`.
+fn real_button(at: (i32, i32), button: u8, down: bool) {
+    let _ = unsafe { SetCursorPos(at.0, at.1) };
+    if let Some(planned) = plan::plan(&RemoteInputEvent::mouse_button(button, down), |_| 0) {
+        send_inputs(&[crate::input::to_input(planned)]);
+    }
+}
+
+fn pointer_now() -> (i32, i32) {
+    let mut point = POINT::default();
+    let _ = unsafe { GetCursorPos(&mut point) };
+    (point.x, point.y)
 }
 
 impl Mouse {
     fn held(&self) -> usize {
-        self.grabs.keys().fold(0, |all, &button| all | mk(button))
+        let buttons = self.grabs.keys().fold(0, |all, &button| all | mk(button));
+        // Ctrl e Shift que a pessoa está segurando vão junto do clique.
+        self.modifiers.iter().fold(buttons, |all, key| match key.virtual_key {
+            0x10 | 0xA0 | 0xA1 => all | 0x0004,
+            0x11 | 0xA2 | 0xA3 => all | 0x0008,
+            _ => all,
+        })
     }
 
     fn is_double(&mut self, at: (i32, i32), button: u8, window: isize) -> bool {
@@ -136,6 +200,11 @@ pub struct Mice {
 
 impl Mice {
     /// `x` e `y` em pixels da área de trabalho.
+    /// Uma tecla de `pointer`, na janela dele.
+    pub fn key(&mut self, pointer: Uuid, e: &RemoteInputEvent) {
+        self.mice.entry(pointer).or_default().key(*e);
+    }
+
     pub fn apply(&mut self, pointer: Uuid, x: i32, y: i32, action: VirtualMouse) {
         let mouse = self.mice.entry(pointer).or_default();
         match action {
@@ -148,9 +217,72 @@ impl Mice {
 }
 
 impl Mouse {
+    /// Traz para a frente a janela desta pessoa (se ela escolheu uma e ela ainda existe).
+    fn bring_focus(&mut self) {
+        let Some((root, window)) = self.focus else { return };
+        let (root, window) = (HWND(root as *mut _), HWND(window as *mut _));
+        if !unsafe { IsWindow(Some(root)) }.as_bool() {
+            self.focus = None;
+            return;
+        }
+        let front = unsafe { GetForegroundWindow() };
+        // Um diálogo ou menu aberto pela janela dela continua sendo dela.
+        if front == root || unsafe { GetAncestor(front, GA_ROOTOWNER) } == root {
+            return;
+        }
+        owner::wait_for_pause();
+        owner::borrow();
+        activate(root, window);
+    }
+
+    /// Manda teclas com os modificadores desta pessoa em volta, para não misturar com os dos outros.
+    fn type_keys(&mut self, keys: &[RemoteInputEvent]) {
+        self.bring_focus();
+        let map = |vk| unsafe { MapVirtualKeyW(vk, MAP_VIRTUAL_KEY_TYPE(MAPVK_VK_TO_VSC_EX)) };
+        let inputs: Vec<INPUT> = plan::wrapped(&self.modifiers, keys).iter().filter_map(|e| plan::plan(e, map)).map(crate::input::to_input).collect();
+        send_inputs(&inputs);
+    }
+
+    fn key(&mut self, e: RemoteInputEvent) {
+        if plan::is_modifier(e.virtual_key) {
+            let held = self.modifiers.iter().position(|k| k.virtual_key == e.virtual_key);
+            match (e.down, held) {
+                (true, None) => {
+                    self.lone = self.modifiers.is_empty().then_some(e.virtual_key);
+                    self.modifiers.push(e);
+                }
+                (false, Some(index)) => {
+                    let down = self.modifiers.remove(index);
+                    if self.lone.take() == Some(e.virtual_key) {
+                        self.type_keys(&[down, e]);
+                    }
+                }
+                // Repetição de quem já está apertado, ou soltar sem ter apertado.
+                _ => {}
+            }
+            return;
+        }
+        self.lone = None;
+        self.type_keys(&[e]);
+    }
+
     fn down(&mut self, x: i32, y: i32, button: u8) {
+        self.lone = None;
         let window = unsafe { WindowFromPoint(POINT { x, y }) };
         if window.is_invalid() {
+            return;
+        }
+        if needs_real_at(window) {
+            // Se o dono está com um botão apertado, o ponteiro é dele.
+            let busy = |key: u16| unsafe { GetAsyncKeyState(i32::from(key)) } < 0;
+            if self.grabs.is_empty() && (busy(VK_LBUTTON.0) || busy(VK_RBUTTON.0)) {
+                return;
+            }
+            let back = pointer_now();
+            // O que a pessoa digitar depois vai para o que ela abrir aqui (a busca do menu Iniciar, por exemplo).
+            self.focus = None;
+            real_button((x, y), button, true);
+            self.grabs.insert(button, Grab::Real { back });
             return;
         }
         let root = unsafe { GetAncestor(window, GA_ROOT) };
@@ -163,6 +295,8 @@ impl Mouse {
             return;
         }
         let hit = hit as u32;
+        self.focus = Some((root.0 as isize, window.0 as isize));
+        owner::borrow();
         activate(root, window);
         let (down, _, double, high) = messages(button);
         let key = window.0 as isize;
@@ -236,6 +370,9 @@ impl Mouse {
                         SetWindowPos(window, None, new.left, new.top, new.right - new.left, new.bottom - new.top, SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS)
                     };
                 }
+                Grab::Real { .. } => {
+                    let _ = unsafe { SetCursorPos(x, y) };
+                }
                 Grab::Caption { .. } | Grab::Nothing => {}
             }
         }
@@ -265,6 +402,12 @@ impl Mouse {
                     post(window, WM_SYSCOMMAND, command as usize, LPARAM(0));
                 }
             }
+            Grab::Real { back } => {
+                real_button((x, y), button, false);
+                // Os programas leem onde o ponteiro está ao tratar o soltar: um instante antes de devolver.
+                std::thread::sleep(Duration::from_millis(30));
+                let _ = unsafe { SetCursorPos(back.0, back.1) };
+            }
             Grab::Title { .. } | Grab::Edge { .. } | Grab::Nothing => {}
         }
     }
@@ -274,31 +417,57 @@ impl Mouse {
         if window.is_invalid() {
             return;
         }
+        if needs_real_at(window) {
+            let back = pointer_now();
+            let _ = unsafe { SetCursorPos(x, y) };
+            let event = RemoteInputEvent::wheel(delta, horizontal);
+            if let Some(planned) = plan::plan(&event, |_| 0) {
+                send_inputs(&[crate::input::to_input(planned)]);
+            }
+            std::thread::sleep(Duration::from_millis(30));
+            let _ = unsafe { SetCursorPos(back.0, back.1) };
+            return;
+        }
         let message = if horizontal { WM_MOUSEHWHEEL } else { WM_MOUSEWHEEL };
         // A rolagem leva a posição na tela, não a da janela.
         post(window, message, ((delta as u16 as usize) << 16) | self.held(), point_param(x, y));
     }
 }
 
-/// A thread que aplica os mouses, na ordem em que chegam. Acaba quando isto é solto.
-pub struct MiceThread(Sender<(Uuid, i32, i32, VirtualMouse)>);
+enum Job {
+    Mouse(Uuid, i32, i32, VirtualMouse),
+    Key(Uuid, RemoteInputEvent),
+}
+
+/// A thread que aplica os mouses e os teclados, na ordem em que chegam. Acaba quando isto é solto.
+pub struct MiceThread(Sender<Job>);
 
 impl MiceThread {
     pub fn start() -> std::io::Result<Self> {
-        let (send, receive) = channel::<(Uuid, i32, i32, VirtualMouse)>();
+        let (send, receive) = channel::<Job>();
         std::thread::Builder::new().name("ScreenFlow mouses".into()).spawn(move || {
             // Cria a fila de mensagens desta thread, que o `AttachThreadInput` pede.
             let mut message = MSG::default();
             let _ = unsafe { PeekMessageW(&mut message, None, 0, 0, PM_NOREMOVE) };
             let mut mice = Mice::default();
-            for (pointer, x, y, action) in receive {
-                mice.apply(pointer, x, y, action);
+            let _watch = owner::watch();
+            loop {
+                match receive.recv_timeout(Duration::from_millis(100)) {
+                    Ok(Job::Mouse(pointer, x, y, action)) => mice.apply(pointer, x, y, action),
+                    Ok(Job::Key(pointer, e)) => mice.key(pointer, &e),
+                    Err(RecvTimeoutError::Timeout) => owner::give_back_when_idle(),
+                    Err(RecvTimeoutError::Disconnected) => break,
+                }
             }
         })?;
         Ok(MiceThread(send))
     }
 
     pub fn send(&self, pointer: Uuid, x: i32, y: i32, action: VirtualMouse) {
-        let _ = self.0.send((pointer, x, y, action));
+        let _ = self.0.send(Job::Mouse(pointer, x, y, action));
+    }
+
+    pub fn key(&self, pointer: Uuid, e: RemoteInputEvent) {
+        let _ = self.0.send(Job::Key(pointer, e));
     }
 }

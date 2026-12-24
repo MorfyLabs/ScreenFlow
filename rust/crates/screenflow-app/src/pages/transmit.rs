@@ -1188,7 +1188,7 @@ pub fn show_control(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, view:
             ui.add_space(14.0);
         }
         {
-            let label = "Cada pessoa usa um mouse só dela (o seu ponteiro não se mexe)";
+            let label = "Cada pessoa usa mouse e teclado só dela";
             let (line, _) = ui.allocate_exact_size(vec2(ui.available_width(), 24.0), Sense::hover());
             let rect = Rect::from_min_size(line.min, vec2(28.0 + widgets::text_width(ui, label, font(13.0, Weight::Regular)), 24.0));
             if widgets::hit(ui, rect).clicked() {
@@ -1196,7 +1196,7 @@ pub fn show_control(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, view:
             }
             check_box(ui, theme, gradients, Rect::from_min_size(rect.min + vec2(0.0, 2.0), vec2(20.0, 20.0)), view.own_mice);
             widgets::text(ui, pos2(line.min.x + 28.0, line.center().y), Align2::LEFT_CENTER, label, font(13.0, Weight::Regular), solid(theme, "Text"));
-            form::paragraph(ui, "Jogos, a barra de tarefas e o menu Iniciar só atendem o mouse de verdade: para mexer neles, desmarque.", font(12.0, Weight::Regular), solid(theme, "TextSubtle"), 17.0);
+            form::paragraph(ui, "Na barra de tarefas, no menu Iniciar e nos menus o ponteiro pula por um instante. Jogos só atendem o mouse de verdade.", font(12.0, Weight::Regular), solid(theme, "TextSubtle"), 17.0);
             ui.add_space(8.0);
         }
         for row in &mut view.rows {
