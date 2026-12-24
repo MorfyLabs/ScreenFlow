@@ -15,6 +15,7 @@ use crate::room::service::OnAir;
 use crate::sounds::AppSound;
 use crate::studio::{AreaRequest, Camera, Studio};
 use crate::theme::Theme;
+use crate::ui::dialog::Dialog;
 use crate::ui::paint::Gradients;
 use crate::ui::toast::ToastKind;
 use egui::Context;
@@ -403,7 +404,14 @@ impl App {
         let text = text.into();
         self.transmit.badge = Badge::Error;
         self.transmit.state = text.clone();
-        self.toasts.push(ToastKind::Error, text);
+        log::error(&format!("A transmissão não começou: {text}"));
+        // Numa janela que fica até a pessoa fechar: o aviso no canto some sozinho e o motivo passava batido.
+        let copy = format!("ScreenFlow {}: a transmissão não começou.\n{text}", screenflow_session::DISPLAY_VERSION);
+        let dialog = Dialog::confirm("A transmissão não começou", text, "Copiar o erro", false);
+        self.confirm(dialog, move |app, ctx| {
+            ctx.copy_text(copy);
+            app.toasts.push(ToastKind::Success, "Erro copiado. Cole na conversa com quem está ajudando.");
+        });
     }
 
     /// Como sai o som desta transmissão.

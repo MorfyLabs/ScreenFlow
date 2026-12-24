@@ -165,7 +165,8 @@ impl Watching {
     pub(super) fn draw(&mut self, ui: &mut egui::Ui, index: usize, rect: Rect, focus: Option<&str>, actions: &mut Vec<(u64, PlayerAction)>) {
         let count = self.players.iter().filter(|w| !w.window).count();
         let Some(watched) = self.players.iter_mut().filter(|w| !w.window).nth(index) else { return };
-        let keys = count == 1 || focus == Some(&watched.player.key);
+        // Quem está sendo controlado recebe o teclado mesmo com outras transmissões abertas ao lado.
+        let keys = count == 1 || watched.player.controlling || focus == Some(&watched.player.key);
         let place = Place { embedded: true, fullscreen: false, keys };
         let done = watched.player.show(ui, &self.theme, &mut self.gradients, rect, place);
         actions.extend(done.into_iter().map(|action| (watched.id, action)));

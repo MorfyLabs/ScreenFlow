@@ -45,6 +45,8 @@ pub struct Spot {
     pub pass_through: Vec<ScreenRect>,
     /// O foco do teclado está no player, e não numa caixa de texto.
     pub keys_to_host: bool,
+    /// Falso: a pessoa desligou o mouse no menu do controle; os cliques ficam neste PC.
+    pub mouse_to_host: bool,
 }
 
 /// O que o controle remoto avisa.

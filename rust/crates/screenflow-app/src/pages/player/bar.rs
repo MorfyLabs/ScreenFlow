@@ -9,6 +9,7 @@ use crate::ui::form;
 use crate::ui::paint::{Gradients, color};
 use crate::ui::widgets::{self, solid};
 use chrono::TimeDelta;
+use screenflow_control::gate::RemoteControlScope;
 use egui::{Align2, CursorIcon, Rect, Sense, Stroke, StrokeKind, Ui, UiBuilder, pos2, vec2};
 use screenflow_media::media_apps::format_time;
 use screenflow_protocol::control::MediaCommand;
@@ -32,6 +33,8 @@ enum Part {
     Apps,
     ControlLabel,
     Control,
+    PcMouse,
+    PcKeys,
     Camera,
     Stats,
     Fullscreen,
@@ -54,6 +57,31 @@ pub(super) fn button(ui: &Ui, theme: &Theme, rect: Rect, (glyph, size): (&str, f
     let ink = solid(theme, ink.unwrap_or(if response.hovered() { "Text" } else { "TextMuted" }));
     ui.painter().text(rect.center(), Align2::CENTER_CENTER, glyph, icon(size), if on { ink } else { ink.gamma_multiply(0.45) });
     on && response.clicked()
+}
+
+/// Um interruptor com nome, do menu do controle: "Mouse: sim" / "Mouse: não".
+fn switch(ui: &Ui, theme: &Theme, rect: Rect, name: &str, on: bool, scale: f32, tip: &str) -> bool {
+    let r = Rect::from_center_size(rect.center(), vec2(rect.width(), 30.0 * scale));
+    let response = widgets::hit(ui, r).on_hover_text(tip);
+    let fill = if response.hovered() { "SurfaceHover" } else { "SurfaceRaised" };
+    ui.painter().rect(r, 15.0 * scale, solid(theme, fill), Stroke::new(1.0, solid(theme, "Border")), StrokeKind::Inside);
+    let text = format!("{name}: {}", if on { "sim" } else { "não" });
+    let ink = solid(theme, if on { "AccentText" } else { "Amber" });
+    ui.painter().text(r.center(), Align2::CENTER_CENTER, text, font(12.0 * scale, Weight::SemiBold), ink);
+    response.clicked()
+}
+
+/// Fica no canto, quase transparente, enquanto controla: como abrir o menu e como sair. Só desenho: não pega cliques.
+fn control_reminder(ui: &Ui, rect: Rect) {
+    if rect.width() < 320.0 || rect.height() < 180.0 {
+        return;
+    }
+    let text = "Ctrl+Alt+M menu · Ctrl+Alt+Home sair";
+    let f = font(11.0, Weight::Regular);
+    let size = vec2(widgets::text_width(ui, text, f.clone()) + 18.0, 22.0);
+    let card = Rect::from_min_size(rect.max - size - vec2(10.0, 10.0), size);
+    ui.painter().rect_filled(card, 11.0, color(0x470B1224));
+    ui.painter().text(card.center(), Align2::CENTER_CENTER, text, f, color(0x8CFFFFFF));
 }
 
 /// "−10" e "+10".
@@ -95,8 +123,9 @@ impl Player {
             }
             if !self.control_menu {
                 self.popup = Popup::None;
+                control_reminder(ui, rect);
                 if time - since < HINT_STAYS {
-                    let text = if self.session.relative_mouse_available() && self.pc_scope().has(screenflow_control::gate::RemoteControlScope::MOUSE) {
+                    let text = if self.session.relative_mouse_available() && self.pc_scope().has(RemoteControlScope::MOUSE) {
                         "Ctrl+Alt+G modo de jogo · Ctrl+Alt+M menu · Ctrl+Alt+Home sair"
                     } else {
                         "Ctrl+Alt+M mostra o menu · Ctrl+Alt+Home para sair"
@@ -116,6 +145,7 @@ impl Player {
         } else {
             self.game_mode = false;
             self.control_menu = false;
+            (self.pc_mouse_off, self.pc_keys_off) = (false, false);
             self.menu_seen = None;
             self.control_since = None;
         }
@@ -152,6 +182,12 @@ impl Player {
                 parts.push((Part::ControlLabel, label_w, 0.0, 6.0));
             }
             parts.push((Part::Control, 38.0, 0.0, 4.0));
+            if self.controlling && self.pc_scope().has(RemoteControlScope::MOUSE) {
+                parts.push((Part::PcMouse, 92.0, 0.0, 4.0));
+            }
+            if self.controlling && self.pc_scope().has(RemoteControlScope::KEYBOARD) {
+                parts.push((Part::PcKeys, 104.0, 0.0, 4.0));
+            }
         }
         if self.camera_expected() {
             parts.push((Part::Camera, 38.0, 0.0, 4.0));
@@ -299,6 +335,19 @@ impl Player {
                     let ink = if self.controlling { Some("Danger") } else { (!self.pc_scope().is_none()).then_some("AccentText") };
                     if button(ui, theme, square, ("\u{E7FC}", glyph_size), control_tip, ink, true) {
                         actions.push(PlayerAction::Control);
+                    }
+                }
+                Part::PcMouse => {
+                    let tip = "Ligar ou desligar o seu mouse no PC de quem transmite";
+                    if switch(ui, theme, square, "Mouse", !self.pc_mouse_off, scale, tip) {
+                        self.pc_mouse_off = !self.pc_mouse_off;
+                        self.game_mode &= !self.pc_mouse_off;
+                    }
+                }
+                Part::PcKeys => {
+                    let tip = "Ligar ou desligar o seu teclado no PC de quem transmite";
+                    if switch(ui, theme, square, "Teclado", !self.pc_keys_off, scale, tip) {
+                        self.pc_keys_off = !self.pc_keys_off;
                     }
                 }
                 Part::Camera => {

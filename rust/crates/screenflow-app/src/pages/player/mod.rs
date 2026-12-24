@@ -149,6 +149,9 @@ pub struct Player {
     control: Control,
     /// Mouse e teclado deste PC estão indo para o host.
     pub controlling: bool,
+    /// Desligados no menu enquanto controla (o host continua deixando: é só não mandar daqui).
+    pub pc_mouse_off: bool,
+    pub pc_keys_off: bool,
     /// (2.0.3) Controlando no modo de jogo: o ponteiro fica parado e escondido.
     pub game_mode: bool,
     /// Controlando, o menu flutuante só aparece quando pedido (Ctrl+Alt+M).
@@ -230,6 +233,8 @@ impl Player {
             spectrum: Spectrum::default(),
             control: Control::default(),
             controlling: false,
+            pc_mouse_off: false,
+            pc_keys_off: false,
             game_mode: false,
             control_menu: false,
             menu_seen: None,
@@ -632,8 +637,14 @@ impl Player {
             let (min, size) = (rect.min.to_vec2() * scale, rect.size() * scale);
             ScreenRect::new(min.x.round() as i32, min.y.round() as i32, size.x.round() as i32, size.y.round() as i32)
         };
-        let keys_to_host = place.keys && ctx.memory(|m| m.focused().is_none());
-        Some(Spot { view: pixels(&self.view), video: self.video_size(), pass_through: self.own_areas.iter().map(pixels).collect(), keys_to_host })
+        let keys_to_host = place.keys && !self.pc_keys_off && ctx.memory(|m| m.focused().is_none());
+        Some(Spot {
+            view: pixels(&self.view),
+            video: self.video_size(),
+            pass_through: self.own_areas.iter().map(pixels).collect(),
+            keys_to_host,
+            mouse_to_host: !self.pc_mouse_off,
+        })
     }
 
     fn picture(&self, ui: &Ui, rect: Rect) {
@@ -646,7 +657,7 @@ impl Player {
 
     fn keys(&mut self, ui: &Ui, place: Place, actions: &mut Vec<PlayerAction>) {
         // Controlando o PC do host, as teclas são de lá.
-        if self.controlling && self.pc_scope().has(RemoteControlScope::KEYBOARD) {
+        if self.controlling && !self.pc_keys_off && self.pc_scope().has(RemoteControlScope::KEYBOARD) {
             return;
         }
         let pressed = |keys: &[Key]| ui.input(|i| !i.modifiers.ctrl && !i.modifiers.alt && keys.iter().any(|key| i.key_pressed(*key)));

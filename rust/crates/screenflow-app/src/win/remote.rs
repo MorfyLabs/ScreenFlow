@@ -145,7 +145,7 @@ impl Shared {
         }
         if key == VK_G.0 && down && is_down(VK_CONTROL.0) && is_down(VK_MENU.0) {
             if !self.game_key.swap(true, Ordering::SeqCst) {
-                let on = lock(&self.anchor).is_none();
+                let on = lock(&self.anchor).is_none() && spot.mouse_to_host;
                 self.set_game_mode(on);
             }
             return true;
@@ -169,7 +169,7 @@ impl Shared {
         let over = |r: &ScreenRect| !r.is_empty() && x >= r.x && y >= r.y && x < r.right() && y < r.bottom();
         let anchor = *lock(&self.anchor);
         // No modo de jogo o ponteiro não sai do lugar: nada flutuando por cima atrapalha.
-        let spot = self.front().filter(|spot| anchor.is_some() || !spot.pass_through.iter().any(over));
+        let spot = self.front().filter(|spot| spot.mouse_to_host && (anchor.is_some() || !spot.pass_through.iter().any(over)));
         if let (Some(anchor), WM_MOUSEMOVE, true) = (anchor, message, spot.is_some()) {
             // A conta é a partir de onde o ponteiro está agora: se algo o tirou do lugar, a diferença não se repete.
             let (ax, ay) = cursor().unwrap_or(anchor);
@@ -228,7 +228,7 @@ impl Shared {
     fn send(&self, gamepad_only: bool) {
         let pad = Pad::default();
         let mut sampler = GamepadSampler::default();
-        let (mut was_front, mut was_keys) = (false, false);
+        let (mut was_front, mut was_keys, mut was_mouse) = (false, false, false);
         while !self.stop.load(Ordering::SeqCst) {
             let front = self.front();
             std::thread::park_timeout(if gamepad_only && (!pad.found() || front.is_none()) { IDLE } else { PACE });
@@ -242,6 +242,14 @@ impl Shared {
                 self.push(RemoteInputEvent::RELEASE_ALL);
             }
             was_keys = keys;
+            let mouse = front.as_ref().is_some_and(|spot| spot.mouse_to_host);
+            if was_mouse && !mouse && front.is_some() {
+                // O mouse foi desligado no menu: o host solta o que estava apertado.
+                self.set_game_mode(false);
+                self.forget();
+                self.push(RemoteInputEvent::RELEASE_ALL);
+            }
+            was_mouse = mouse;
             let in_front = front.is_some();
             if was_front && !in_front {
                 self.forget();

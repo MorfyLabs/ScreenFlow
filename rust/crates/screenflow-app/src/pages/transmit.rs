@@ -1191,15 +1191,21 @@ pub fn show_control(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, view:
                 ui.add_space(10.0);
                 let (line, _) = ui.allocate_exact_size(vec2(ui.available_width(), 24.0), Sense::hover());
                 let mut x = line.min.x;
+                let mut changed = false;
                 for (label, on) in ["Mouse (seta própria)", "Teclado", "Controle de jogo"].into_iter().zip(&mut row.wanted) {
                     let w = 28.0 + widgets::text_width(ui, label, font(13.0, Weight::Regular));
                     let rect = Rect::from_min_size(pos2(x, line.min.y), vec2(w, 24.0));
                     if widgets::hit(ui, rect).clicked() {
                         *on = !*on;
+                        // Já liberado: a marca vale na hora, sem precisar de "Atualizar".
+                        changed = row.granted;
                     }
                     check_box(ui, theme, gradients, Rect::from_min_size(rect.min + vec2(0.0, 2.0), vec2(20.0, 20.0)), *on);
                     widgets::text(ui, pos2(x + 28.0, line.center().y), Align2::LEFT_CENTER, label, font(13.0, Weight::Regular), solid(theme, "Text"));
                     x += w + 18.0;
+                }
+                if changed {
+                    actions.push(ControlAction::Grant(row.id));
                 }
                 if row.key.is_some() {
                     ui.add_space(10.0);
