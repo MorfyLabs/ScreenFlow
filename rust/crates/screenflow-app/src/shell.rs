@@ -466,12 +466,12 @@ impl Shell {
                     };
                     let has_preview = !row.status_text.is_empty() || row.key_changed;
                     let name_y = if has_preview { row_rect.center().y - 17.0 } else { row_rect.center().y - 9.0 };
-                    widgets::text_trimmed(ui, pos2(text_x, name_y), &row.name, font(13.5, Weight::SemiBold), name_color, max_w);
+                    widgets::raw_trimmed(ui, pos2(text_x, name_y), &row.name, font(13.5, Weight::SemiBold), name_color, max_w);
                     if has_preview {
                         let (preview, key) = if row.key_changed { ("A chave da pessoa mudou: confira antes", "Amber") } else { (row.status_text.as_str(), "TextSubtle") };
-                        widgets::text_trimmed(ui, pos2(text_x, name_y + 18.0), preview, font(11.5, Weight::Regular), solid(theme, key), max_w);
+                        widgets::raw_trimmed(ui, pos2(text_x, name_y + 18.0), preview, font(11.5, Weight::Regular), solid(theme, key), max_w);
                     }
-                    let response = if row.preview.is_empty() { response } else { response.hint(&row.preview) };
+                    let response = if row.preview.is_empty() { response } else { response.on_hover_text(row.preview.as_str()) };
                     if response.clicked() {
                         clicked = Some(Action::OpenConversation(row.id.clone()));
                     } else if response.secondary_clicked() {
@@ -536,7 +536,7 @@ impl Shell {
         avatar::status_dot(ui.painter(), theme, face, model.me.status, "SurfaceSunken", 13.0, 2.5);
         let text_x = face.max.x + 10.0;
         let max_w = profile.max.x - 4.0 - text_x;
-        widgets::text_trimmed(ui, pos2(text_x, profile.center().y - 19.0), &model.me.name, font(15.0, Weight::Bold), solid(theme, "Text"), max_w);
+        widgets::raw_trimmed(ui, pos2(text_x, profile.center().y - 19.0), &model.me.name, font(15.0, Weight::Bold), solid(theme, "Text"), max_w);
         widgets::text_trimmed(ui, pos2(text_x, profile.center().y + 2.0), &model.me.status_text, font(12.5, Weight::Regular), solid(theme, "TextSubtle"), max_w);
         if response.clicked() {
             self.actions.push(Action::EditProfile);

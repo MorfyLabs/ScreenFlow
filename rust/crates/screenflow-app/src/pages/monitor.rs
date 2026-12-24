@@ -225,7 +225,7 @@ fn audience(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, view: &Monito
         super::transmit::initial(ui, theme, gradients, face, &person.name, false);
         let x = face.max.x + 12.0;
         let room = row.max.x - 15.0 - x;
-        let name = widgets::text_trimmed(ui, pos2(x, row.min.y + 15.0), &person.name, font(14.0, Weight::SemiBold), solid(theme, "Text"), room);
+        let name = widgets::raw_trimmed(ui, pos2(x, row.min.y + 15.0), &person.name, font(14.0, Weight::SemiBold), solid(theme, "Text"), room);
         let left = room - name.width() - 8.0;
         if left > 20.0 {
             let at = pos2(name.max.x + 8.0, row.min.y + 17.0);

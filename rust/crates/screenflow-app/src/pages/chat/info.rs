@@ -62,7 +62,7 @@ fn item(ui: &mut Ui, theme: &Theme, width: f32, item: &InfoItem) -> bool {
     let small = font(11.0, Weight::Regular);
     let time = widgets::text(ui, pos2(right, y), Align2::RIGHT_CENTER, &item.time_text, small.clone(), solid(theme, "TextSubtle"));
     let channel = widgets::text(ui, pos2(time.min.x - 10.0, y), Align2::RIGHT_CENTER, &item.channel, small, solid(theme, "AccentText"));
-    widgets::text_trimmed(ui, pos2(left, y - 9.5), &item.author, font(14.0, Weight::SemiBold), solid(theme, "Text"), channel.min.x - 10.0 - left);
-    widgets::text_trimmed(ui, pos2(left, y + 11.5), &item.snippet, font(tokens::FONT_SIZE_CAPTION, Weight::Regular), solid(theme, "TextSubtle"), right - left);
+    widgets::raw_trimmed(ui, pos2(left, y - 9.5), &item.author, font(14.0, Weight::SemiBold), solid(theme, "Text"), channel.min.x - 10.0 - left);
+    widgets::raw_trimmed(ui, pos2(left, y + 11.5), &item.snippet, font(tokens::FONT_SIZE_CAPTION, Weight::Regular), solid(theme, "TextSubtle"), right - left);
     response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }

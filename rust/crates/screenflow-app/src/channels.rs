@@ -57,7 +57,7 @@ pub fn show(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect, s
         let badge = widgets::network_badge(ui, theme, pos2(right, inner.center().y), &server.network_label, key);
         right = badge.min.x - 8.0;
     }
-    widgets::text_trimmed(ui, pos2(inner.min.x, inner.center().y - 10.0), &server.name, font(14.5, Weight::DisplayBold), solid(theme, "Text"), right - inner.min.x);
+    widgets::raw_trimmed(ui, pos2(inner.min.x, inner.center().y - 10.0), &server.name, font(14.5, Weight::DisplayBold), solid(theme, "Text"), right - inner.min.x);
     if menu_clicked || header_hit.clicked() {
         actions.push(ChannelAction::ServerMenu);
     }
@@ -117,7 +117,7 @@ pub fn show(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect, s
                     widgets::text(ui, pos2(x, row.center().y - 1.0), Align2::LEFT_CENTER, "#", font(18.0, Weight::Regular), solid(theme, hash_key));
                 }
                 let name_x = x + 16.0 + 8.0;
-                widgets::text_trimmed(ui, pos2(name_x, row.center().y - 9.0), &channel.name, font(14.0, weight), solid(theme, name_key), right - name_x);
+                widgets::raw_trimmed(ui, pos2(name_x, row.center().y - 9.0), &channel.name, font(14.0, weight), solid(theme, name_key), right - name_x);
                 if response.clicked() {
                     actions.push(ChannelAction::OpenText(channel.id.clone()));
                 }
@@ -161,7 +161,7 @@ pub fn show(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect, s
                 let x = row.min.x + 9.0;
                 widgets::text(ui, pos2(x + 8.0, row.center().y), Align2::CENTER_CENTER, channel.glyph(), icon(15.0), solid(theme, glyph_key));
                 let name_x = x + 16.0 + 8.0;
-                widgets::text_trimmed(ui, pos2(name_x, row.center().y - 9.0), &channel.name, font(14.0, weight), solid(theme, name_key), right - name_x);
+                widgets::raw_trimmed(ui, pos2(name_x, row.center().y - 9.0), &channel.name, font(14.0, weight), solid(theme, name_key), right - name_x);
                 if response.clicked() && !channel.current {
                     actions.push(ChannelAction::JoinVoice(channel.id.clone()));
                 }
@@ -254,7 +254,7 @@ fn voice_member(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, left: f32
     }
     let name_x = face.max.x + 9.0;
     let name_key = if member.speaking { "Text" } else { "TextMuted" };
-    let name = widgets::text_trimmed(ui, pos2(name_x, row.center().y - 8.5), &member.name, font(13.0, Weight::Regular), solid(theme, name_key), (right - name_x).min(110.0));
+    let name = widgets::raw_trimmed(ui, pos2(name_x, row.center().y - 8.5), &member.name, font(13.0, Weight::Regular), solid(theme, name_key), (right - name_x).min(110.0));
     let mut x = name.max.x;
     if member.live {
         let f = font(9.0, Weight::Bold);

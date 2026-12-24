@@ -780,7 +780,7 @@ impl Window for Discover {
                     let width = widgets::button_width(ui, label, 13.0, 16.0);
                     let button = Rect::from_center_size(pos2(row.max.x - 14.0 - width / 2.0, row.center().y), vec2(width, 34.0));
                     let left = row.min.x + 16.0;
-                    widgets::text_trimmed(ui, pos2(left, row.min.y + 11.0), &listing.name, font(14.0, Weight::SemiBold), solid(theme, "Text"), button.min.x - left - 12.0);
+                    widgets::raw_trimmed(ui, pos2(left, row.min.y + 11.0), &listing.name, font(14.0, Weight::SemiBold), solid(theme, "Text"), button.min.x - left - 12.0);
                     widgets::text(ui, pos2(left, row.min.y + 32.0), Align2::LEFT_TOP, &about(listing), font(12.0, Weight::Regular), solid(theme, "TextSubtle"));
                     ui.add_enabled_ui(!listing.mine && !listing.asked, |ui| {
                         if widgets::primary_button(ui, theme, gradients, button, label, 13.0).clicked() {

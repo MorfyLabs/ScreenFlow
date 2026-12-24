@@ -121,8 +121,8 @@ fn pending(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect, fi
     }
     let x = tile.max.x + 10.0;
     let room = rect.max.x - 8.0 - 28.0 - 6.0 - x;
-    let name = widgets::text_trimmed(ui, pos2(x, rect.min.y + 11.0), &file.name, font(12.5, Weight::SemiBold), solid(theme, "Text"), room);
-    widgets::hit(ui, name).hint(&file.name);
+    let name = widgets::raw_trimmed(ui, pos2(x, rect.min.y + 11.0), &file.name, font(12.5, Weight::SemiBold), solid(theme, "Text"), room);
+    widgets::hit(ui, name).on_hover_text(file.name.as_str());
     let ink = solid(theme, if file.warning { "Amber" } else { "TextSubtle" });
     let status = widgets::text_trimmed(ui, pos2(x, rect.min.y + 29.0), &file.status, font(11.5, Weight::Regular), ink, room);
     widgets::hit(ui, status).hint(&file.status);

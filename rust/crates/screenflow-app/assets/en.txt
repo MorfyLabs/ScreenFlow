@@ -2550,7 +2550,7 @@ Janelas ({windows})	Windows ({windows})
 Pendentes — {}	Pending — {}
 AMIGO	FRIEND
 Conectar  →	Connect  →
-Rede (Tailscale / Radmin)	Network (Tailscale / Radmin)
+Rede (Tailscale / Radmin)	Network
 Privacidade e status	Privacy and status
 Assistir e player	Watching and player
 %d/%m/%Y às %H:%M	%Y-%m-%d %H:%M
@@ -2597,7 +2597,6 @@ Modo          festa de música (só áudio)\nRecebendo     {} kbps (com cópia d
 Câmera        {}×{} · {:.0} FPS\n	Camera        {}×{} · {:.0} FPS\n
 Câmera        esperando a câmera de quem transmite\n	Camera        waiting for the broadcaster's camera\n
 FPS           {}\nBitrate       {:>6} Mbps\nLatência      {latency}\nPing (RTT)    {} ms\nPerda         {:>6} agora · {} desde que entrou\nCodec         {} · {}×{}\nDecoder       {}\nDesenho       tela {shown_fps:.0} FPS\nÁudio         buffer {:.0} ms\n{camera}Recuperados   {} pelo FEC · {} reenviados\nPerdidos      {}\nQualidade     {}	FPS           {}\nBitrate       {:>6} Mbps\nLatency       {latency}\nPing (RTT)    {} ms\nLoss          {:>6} now · {} since joining\nCodec         {} · {}×{}\nDecoder       {}\nDrawing       screen {shown_fps:.0} FPS\nAudio         buffer {:.0} ms\n{camera}Recovered     {} by FEC · {} resent\nLost          {}\nQuality       {}
-Live · tela, câmera e áudio	Live · screen, camera and audio
 Online · na voz: {}	Online · in voice: {}
 Assistindo {} · na voz: {}	Watching {} · in voice: {}
 Automática (Tailscale primeiro)	Automatic (Tailscale first)
@@ -2652,12 +2651,7 @@ Gerenciar o servidor	Manage the server
 📷 Imagem	📷 Image
 🖼️ Figurinha	🖼️ Sticker
 🖼️ Figurinha: {}	🖼️ Sticker: {}
-Ciano	Cyan
-Azul	Blue
-Violeta	Violet
-Roxo	Purple
-Rosa	Pink
-Vermelho	Red
-Laranja	Orange
-Amarelo	Yellow
-Verde	Green
+tela, câmera e áudio	screen, camera and audio
+tela e câmera	screen and camera
+tela e áudio	screen and audio
+câmera e áudio	camera and audio

@@ -134,7 +134,7 @@ pub(super) fn show(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, chat: 
                 if index == chat.mention.selected || response.hovered() {
                     ui.painter().rect_filled(line, 8.0, solid(theme, if index == chat.mention.selected { "AccentSoft" } else { "SurfaceHover" }));
                 }
-                widgets::text(ui, pos2(line.min.x + 10.0, line.center().y), Align2::LEFT_CENTER, &format!("@{name}"), font(14.0, Weight::Regular), solid(theme, "Text"));
+                widgets::raw_text(ui, pos2(line.min.x + 10.0, line.center().y), Align2::LEFT_CENTER, &format!("@{name}"), font(14.0, Weight::Regular), solid(theme, "Text"));
                 if response.clicked() {
                     clicked = Some(index);
                 }

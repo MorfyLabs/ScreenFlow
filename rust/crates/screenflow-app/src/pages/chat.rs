@@ -295,7 +295,7 @@ fn direct_header(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, inner: R
     let status = if person.online { avatar::Status::Online } else { avatar::Status::Invisible };
     avatar::status_dot(ui.painter(), theme, face, status, "ChatGlass", 8.0, 2.0);
     let title_x = face.max.x + 9.0;
-    let title = widgets::text_trimmed(ui, pos2(title_x, cy - 9.5), &person.name, font(14.5, Weight::DisplayBold), solid(theme, "Text"), 220.0f32.min(limit - title_x));
+    let title = widgets::raw_trimmed(ui, pos2(title_x, cy - 9.5), &person.name, font(14.5, Weight::DisplayBold), solid(theme, "Text"), 220.0f32.min(limit - title_x));
     let topic = if person.has_key { format!("cifrada · {}", person.status_text) } else { person.status_text.clone() };
     let mut x = topic_divider(ui, theme, title.max.x, cy);
     let subtle = solid(theme, "TextSubtle");
@@ -304,8 +304,8 @@ fn direct_header(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, inner: R
         x = lock.max.x + 5.0;
     }
     if limit - x > 20.0 {
-        let r = widgets::text_trimmed(ui, pos2(x, cy - 8.0), &topic, font(12.0, Weight::Regular), subtle, limit - x);
-        widgets::hit(ui, r).hint(&topic);
+        let r = widgets::raw_trimmed(ui, pos2(x, cy - 8.0), &topic, font(12.0, Weight::Regular), subtle, limit - x);
+        widgets::hit(ui, r).on_hover_text(topic.as_str());
     }
 }
 
@@ -374,11 +374,11 @@ fn header(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect, cha
     // A esquerda: # nome | assunto.
     let hash = widgets::text(ui, pos2(inner.min.x, cy - 1.0), Align2::LEFT_CENTER, "#", font(20.0, Weight::Regular), solid(theme, "TextSubtle"));
     let title_x = hash.max.x + 7.0;
-    let title = widgets::text_trimmed(ui, pos2(title_x, cy - 9.5), &chat.title, font(14.5, Weight::DisplayBold), solid(theme, "Text"), 220.0f32.min(limit - title_x));
+    let title = widgets::raw_trimmed(ui, pos2(title_x, cy - 9.5), &chat.title, font(14.5, Weight::DisplayBold), solid(theme, "Text"), 220.0f32.min(limit - title_x));
     let topic_x = topic_divider(ui, theme, title.max.x, cy);
     if !chat.topic.is_empty() && limit - topic_x > 20.0 {
-        let r = widgets::text_trimmed(ui, pos2(topic_x, cy - 8.0), &chat.topic, font(12.0, Weight::Regular), solid(theme, "TextSubtle"), limit - topic_x);
-        widgets::hit(ui, r).hint(&chat.topic);
+        let r = widgets::raw_trimmed(ui, pos2(topic_x, cy - 8.0), &chat.topic, font(12.0, Weight::Regular), solid(theme, "TextSubtle"), limit - topic_x);
+        widgets::hit(ui, r).on_hover_text(chat.topic.as_str());
     }
 }
 
@@ -787,7 +787,7 @@ fn activity_card(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, (left, w
         right = button.min.x - 6.0;
     }
     let x = face.max.x + 9.0;
-    widgets::text_trimmed(ui, pos2(x, row.center().y - 17.0), &activity.name, font(14.0, Weight::SemiBold), solid(theme, "Text"), right - x);
+    widgets::raw_trimmed(ui, pos2(x, row.center().y - 17.0), &activity.name, font(14.0, Weight::SemiBold), solid(theme, "Text"), right - x);
     widgets::text_trimmed(ui, pos2(x, row.center().y + 1.0), &activity.text, font(11.5, Weight::Regular), solid(theme, "TextSubtle"), right - x);
     if watch || response.clicked() {
         actions.push(ChatAction::WatchActivity);
@@ -838,7 +838,7 @@ fn member_row(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, left: f32, 
     let has_subtitle = !member.subtitle.is_empty();
     let name_y = if has_subtitle { row.center().y - 17.0 } else { row.center().y - 9.0 };
     let crown = if member.crown { 20.0 } else { 0.0 };
-    let name = widgets::text_trimmed(ui, pos2(x, name_y), &member.name, font(14.0, Weight::SemiBold), fade(name_ink), max_w - crown);
+    let name = widgets::raw_trimmed(ui, pos2(x, name_y), &member.name, font(14.0, Weight::SemiBold), fade(name_ink), max_w - crown);
     if member.crown {
         widgets::text(ui, pos2(name.max.x + 5.0, name.center().y), Align2::LEFT_CENTER, "👑", font(12.0, Weight::Regular), fade(solid(theme, "Amber")));
     }
@@ -880,8 +880,8 @@ fn profile(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect, pe
             avatar::status_dot(ui.painter(), theme, face, status, "Surface", 20.0, 3.5);
             ui.add_space(12.0);
             let (slot, _) = ui.allocate_exact_size(vec2(inner.width(), 24.0), Sense::hover());
-            let name_w = widgets::text_width(ui, &person.name, font(17.0, Weight::SemiBold)).min(width);
-            widgets::text_trimmed(ui, pos2(cx - name_w / 2.0, slot.min.y), &person.name, font(17.0, Weight::SemiBold), solid(theme, "Text"), width);
+            let name_w = widgets::raw_width(ui, &person.name, font(17.0, Weight::SemiBold)).min(width);
+            widgets::raw_trimmed(ui, pos2(cx - name_w / 2.0, slot.min.y), &person.name, font(17.0, Weight::SemiBold), solid(theme, "Text"), width);
             ui.add_space(3.0);
             centered(ui, theme, inner, &person.status_text, width);
             ui.add_space(20.0);

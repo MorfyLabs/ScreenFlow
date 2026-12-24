@@ -351,7 +351,7 @@ impl WebPicker {
                 None => act = act.or(Some(Do::Thumb(item.preview.clone()))),
             }
             let response = widgets::hit(ui, rect);
-            let response = if item.title.is_empty() { response } else { response.hint(&item.title) };
+            let response = if item.title.is_empty() { response } else { response.on_hover_text(item.title.as_str()) };
             if response.hovered() {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
                 ui.painter().rect_filled(rect, 8.0, Color32::from_white_alpha(18));
@@ -402,7 +402,7 @@ fn emoji_grid(ui: &mut Ui, theme: &Theme, emojis: &[&EmojiEntry]) -> Option<Do> 
         if !ui.is_rect_visible(rect) {
             continue;
         }
-        let response = widgets::hit(ui, rect).hint(&entry.name);
+        let response = widgets::hit(ui, rect).on_hover_text(entry.name.as_str());
         if response.hovered() {
             ui.painter().rect_filled(rect, 8.0, solid(theme, "SurfaceHover"));
         }

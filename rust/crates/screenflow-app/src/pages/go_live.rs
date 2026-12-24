@@ -1,7 +1,6 @@
 //! A janela antes de entrar ao vivo (`GoLiveDialog.cs`): a tela ou janela com as miniaturas (ou a câmera, ou o app da
 //! festa), o som e a qualidade.
 
-use crate::i18n::ResponseTr as _;
 use crate::i18n::PainterTr as _;
 use super::transmit::{Choice, choice_card};
 use crate::theme::Theme;
@@ -184,9 +183,9 @@ fn sources(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, view: &mut GoL
                     ui.painter().label(check.center(), Align2::CENTER_CENTER, glyph::CHECK, icon(11.0), solid(theme, "OnAccent"));
                 }
                 let x = rect.min.x + 14.0;
-                widgets::text_trimmed(ui, pos2(x, frame.max.y + 8.0), &source.name, font(12.5, Weight::SemiBold), solid(theme, "Text"), TILE - 28.0);
+                widgets::raw_trimmed(ui, pos2(x, frame.max.y + 8.0), &source.name, font(12.5, Weight::SemiBold), solid(theme, "Text"), TILE - 28.0);
                 widgets::text(ui, pos2(x, frame.max.y + 27.0), Align2::LEFT_TOP, &source.detail, font(11.5, Weight::Regular), solid(theme, "TextSubtle"));
-                if response.hint(&source.name).clicked() {
+                if response.on_hover_text(source.name.as_str()).clicked() {
                     view.problem = None;
                     *action = Some(GoLiveAction::Source(i));
                 }

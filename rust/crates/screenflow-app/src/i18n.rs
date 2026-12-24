@@ -116,9 +116,20 @@ fn translate(text: &str, depth: u8) -> Option<String> {
     })
 }
 
+/// Textos escritos por pessoas, que `tr` devolve como estão.
+static KEPT: LazyLock<Mutex<std::collections::HashSet<String>>> = LazyLock::new(Mutex::default);
+
+pub fn keep(text: &str) {
+    let mut kept = KEPT.lock().unwrap_or_else(PoisonError::into_inner);
+    if kept.len() > 2000 {
+        kept.clear();
+    }
+    kept.insert(text.to_owned());
+}
+
 /// O texto na língua escolhida.
 pub fn tr(text: &str) -> Cow<'_, str> {
-    if !english() || text.is_empty() {
+    if !english() || text.is_empty() || KEPT.lock().unwrap_or_else(PoisonError::into_inner).contains(text) {
         return Cow::Borrowed(text);
     }
     // Procurar nos moldes a cada quadro seria caro: o resultado fica guardado.

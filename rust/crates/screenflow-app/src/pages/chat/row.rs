@@ -142,7 +142,7 @@ fn chips<'a>(ui: &Ui, gradients: &mut Gradients, reactions: &'a [Reaction], widt
                 Look::Ready(texture, size) => Some((texture, size)),
                 _ => None,
             });
-            let face = if image.is_some() { 18.0 } else { widgets::text_width(ui, &reaction.text, font(13.0, Weight::Regular)) };
+            let face = if image.is_some() { 18.0 } else { widgets::raw_width(ui, &reaction.text, font(13.0, Weight::Regular)) };
             let w = 10.0 + face + 6.0 + widgets::text_width(ui, &reaction.count.to_string(), font(12.5, Weight::Medium)) + 10.0;
             if x > 0.0 && x + w > width {
                 (x, y) = (0.0, y + CHIP + 4.0);
@@ -172,7 +172,7 @@ fn show_chip(ui: &mut Ui, theme: &Theme, at: Pos2, chip: &Chip) -> bool {
     match chip.image {
         Some((texture, size)) => Gradients::contain(ui.painter(), texture, size, Rect::from_center_size(pos2(x + 9.0, cy), vec2(18.0, 18.0))),
         None => {
-            widgets::text(ui, pos2(x, cy), Align2::LEFT_CENTER, &chip.reaction.text, font(13.0, Weight::Regular), solid(theme, ink));
+            widgets::raw_text(ui, pos2(x, cy), Align2::LEFT_CENTER, &chip.reaction.text, font(13.0, Weight::Regular), solid(theme, ink));
         }
     }
     widgets::text(ui, pos2(x + chip.face + 6.0, cy), Align2::LEFT_CENTER, &chip.reaction.count.to_string(), font(12.5, Weight::Medium), solid(theme, ink));
@@ -361,7 +361,7 @@ fn header(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, at: Pos2, messa
         actions.push(ChatAction::OpenProfile(message.id.split(':').next().unwrap_or_default().to_owned()));
     }
     let name_ink = message.name_color.map_or_else(|| solid(theme, if message.mine { "AccentText" } else { "Text" }), |color| color.ink(theme));
-    let name = widgets::text(ui, at, Align2::LEFT_TOP, &message.author, font(14.0, Weight::SemiBold), name_ink);
+    let name = widgets::raw_text(ui, at, Align2::LEFT_TOP, &message.author, font(14.0, Weight::SemiBold), name_ink);
     let mut x = name.max.x;
     if !message.role_tag.is_empty() {
         let f = font(9.0, Weight::Bold);
@@ -383,12 +383,12 @@ fn header(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, at: Pos2, messa
 /// A mensagem respondida, com o traço do lado. `room` é o maior espaço que ela pode ocupar.
 fn quote(ui: &mut Ui, theme: &Theme, room: Rect, author: &str, snippet: &str) -> bool {
     let (author_font, snippet_font) = (font(12.5, Weight::SemiBold), font(12.0, Weight::Regular));
-    let w = (widgets::text_width(ui, author, author_font.clone()).max(widgets::text_width(ui, snippet, snippet_font.clone())) + 22.0).min(room.width());
+    let w = (widgets::raw_width(ui, author, author_font.clone()).max(widgets::raw_width(ui, snippet, snippet_font.clone())) + 22.0).min(room.width());
     let quote = Rect::from_min_size(room.min, vec2(w, room.height()));
     ui.painter().rect_filled(quote, 6.0, solid(theme, "SurfaceSunken"));
     ui.painter().rect_filled(Rect::from_min_size(quote.min, vec2(3.0, quote.height())), egui::CornerRadius { nw: 6, sw: 6, ne: 0, se: 0 }, solid(theme, "AccentBorder"));
-    widgets::text_trimmed(ui, quote.min + vec2(10.0, 5.0), author, author_font, solid(theme, "AccentText"), w - 22.0);
-    widgets::text_trimmed(ui, quote.min + vec2(10.0, 22.0), snippet, snippet_font, solid(theme, "TextSubtle"), w - 22.0);
+    widgets::raw_trimmed(ui, quote.min + vec2(10.0, 5.0), author, author_font, solid(theme, "AccentText"), w - 22.0);
+    widgets::raw_trimmed(ui, quote.min + vec2(10.0, 22.0), snippet, snippet_font, solid(theme, "TextSubtle"), w - 22.0);
     widgets::hit(ui, quote).hint("Ir até a mensagem respondida").clicked()
 }
 

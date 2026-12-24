@@ -260,7 +260,7 @@ fn person_text(ui: &Ui, theme: &Theme, row: Rect, (x, right): (f32, f32), text: 
         let b = widgets::network_badge(ui, theme, pos2(badge_right, top + 9.0), label, key);
         badge_right = b.min.x - 8.0;
     }
-    widgets::text_trimmed(ui, pos2(x, top), name, font(14.0, Weight::SemiBold), solid(theme, "Text"), (badge_right - x).max(10.0));
+    widgets::raw_trimmed(ui, pos2(x, top), name, font(14.0, Weight::SemiBold), solid(theme, "Text"), (badge_right - x).max(10.0));
     widgets::text_trimmed(ui, pos2(x, top + 19.0), status, font(12.0, Weight::Regular), solid(theme, "TextSubtle"), (right - x).max(10.0));
     if let Some(w) = warning {
         widgets::text_trimmed(ui, pos2(x, top + 36.0), w, font(12.0, Weight::Regular), solid(theme, "Danger"), (right - x).max(10.0));
@@ -431,7 +431,7 @@ fn active_card(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, left: f32,
         right = b.min.x - 6.0;
     }
     let x = face.max.x + 9.0;
-    widgets::text_trimmed(ui, pos2(x, inner.min.y), &friend.name, font(14.0, Weight::SemiBold), solid(theme, "Text"), right - x);
+    widgets::raw_trimmed(ui, pos2(x, inner.min.y), &friend.name, font(14.0, Weight::SemiBold), solid(theme, "Text"), right - x);
     widgets::text_trimmed(ui, pos2(x, inner.min.y + 19.0), &friend.status_text(), font(11.5, Weight::Regular), solid(theme, "TextSubtle"), right - x);
     let mut y = inner.min.y + 34.0;
     if friend.is_screen_live() {

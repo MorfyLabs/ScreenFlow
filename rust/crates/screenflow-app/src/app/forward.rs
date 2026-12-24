@@ -290,7 +290,7 @@ fn destination_row(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, destin
     }
     let x = face.max.x + 10.0;
     let room = rect.max.x - 40.0 - x;
-    widgets::text_trimmed(ui, pos2(x, rect.center().y - 17.0), &destination.name, font(14.0, Weight::SemiBold), solid(theme, "Text"), room);
+    widgets::raw_trimmed(ui, pos2(x, rect.center().y - 17.0), &destination.name, font(14.0, Weight::SemiBold), solid(theme, "Text"), room);
     widgets::text_trimmed(ui, pos2(x, rect.center().y + 2.0), &destination.detail, font(12.0, Weight::Regular), solid(theme, "TextSubtle"), room);
     if picked {
         ui.painter().label(pos2(rect.max.x - 20.0, rect.center().y), Align2::CENTER_CENTER, "\u{E73E}", icon(14.0), solid(theme, "AccentText"));

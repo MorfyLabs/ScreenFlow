@@ -54,6 +54,10 @@ impl App {
             friend_sounds: settings.sound_friend_requests,
             critical_sounds: settings.sound_critical,
         };
+        // A prévia de uma mensagem é texto de alguém: não se traduz (na tela, no balão e na central).
+        if matches!(record.kind, NotificationKind::CHANNEL_MESSAGE | NotificationKind::MENTION | NotificationKind::DIRECT_MESSAGE) {
+            crate::i18n::keep(&record.body);
+        }
         let decision = decide(source, self.desk.status, preferences);
         let (critical, now) = (record.critical, now_ticks());
         if decision.sound && !decision.quiet && self.popups.allow(PopupChannel::Sound, critical, now) {

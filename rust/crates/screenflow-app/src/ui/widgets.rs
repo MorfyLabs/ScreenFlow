@@ -52,9 +52,18 @@ pub fn text(ui: &Ui, pos: Pos2, align: Align2, value: &str, font: FontId, fill: 
     ui.painter().label(pos, align, value, font, fill)
 }
 
+/// Como `text`, para o que alguém escreveu (nome, mensagem): nunca é traduzido.
+pub fn raw_text(ui: &Ui, pos: Pos2, align: Align2, value: &str, font: FontId, fill: Color32) -> Rect {
+    ui.painter().text(pos, align, value, font, fill)
+}
+
 /// Texto que corta com reticências se passar da largura (`TextTrimming="CharacterEllipsis"`).
 pub fn text_trimmed(ui: &Ui, pos: Pos2, value: &str, font: FontId, fill: Color32, max_width: f32) -> Rect {
-    let value = &*tr(value);
+    raw_trimmed(ui, pos, &tr(value), font, fill, max_width)
+}
+
+/// Como `text_trimmed`, sem tradução.
+pub fn raw_trimmed(ui: &Ui, pos: Pos2, value: &str, font: FontId, fill: Color32, max_width: f32) -> Rect {
     let galley = ui.fonts_mut(|f| {
         let mut job = egui::text::LayoutJob::simple_singleline(value.to_string(), font, fill);
         job.wrap.max_width = max_width.max(1.0);
@@ -70,7 +79,11 @@ pub fn text_trimmed(ui: &Ui, pos: Pos2, value: &str, font: FontId, fill: Color32
 
 /// Largura de um texto numa letra.
 pub fn text_width(ui: &Ui, value: &str, font: FontId) -> f32 {
-    let value = &*tr(value);
+    raw_width(ui, &tr(value), font)
+}
+
+/// Como `text_width`, sem tradução.
+pub fn raw_width(ui: &Ui, value: &str, font: FontId) -> f32 {
     ui.fonts_mut(|f| f.layout_no_wrap(value.to_string(), font, Color32::WHITE).size().x)
 }
 

@@ -960,7 +960,7 @@ impl Page<'_> {
             }
         }
         let x = picture.max.x + 10.0;
-        widgets::text_trimmed(ui, pos2(x, rect.min.y + 6.0), &row.name, font(14.0, Weight::SemiBold), solid(theme, "Text"), rect.max.x - x - 8.0);
+        widgets::raw_trimmed(ui, pos2(x, rect.min.y + 6.0), &row.name, font(14.0, Weight::SemiBold), solid(theme, "Text"), rect.max.x - x - 8.0);
         widgets::text(ui, pos2(x, rect.min.y + 25.0), Align2::LEFT_TOP, row.detail, font(12.0, Weight::Regular), solid(theme, "TextSubtle"));
         if response.hint(&row.exe).clicked() {
             row.muted = !row.muted;
@@ -991,7 +991,7 @@ impl Page<'_> {
                         self.act(Do::Answer(person.id, true));
                     }
                     let x = row.min.x + 50.0;
-                    widgets::text_trimmed(ui, pos2(x, row.min.y), &person.name, font(14.0, Weight::SemiBold), solid(theme, "Text"), yes.min.x - 12.0 - x);
+                    widgets::raw_trimmed(ui, pos2(x, row.min.y), &person.name, font(14.0, Weight::SemiBold), solid(theme, "Text"), yes.min.x - 12.0 - x);
                     widgets::text(ui, pos2(x, row.min.y + 20.0), Align2::LEFT_TOP, &person.address, font(12.0, Weight::Regular), solid(theme, "TextSubtle"));
                 });
             }
@@ -1068,7 +1068,7 @@ impl Page<'_> {
                 }
             });
             let x = row.min.x + 50.0;
-            let used = widgets::text_trimmed(ui, pos2(x, row.min.y), &person.name, font(14.0, Weight::SemiBold), solid(theme, "Text"), rect.min.x - 8.0 - x);
+            let used = widgets::raw_trimmed(ui, pos2(x, row.min.y), &person.name, font(14.0, Weight::SemiBold), solid(theme, "Text"), rect.min.x - 8.0 - x);
             widgets::text_trimmed(ui, pos2(used.max.x + 8.0, row.min.y + 2.0), &person.address, font(12.5, Weight::Regular), solid(theme, "TextSubtle"), (rect.min.x - 16.0 - used.max.x).max(0.0));
             lines.paint(ui.painter(), pos2(x, row.min.y + 22.0));
         });

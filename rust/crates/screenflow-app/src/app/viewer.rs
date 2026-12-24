@@ -212,7 +212,7 @@ impl Viewer {
         let item = &self.items[self.index];
         let room = minus.min.x - 14.0 - footer.min.x - 20.0;
         let top = if item.caption.is_empty() { cy - 9.5 } else { cy - 19.0 };
-        widgets::text_trimmed(ui, pos2(footer.min.x + 20.0, top), &item.author, font(14.0, Weight::SemiBold), solid(theme, "Text"), room);
+        widgets::raw_trimmed(ui, pos2(footer.min.x + 20.0, top), &item.author, font(14.0, Weight::SemiBold), solid(theme, "Text"), room);
         if !item.caption.is_empty() {
             widgets::text_trimmed(ui, pos2(footer.min.x + 20.0, cy + 3.0), &item.caption.replace('\n', " "), caption, solid(theme, "TextSubtle"), room);
         }

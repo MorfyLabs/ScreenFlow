@@ -66,6 +66,10 @@ Name: "brazilianportuguese"; MessagesFile: "compiler:Languages\BrazilianPortugue
 Name: "english"; MessagesFile: "compiler:Default.isl"; LicenseFile: "..\TERMS.md"
 
 [CustomMessages]
+brazilianportuguese.AddressMissing=Digite o IP do servidor (por exemplo 100.64.1.2 ou 26.12.34.56) ou o nome do PC no Tailscale.
+english.AddressMissing=Type the server's IP (for example 100.64.1.2 or 26.12.34.56) or the PC's Tailscale name.
+brazilianportuguese.ServiceStays=O serviço da Rede privada continua instalado neste PC (a remoção não foi autorizada ou falhou).%nPara tirar depois, abra o Prompt de Comando como administrador e rode:%nsc stop ScreenFlowNetwork%nsc delete ScreenFlowNetwork%ne apague a pasta "C:\Program Files\ScreenFlow Network".
+english.ServiceStays=The Private Network service is still installed on this PC (removal was not allowed or failed).%nTo remove it later, open Command Prompt as administrator and run:%nsc stop ScreenFlowNetwork%nsc delete ScreenFlowNetwork%nand delete the folder "C:\Program Files\ScreenFlow Network".
 brazilianportuguese.TaskFirewall=Liberar as portas do ScreenFlow no Firewall do Windows (recomendado; o Windows pede permissão uma vez)
 english.TaskFirewall=Open ScreenFlow's ports in Windows Firewall (recommended; Windows asks permission once)
 brazilianportuguese.GroupNet=Rede:
@@ -430,7 +434,7 @@ begin
     AddressPage.Values[0] := Trim(AddressPage.Values[0]);
     if not IsValidAddress(AddressPage.Values[0]) then
     begin
-      MsgBox('Digite o IP do servidor (por exemplo 100.64.1.2 ou 26.12.34.56) ou o nome do PC no Tailscale.', mbError, MB_OK);
+      MsgBox(CustomMessage('AddressMissing'), mbError, MB_OK);
       Result := False;
     end;
   end;
@@ -574,10 +578,7 @@ begin
       '', SW_HIDE, ewWaitUntilTerminated, ResultCode) and not RegKeyExists(HKLM, 'SYSTEM\CurrentControlSet\Services\ScreenFlowNetwork') then
     Log('Rede privada: serviço removido.')
   else
-    MsgBox('O serviço da Rede privada continua instalado neste PC (a remoção não foi autorizada ou falhou).' + #13#10 +
-           'Para tirar depois, abra o Prompt de Comando como administrador e rode:' + #13#10 +
-           'sc stop ScreenFlowNetwork' + #13#10 + 'sc delete ScreenFlowNetwork' + #13#10 +
-           'e apague a pasta "C:\Program Files\ScreenFlow Network".', mbInformation, MB_OK);
+    MsgBox(CustomMessage('ServiceStays'), mbInformation, MB_OK);
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);

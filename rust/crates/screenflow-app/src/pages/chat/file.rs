@@ -77,8 +77,8 @@ impl<'a> FileBox<'a> {
         }
         let x = tile.max.x + 12.0;
         let room = right - 8.0 - x;
-        let name = widgets::text_trimmed(ui, pos2(x, cy - 19.0), &card.file.name, font(14.0, Weight::SemiBold), solid(theme, "Text"), room);
-        widgets::hit(ui, name).hint(&card.file.name);
+        let name = widgets::raw_trimmed(ui, pos2(x, cy - 19.0), &card.file.name, font(14.0, Weight::SemiBold), solid(theme, "Text"), room);
+        widgets::hit(ui, name).on_hover_text(card.file.name.as_str());
         let summary = widgets::text_trimmed(ui, pos2(x, cy + 2.0), &card.summary, font(tokens::FONT_SIZE_CAPTION, Weight::Regular), solid(theme, "TextSubtle"), room);
         if card.verified && summary.max.x + 80.0 < right {
             let mark = ui.painter().label(pos2(summary.max.x + 8.0, summary.center().y), Align2::LEFT_CENTER, "\u{E73E}", icon(11.0), solid(theme, "Success"));

@@ -326,7 +326,7 @@ fn session_card(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: Rec
     };
     let viewers_w = widgets::text_width(ui, &session.viewers, font(12.0, Weight::SemiBold)) + 24.0;
     pill(ui, inner.max.x - viewers_w, inner.min.y + 9.0, None, &session.viewers, ("SurfaceRaised", "TextMuted"));
-    widgets::text_trimmed(ui, inner.min + vec2(0.0, 58.0), &session.name, font(tokens::FONT_SIZE_HEADING, Weight::SemiBold), solid(theme, "Text"), inner.width());
+    widgets::raw_trimmed(ui, inner.min + vec2(0.0, 58.0), &session.name, font(tokens::FONT_SIZE_HEADING, Weight::SemiBold), solid(theme, "Text"), inner.width());
     widgets::text_trimmed(ui, inner.min + vec2(0.0, 84.0), &session.place, egui::FontId::monospace(13.0), solid(theme, "TextMuted"), inner.width());
     let y = inner.min.y + 114.0;
     let mut x = pill(ui, inner.min.x, y, None, &session.mode_text, ("AccentSoft", "AccentText"));

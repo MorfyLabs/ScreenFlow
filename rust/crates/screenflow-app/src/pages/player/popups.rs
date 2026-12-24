@@ -183,7 +183,7 @@ impl Apps {
                     } else {
                         "Com som aberto"
                     };
-                    widgets::text_trimmed(ui, pos2(row.min.x + 32.0, row.min.y + 5.0), &app.name, font(14.0, Weight::SemiBold), solid(theme, "Text"), 280.0);
+                    widgets::raw_trimmed(ui, pos2(row.min.x + 32.0, row.min.y + 5.0), &app.name, font(14.0, Weight::SemiBold), solid(theme, "Text"), 280.0);
                     widgets::text(ui, pos2(row.min.x + 32.0, row.min.y + 25.0), Align2::LEFT_TOP, state, font(12.0, Weight::Regular), solid(theme, "TextSubtle"));
                     if response.clicked() && !self.excluded.remove(&app.exe) {
                         self.excluded.insert(app.exe.clone());

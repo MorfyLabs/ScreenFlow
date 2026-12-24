@@ -825,6 +825,22 @@ fn profile_card(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, view: &mu
     });
 }
 
+fn color_english(name: &str) -> &str {
+    match name {
+        "Menta" => "Mint",
+        "Ciano" => "Cyan",
+        "Azul" => "Blue",
+        "Violeta" => "Violet",
+        "Roxo" => "Purple",
+        "Rosa" => "Pink",
+        "Vermelho" => "Red",
+        "Laranja" => "Orange",
+        "Amarelo" => "Yellow",
+        "Verde" => "Green",
+        other => other,
+    }
+}
+
 fn appearance_card(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, view: &mut SettingsView, actions: &mut Vec<SettingsAction>) {
     form::card(ui, theme, form::STACK_GAP, |ui| {
         form::card_header(ui, theme, Tile::Violet, "\u{E790}", "Aparência e janela", "O tema, a cor e o que acontece ao fechar a janela.");
@@ -847,7 +863,9 @@ fn appearance_card(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, view: 
         let chosen = color_themes::resolve(view.draft.color_theme.as_deref());
         let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 16.0), Sense::hover());
         widgets::text(ui, row.min, Align2::LEFT_TOP, "Cor", font(13.0, Weight::SemiBold), solid(theme, "Text"));
-        let color_name = if chosen.id == color_themes::DEFAULT.id { format!("{} (a de sempre)", chosen.name) } else { chosen.name.to_string() };
+        // Só aqui: fora desta tela, "Rosa" ou "Azul" podem ser o nome de alguém.
+        let name = if crate::i18n::english() { color_english(chosen.name) } else { chosen.name };
+        let color_name = if chosen.id == color_themes::DEFAULT.id { format!("{name} (a de sempre)") } else { name.to_string() };
         widgets::text(ui, pos2(row.max.x, row.max.y), Align2::RIGHT_BOTTOM, &color_name, font(tokens::FONT_SIZE_CAPTION, Weight::Regular), solid(theme, "TextSubtle"));
         ui.add_space(7.0);
         // Duas fileiras de 5 bolinhas de 40 (6 entre elas), com o ✓ na escolhida.
