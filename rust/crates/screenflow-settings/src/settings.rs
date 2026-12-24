@@ -399,7 +399,7 @@ impl AppSettings {
             shared_pointer: false,
             english: false,
             accepted_terms: 0,
-            max_viewers: 1000,
+            max_viewers: 20,
             viewer_controls: true,
             upload_mbps: 0.0,
             recent_hosts: Vec::new(),

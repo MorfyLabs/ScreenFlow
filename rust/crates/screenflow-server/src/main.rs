@@ -35,7 +35,12 @@ fn main() -> ExitCode {
         return ExitCode::from(1);
     }
 
-    let options = command.options.clone();
+    let mut options = command.options.clone();
+    // (2.1.2) Sem a opção na linha de comando, cabem até 1000 pessoas em cada transmissão (o que manda é a internet do
+    // servidor). O padrão das opções continua o da 1.8.5, conferido nos testes de compatibilidade.
+    if !args.iter().any(|a| a.starts_with("--max-assistindo")) {
+        options.max_viewers_per_stream = 1000;
+    }
     if let Some(folder) = &options.data_directory {
         log::configure(folder.join("logs"));
     }

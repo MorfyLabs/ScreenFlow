@@ -241,6 +241,13 @@ impl App {
                 log::warn(&format!("O idioma não foi guardado: {error}"));
             }
         }
+        // (2.1.2) Quem estava no limite padrão antigo (20) passa a aceitar 1000; um número escolhido fica.
+        if store.current.max_viewers == 20 {
+            store.current.max_viewers = 1000;
+            if let Err(error) = store.save() {
+                log::warn(&format!("O limite de pessoas não foi guardado: {error}"));
+            }
+        }
         // Só liga: nos testes, que dividem o processo, o padrão continua sendo português.
         if store.current.english {
             crate::i18n::set_english(true);

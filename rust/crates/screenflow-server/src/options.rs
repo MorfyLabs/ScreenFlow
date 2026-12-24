@@ -48,7 +48,7 @@ impl ServerOptions {
             room_port: DEFAULT_ROOM_PORT,
             password: None,
             max_streams: 16,
-            max_viewers_per_stream: 1000,
+            max_viewers_per_stream: 64,
             max_members: 128,
             data_directory: None,
             offline_grace: Duration::from_secs(120),
@@ -255,7 +255,7 @@ impl ServerCommandLine {
         }
         let limits = [
             (max_streams, 1, 64, "--max-transmissoes"),
-            (max_viewers, 1, 1000, "--max-assistindo"),
+            (max_viewers, 1, 256, "--max-assistindo"),
             (max_members, 2, MAX_PEERS as i32, "--max-pessoas"),
         ];
         let mut values = [None; 3];

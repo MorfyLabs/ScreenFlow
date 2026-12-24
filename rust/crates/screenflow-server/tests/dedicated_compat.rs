@@ -85,7 +85,9 @@ fn command_line_matches_csharp() {
 fn help() -> String {
     let text = first("help");
     assert!(text.starts_with("Servidor ScreenFlow 1.8.5:"));
-    text.replacen("1.8.5", options::DISPLAY_VERSION, 1)
+    // (2.1.2) Sem `--max-assistindo`, o programa do servidor passou a aceitar 1000 (antes 64).
+    assert!(text.contains("(padrão: 64)"));
+    text.replacen("1.8.5", options::DISPLAY_VERSION, 1).replacen("(padrão: 64)", "(padrão: 1000)", 1)
 }
 
 #[test]
@@ -124,7 +126,13 @@ fn normalized_options_match_csharp() {
         x.max_viewers_per_stream = f[6].parse().unwrap();
         x.max_members = f[7].parse().unwrap();
         let n = x.normalized(&machine);
-        assert_eq!(format!("{}\t{}", opts(&n), b(n.has_password())), f[8..].join("\t"), "{f:?}");
+        // (2.1.2) O teto de pessoas assistindo subiu de 256 para 1000.
+        let mut expected: Vec<String> = f[8..].iter().map(ToString::to_string).collect();
+        let asked: i32 = f[6].parse().unwrap();
+        if asked > 256 {
+            expected[7] = asked.min(1000).to_string();
+        }
+        assert_eq!(format!("{}\t{}", opts(&n), b(n.has_password())), expected.join("\t"), "{f:?}");
     }
 }
 
