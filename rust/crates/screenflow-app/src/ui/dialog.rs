@@ -1,6 +1,7 @@
 //! As janelas de pergunta por cima da tela (`Dialogs.cs`): o bloco colorido, o título, o texto, às vezes um campo, e os
 //! botões. Enter confirma, Esc cancela.
 
+use crate::i18n::PainterTr as _;
 use super::fonts::{Weight, font};
 use super::form::{self, Tile};
 use super::paint::Gradients;
@@ -115,7 +116,7 @@ pub fn danger_button(ui: &mut Ui, theme: &Theme, rect: Rect, label: &str) -> boo
     if response.hovered() {
         ui.painter().rect_stroke(rect, 10.0, Stroke::new(1.0, solid(theme, "Danger")), StrokeKind::Inside);
     }
-    ui.painter().text(rect.center(), Align2::CENTER_CENTER, label, font(14.0, Weight::SemiBold), solid(theme, "Danger"));
+    ui.painter().label(rect.center(), Align2::CENTER_CENTER, label, font(14.0, Weight::SemiBold), solid(theme, "Danger"));
     response.clicked()
 }
 

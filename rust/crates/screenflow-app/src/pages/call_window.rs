@@ -1,5 +1,6 @@
 //! A janela da chamada (`CallWindow.cs`): no canto da tela quando alguém liga, enquanto você liga e durante a chamada.
 
+use crate::i18n::ResponseTr as _;
 use crate::theme::Theme;
 use crate::ui::avatar::{self, Avatar};
 use crate::ui::dialog::danger_button;
@@ -170,7 +171,7 @@ fn person_row(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, row: Rect, 
         let width = widgets::button_width(ui, "Remover", 11.5, 8.0);
         let rect = Rect::from_min_size(pos2(right - width, row.center().y - 13.0), vec2(width, 26.0));
         let tip = format!("Tirar {} da sala (o segredo da sala muda)", person.name);
-        if widgets::button(ui, theme, rect, "Remover", 11.5).on_hover_text(tip).clicked() {
+        if widgets::button(ui, theme, rect, "Remover", 11.5).hint(tip).clicked() {
             actions.push(CallWindowAction::Remove(person.id.clone()));
         }
         right = rect.min.x - 8.0;

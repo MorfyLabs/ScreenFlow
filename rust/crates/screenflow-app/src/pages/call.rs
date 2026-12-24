@@ -1,6 +1,8 @@
 //! A chamada no centro da janela (`CallView.xaml`): um quadro para cada transmissão e para cada pessoa na voz, os botões
 //! da chamada embaixo e, se aberto, o chat ao lado. O quadro de uma transmissão quem desenha é o player.
 
+use crate::i18n::ResponseTr as _;
+use crate::i18n::PainterTr as _;
 use crate::channels::DockAction;
 use crate::model::{Message, Model, StageSelf, StageSpot, VoiceChannel, VoiceDock, VoiceMember};
 use crate::theme::Theme;
@@ -97,7 +99,7 @@ pub fn show(
     // O topo: o canal, quem está nele, e os botões do foco e do chat.
     let header = Rect::from_min_size(full.min, vec2(full.width(), HEADER));
     let cy = header.center().y;
-    ui.painter().text(pos2(header.min.x + 27.0, cy), Align2::CENTER_CENTER, glyph::VOLUME, icon(18.0), solid(theme, "Success"));
+    ui.painter().label(pos2(header.min.x + 27.0, cy), Align2::CENTER_CENTER, glyph::VOLUME, icon(18.0), solid(theme, "Success"));
     let title = if stage_self.is_some() { "Palco" } else { channel.map_or("Chamada", |channel| channel.name.as_str()) };
     let name = widgets::text(ui, pos2(header.min.x + 46.0, cy), Align2::LEFT_CENTER, title, font(16.0, Weight::SemiBold), solid(theme, "Text"));
     let count = |n: usize, one: &str, many: &str| if n == 1 { format!("1 {one}") } else { format!("{n} {many}") };
@@ -225,7 +227,7 @@ fn places(tiles: &[Tile], focused: Option<usize>, area: Rect) -> Vec<Rect> {
 
 fn empty(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect, channel: &str, actions: &mut Vec<CallAction>) {
     let center = rect.center();
-    ui.painter().text(center - vec2(0.0, 90.0), Align2::CENTER_CENTER, glyph::VOLUME, icon(34.0), solid(theme, "TextSubtle"));
+    ui.painter().label(center - vec2(0.0, 90.0), Align2::CENTER_CENTER, glyph::VOLUME, icon(34.0), solid(theme, "TextSubtle"));
     widgets::text(ui, center - vec2(0.0, 45.0), Align2::CENTER_CENTER, "Você não está numa chamada", font(18.0, Weight::SemiBold), solid(theme, "Text"));
     let text = "Entre num canal de voz para falar, mostrar a sua tela e assistir quem está ao vivo, tudo nesta tela.";
     let width = rect.width().min(420.0);
@@ -281,7 +283,7 @@ fn voice_tile(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect,
         let f = font(10.5, Weight::Bold);
         let tag = Rect::from_min_size(rect.min + vec2(10.0, 10.0), vec2(widgets::text_width(ui, "AO VIVO", f.clone()) + 14.0, 20.0));
         ui.painter().rect_filled(tag, 5.0, solid(theme, "Danger"));
-        ui.painter().text(tag.center(), Align2::CENTER_CENTER, "AO VIVO", f, Color32::WHITE);
+        ui.painter().label(tag.center(), Align2::CENTER_CENTER, "AO VIVO", f, Color32::WHITE);
     }
 
     let f = font(12.5, Weight::SemiBold);
@@ -292,7 +294,7 @@ fn voice_tile(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect,
     widgets::text_trimmed(ui, badge.min + vec2(8.0, 4.0), &member.name, f, Color32::WHITE, text_w);
     if off {
         let mark = if member.deafened { glyph::HEADPHONES } else { glyph::MIC_OFF };
-        ui.painter().text(pos2(badge.max.x - 14.0, badge.center().y), Align2::CENTER_CENTER, mark, icon(12.0), solid(theme, "Danger"));
+        ui.painter().label(pos2(badge.max.x - 14.0, badge.center().y), Align2::CENTER_CENTER, mark, icon(12.0), solid(theme, "Danger"));
     }
 
     if let Some(spot) = member.stage {
@@ -338,7 +340,7 @@ fn voice_tile(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect,
         actions.push(CallAction::MemberMenu(member.id.clone()));
     }
     if !member.hint.is_empty() && !look.me {
-        response.on_hover_text(&member.hint);
+        response.hint(&member.hint);
     }
 }
 
@@ -419,7 +421,7 @@ fn buttons(ui: &Ui, theme: &Theme, rect: Rect, dock: Option<&VoiceDock>, own: &O
     for b in row {
         let r = Rect::from_min_size(pos2(x, rect.center().y - 23.5), vec2(b.width, 48.0));
         x += b.width + 10.0;
-        let response = widgets::hit(ui, r).on_hover_text(b.tip);
+        let response = widgets::hit(ui, r).hint(b.tip);
         let hovered = response.hovered() && b.enabled;
         let fill = solid(theme, b.fill.unwrap_or(if hovered { "SurfaceHover" } else { "SurfaceRaised" }));
         let ink = if b.fill.is_some() { solid(theme, "OnAccent") } else { solid(theme, "Text") };
@@ -482,7 +484,7 @@ fn side_chat(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect, 
     let response = widgets::text_box_styled(ui, theme, field, &mut model.call.draft, &style);
     let enter = response.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
     let clicked = widgets::primary_button(ui, theme, gradients, send, "", 14.0).clicked();
-    ui.painter().text(send.center(), Align2::CENTER_CENTER, "\u{E724}", icon(15.0), solid(theme, "OnAccent"));
+    ui.painter().label(send.center(), Align2::CENTER_CENTER, "\u{E724}", icon(15.0), solid(theme, "OnAccent"));
     if (enter || clicked) && !model.call.draft.trim().is_empty() {
         actions.push(CallAction::Send(model.call.draft.trim().to_owned()));
         response.request_focus();

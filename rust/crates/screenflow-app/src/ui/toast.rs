@@ -1,6 +1,7 @@
 //! Os avisos rápidos no canto de baixo à direita (`Toast` de `MainWindow.xaml.cs`): uma barra e um ícone na cor do tipo, o
 //! texto, um link opcional e o botão de fechar. Somem sozinhos (5 s, ou 9 s com link), menos com o mouse em cima.
 
+use crate::i18n::PainterTr as _;
 use super::fonts::{Weight, font, icon};
 use super::widgets::{self, Lines, Wrap, solid};
 use crate::theme::Theme;
@@ -140,7 +141,7 @@ impl<A: Clone> Toasts<A> {
                     let ink = solid(theme, key);
                     let inner = rect.shrink2(vec2(15.0, 13.0));
                     painter.rect_filled(Rect::from_min_max(inner.min + vec2(0.0, 1.0), pos2(inner.min.x + 4.0, inner.max.y - 1.0)), 2.0, ink);
-                    painter.text(pos2(inner.min.x + 18.0 + 8.0, inner.min.y + 2.0 + 8.0), Align2::CENTER_CENTER, glyph, icon(16.0), ink);
+                    painter.label(pos2(inner.min.x + 18.0 + 8.0, inner.min.y + 2.0 + 8.0), Align2::CENTER_CENTER, glyph, icon(16.0), ink);
                     let x = inner.min.x + 18.0 + 28.0;
                     let top = inner.center().y - text_h / 2.0;
                     message.paint(painter, pos2(x, top));

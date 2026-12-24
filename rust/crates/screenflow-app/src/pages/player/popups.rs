@@ -1,5 +1,7 @@
 //! As caixas que abrem em cima da barra do player: a qualidade da transmissão e os apps que saem do som.
 
+use crate::i18n::ResponseTr as _;
+use crate::i18n::PainterTr as _;
 use crate::theme::Theme;
 use crate::ui::fonts::{Weight, font, icon};
 use crate::ui::form;
@@ -66,7 +68,7 @@ fn chips(ui: &mut Ui, theme: &Theme, labels: &[String], chosen: Option<usize>) -
             (color(0x14FFFFFF), color(0x26FFFFFF), solid(theme, "TextMuted"))
         };
         ui.painter().rect(r, 16.0, fill, Stroke::new(1.0, border), StrokeKind::Inside);
-        ui.painter().text(r.center(), Align2::CENTER_CENTER, label, font(13.0, Weight::SemiBold), ink);
+        ui.painter().label(r.center(), Align2::CENTER_CENTER, label, font(13.0, Weight::SemiBold), ink);
         if response.clicked() {
             picked = Some(i);
         }
@@ -166,13 +168,13 @@ impl Apps {
             egui::ScrollArea::vertical().max_height(300.0).show(ui, |ui| {
                 for app in &apps.apps {
                     let (row, response) = ui.allocate_exact_size(vec2(ui.available_width(), 48.0), Sense::click());
-                    let response = response.on_hover_text(&app.exe);
+                    let response = response.hint(&app.exe);
                     let on = self.excluded.contains(&app.exe);
                     let tick = Rect::from_center_size(pos2(row.min.x + 10.0, row.center().y), vec2(20.0, 20.0));
                     let border = if on || response.hovered() { "Accent" } else { "BorderStrong" };
                     ui.painter().rect(tick, 6.0, solid(theme, if on { "Accent" } else { "SurfaceSunken" }), Stroke::new(1.0, solid(theme, border)), StrokeKind::Inside);
                     if on {
-                        ui.painter().text(tick.center(), Align2::CENTER_CENTER, widgets::glyph::CHECK, icon(11.0), solid(theme, "OnAccent"));
+                        ui.painter().label(tick.center(), Align2::CENTER_CENTER, widgets::glyph::CHECK, icon(11.0), solid(theme, "OnAccent"));
                     }
                     let state = if app.excluded {
                         "Fora do som agora"

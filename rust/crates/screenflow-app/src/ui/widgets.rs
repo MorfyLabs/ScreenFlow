@@ -1,6 +1,9 @@
 //! Os pedaços que se repetem nas telas, desenhados como os estilos de `Controls.xaml` e `ChatPage.xaml`: botões de ícone,
 //! contadores, linhas, campos de texto e cartões com borda em degradê.
 
+use crate::i18n::tr;
+use crate::i18n::ResponseTr as _;
+use crate::i18n::PainterTr as _;
 use super::fonts::{self, Weight, font, icon};
 use super::paint::{Gradients, color};
 use crate::theme::Theme;
@@ -46,11 +49,12 @@ pub fn solid(theme: &Theme, key: &str) -> Color32 {
 
 /// Texto numa posição, alinhado. Devolve a caixa ocupada.
 pub fn text(ui: &Ui, pos: Pos2, align: Align2, value: &str, font: FontId, fill: Color32) -> Rect {
-    ui.painter().text(pos, align, value, font, fill)
+    ui.painter().label(pos, align, value, font, fill)
 }
 
 /// Texto que corta com reticências se passar da largura (`TextTrimming="CharacterEllipsis"`).
 pub fn text_trimmed(ui: &Ui, pos: Pos2, value: &str, font: FontId, fill: Color32, max_width: f32) -> Rect {
+    let value = &*tr(value);
     let galley = ui.fonts_mut(|f| {
         let mut job = egui::text::LayoutJob::simple_singleline(value.to_string(), font, fill);
         job.wrap.max_width = max_width.max(1.0);
@@ -66,6 +70,7 @@ pub fn text_trimmed(ui: &Ui, pos: Pos2, value: &str, font: FontId, fill: Color32
 
 /// Largura de um texto numa letra.
 pub fn text_width(ui: &Ui, value: &str, font: FontId) -> f32 {
+    let value = &*tr(value);
     ui.fonts_mut(|f| f.layout_no_wrap(value.to_string(), font, Color32::WHITE).size().x)
 }
 
@@ -87,18 +92,18 @@ pub fn count_badge(ui: &Ui, theme: &Theme, gradients: &mut Gradients, anchor: Re
     } else {
         gradients.fill(painter, theme, "LiveGradient", rect, height / 2.0);
     }
-    painter.text(rect.center() + vec2(0.0, 0.5), Align2::CENTER_CENTER, text_value, f, Color32::WHITE);
+    painter.label(rect.center() + vec2(0.0, 0.5), Align2::CENTER_CENTER, text_value, f, Color32::WHITE);
 }
 
 /// Um botão só de ícone (`IconButton`/`GhostButton`): sem fundo, com fundo `SurfaceHover` ao passar o mouse.
 pub fn icon_button(ui: &mut Ui, theme: &Theme, rect: Rect, glyph: &str, size: f32, tooltip: &str) -> Response {
-    let response = hit(ui, rect).on_hover_text(tooltip);
+    let response = hit(ui, rect).hint(tooltip);
     let hovered = response.hovered();
     if hovered {
         ui.painter().rect_filled(rect, 10.0, solid(theme, "SurfaceHover"));
     }
     let fill = if hovered { solid(theme, "Text") } else { solid(theme, "TextMuted") };
-    ui.painter().text(rect.center(), Align2::CENTER_CENTER, glyph, icon(size), fill);
+    ui.painter().label(rect.center(), Align2::CENTER_CENTER, glyph, icon(size), fill);
     response
 }
 
@@ -107,17 +112,17 @@ pub fn icon_button_ink(ui: &mut Ui, theme: &Theme, rect: Rect, glyph: &str, size
     let Some(ink) = ink else {
         return icon_button(ui, theme, rect, glyph, size, tooltip);
     };
-    let response = hit(ui, rect).on_hover_text(tooltip);
+    let response = hit(ui, rect).hint(tooltip);
     if response.hovered() {
         ui.painter().rect_filled(rect, 10.0, solid(theme, "SurfaceHover"));
     }
-    ui.painter().text(rect.center(), Align2::CENTER_CENTER, glyph, icon(size), ink);
+    ui.painter().label(rect.center(), Align2::CENTER_CENTER, glyph, icon(size), ink);
     response
 }
 
 /// Um botão da janela (minimizar, maximizar, fechar: `WindowButton`/`CloseButton`).
 pub fn window_button(ui: &mut Ui, theme: &Theme, rect: Rect, glyph: &str, close: bool, tooltip: &str) -> Response {
-    let response = hit(ui, rect).on_hover_text(tooltip);
+    let response = hit(ui, rect).hint(tooltip);
     let hovered = response.hovered();
     if hovered {
         let fill = if close { Color32::from_rgb(0xE5, 0x35, 0x4F) } else { solid(theme, "SurfaceHover") };
@@ -128,7 +133,7 @@ pub fn window_button(ui: &mut Ui, theme: &Theme, rect: Rect, glyph: &str, close:
         (true, false) => solid(theme, "Text"),
         _ => solid(theme, "TextMuted"),
     };
-    ui.painter().text(rect.center(), Align2::CENTER_CENTER, glyph, icon(10.0), fill);
+    ui.painter().label(rect.center(), Align2::CENTER_CENTER, glyph, icon(10.0), fill);
     response
 }
 
@@ -210,7 +215,7 @@ pub fn text_box_styled(ui: &mut Ui, theme: &Theme, rect: Rect, value: &mut Strin
         .password(style.password)
         .text_color(solid(theme, "Text"))
         .align(Align2::LEFT_CENTER)
-        .hint_text(egui::RichText::new(style.placeholder).color(solid(theme, "TextSubtle")).font(style.font.clone()))
+        .hint_text(egui::RichText::new(tr(style.placeholder)).color(solid(theme, "TextSubtle")).font(style.font.clone()))
         .desired_width(inner.width());
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(inner));
     child.add_sized(inner.size(), edit)
@@ -235,7 +240,7 @@ pub fn primary_button(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rec
     ui.painter().add(Shape::Rect(RectShape::filled(glow_rect, 10.0, super::paint::fade(theme.solid("Accent"), opacity)).with_blur_width(16.0)));
     let rect = if response.is_pointer_button_down_on() { rect.shrink2(rect.size() * 0.01) } else { rect };
     gradients.fill(ui.painter(), theme, if hovered { "AccentGradientHover" } else { "AccentGradient" }, rect, 10.0);
-    ui.painter().text(rect.center(), Align2::CENTER_CENTER, label, font(font_size, Weight::SemiBold), solid(theme, "OnAccent"));
+    ui.painter().label(rect.center(), Align2::CENTER_CENTER, label, font(font_size, Weight::SemiBold), solid(theme, "OnAccent"));
     response
 }
 
@@ -244,7 +249,7 @@ pub fn button(ui: &mut Ui, theme: &Theme, rect: Rect, label: &str, font_size: f3
     let response = hit(ui, rect);
     let fill = if response.hovered() { solid(theme, "SurfaceHover") } else { solid(theme, "SurfaceRaised") };
     ui.painter().rect(rect, 10.0, fill, Stroke::new(1.0, solid(theme, "BorderStrong")), egui::StrokeKind::Inside);
-    ui.painter().text(rect.center(), Align2::CENTER_CENTER, label, font(font_size, Weight::SemiBold), solid(theme, "Text"));
+    ui.painter().label(rect.center(), Align2::CENTER_CENTER, label, font(font_size, Weight::SemiBold), solid(theme, "Text"));
     response
 }
 
@@ -254,7 +259,7 @@ pub fn ghost_button(ui: &mut Ui, theme: &Theme, rect: Rect, label: &str, font_si
     if response.hovered() {
         ui.painter().rect_filled(rect, 10.0, solid(theme, "SurfaceHover"));
     }
-    ui.painter().text(rect.center(), Align2::CENTER_CENTER, label, font(font_size, Weight::SemiBold), solid(theme, "TextMuted"));
+    ui.painter().label(rect.center(), Align2::CENTER_CENTER, label, font(font_size, Weight::SemiBold), solid(theme, "TextMuted"));
     response
 }
 
@@ -270,7 +275,7 @@ pub fn link(ui: &mut Ui, theme: &Theme, pos: Pos2, align: Align2, label: &str, f
     } else {
         ink
     };
-    ui.painter().text(rect.left_center(), Align2::LEFT_CENTER, label, font, ink);
+    ui.painter().label(rect.left_center(), Align2::LEFT_CENTER, label, font, ink);
     response
 }
 
@@ -292,7 +297,7 @@ pub fn segment(ui: &mut Ui, theme: &Theme, rect: Rect, label: &str, checked: boo
     } else {
         solid(theme, "TextMuted")
     };
-    ui.painter().text(pos2(rect.min.x + 14.0, rect.center().y), Align2::LEFT_CENTER, label, font(13.0, Weight::SemiBold), ink);
+    ui.painter().label(pos2(rect.min.x + 14.0, rect.center().y), Align2::LEFT_CENTER, label, font(13.0, Weight::SemiBold), ink);
     response
 }
 
@@ -302,14 +307,14 @@ pub fn network_badge(ui: &Ui, theme: &Theme, right: Pos2, label: &str, key: &str
     let w = text_width(ui, label, f.clone()) + 10.0 + 2.0;
     let rect = Rect::from_min_size(pos2(right.x - w, right.y - 8.0), vec2(w, 16.0));
     ui.painter().rect_stroke(rect, 5.0, Stroke::new(1.0, solid(theme, key)), egui::StrokeKind::Inside);
-    ui.painter().text(rect.center(), Align2::CENTER_CENTER, label, f, solid(theme, key));
+    ui.painter().label(rect.center(), Align2::CENTER_CENTER, label, f, solid(theme, key));
     rect
 }
 
 /// O quadrado do ícone (`IconTile`): fundo `AccentSoft`, borda `AccentBorder` e o ícone em `AccentText`.
 pub fn icon_tile(ui: &Ui, theme: &Theme, rect: Rect, g: &str, size: f32) {
     ui.painter().rect(rect, 12.0, solid(theme, "AccentSoft"), Stroke::new(1.0, solid(theme, "AccentBorder")), egui::StrokeKind::Inside);
-    ui.painter().text(rect.center(), Align2::CENTER_CENTER, g, icon(size), solid(theme, "AccentText"));
+    ui.painter().label(rect.center(), Align2::CENTER_CENTER, g, icon(size), solid(theme, "AccentText"));
 }
 
 /// Uma área que rola na vertical ocupando o espaço que sobra, com a barra a 4 de cima e de baixo (`PageScroll`).
@@ -355,6 +360,7 @@ pub struct Lines {
 impl Lines {
     pub fn new(ui: &Ui, value: &str, wrap: Wrap) -> Self {
         let Wrap { width, font, fill, center, line_height } = wrap;
+        let value = &*tr(value);
         ui.fonts_mut(|f| {
             let natural = f.row_height(&font);
             let line_height = line_height.map(|h| h.max(natural));

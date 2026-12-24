@@ -2,7 +2,7 @@
 ; configurações (que ficam em {localappdata}\ScreenFlow e não são tocadas).
 #define MyAppName "ScreenFlow"
 #ifndef MyAppVersion
-  #define MyAppVersion "2.1.0"
+  #define MyAppVersion "2.1.1"
 #endif
 #define MyAppPublisher "KaykyFerro"
 #define MyAppExeName "ScreenFlow.exe"
@@ -22,7 +22,8 @@
 
 [Setup]
 ; Termos de uso: a tela de aceite da instalação (a atualização feita pelo app é silenciosa; o app mostra os termos ao abrir).
-LicenseFile=..\TERMOS.md
+; (2.1.1) Pergunta o idioma ao instalar; a atualização silenciosa usa o da vez anterior sem perguntar.
+ShowLanguageDialog=yes
 ; Mesmo AppId da versão anterior (ScreenFlow Remote) para atualizar no lugar.
 AppId={{C67E4FCB-DF9E-4E61-AFC2-8E70F66AA5B0}
 AppName={#MyAppName}
@@ -61,18 +62,75 @@ CloseApplications=yes
 RestartApplications=no
 
 [Languages]
-Name: "brazilianportuguese"; MessagesFile: "compiler:Languages\BrazilianPortuguese.isl"
+Name: "brazilianportuguese"; MessagesFile: "compiler:Languages\BrazilianPortuguese.isl"; LicenseFile: "..\TERMOS.md"
+Name: "english"; MessagesFile: "compiler:Default.isl"; LicenseFile: "..\TERMS.md"
+
+[CustomMessages]
+brazilianportuguese.TaskFirewall=Liberar as portas do ScreenFlow no Firewall do Windows (recomendado; o Windows pede permissão uma vez)
+english.TaskFirewall=Open ScreenFlow's ports in Windows Firewall (recommended; Windows asks permission once)
+brazilianportuguese.GroupNet=Rede:
+english.GroupNet=Network:
+brazilianportuguese.TaskTailscale=Instalar o Tailscale junto: junta os PCs pela internet, sem abrir portas no roteador (cada pessoa entra na própria conta)
+english.TaskTailscale=Install Tailscale too: joins the PCs over the internet without opening router ports (each person signs into their own account)
+brazilianportuguese.TaskRadmin=Instalar o Radmin VPN junto: rede com nome e senha
+english.TaskRadmin=Install Radmin VPN too: network with name and password
+brazilianportuguese.GroupVpn=VPN para juntar os PCs (opcional; baixada do site oficial e conferida):
+english.GroupVpn=VPN to join the PCs (optional; downloaded from the official site and verified):
+brazilianportuguese.TaskSpeech=Baixar o reconhecimento de fala para transcrever áudios (466 MB; a transcrição é feita no seu PC)
+english.TaskSpeech=Download speech recognition to transcribe audio (466 MB; transcription happens on your PC)
+brazilianportuguese.GroupFeatures=Recursos:
+english.GroupFeatures=Features:
+brazilianportuguese.TaskAutostart=Abrir o ScreenFlow junto com o Windows (fica só na bandeja; dá para desligar no Perfil)
+english.TaskAutostart=Open ScreenFlow with Windows (tray only; can be turned off in Profile)
+brazilianportuguese.GroupStartup=Início:
+english.GroupStartup=Startup:
+brazilianportuguese.TaskDesktop=Criar atalho na área de trabalho
+english.TaskDesktop=Create desktop shortcut
+brazilianportuguese.GroupShortcuts=Atalhos adicionais:
+english.GroupShortcuts=Additional shortcuts:
+brazilianportuguese.RunOpen=Abrir o ScreenFlow
+english.RunOpen=Open ScreenFlow
+brazilianportuguese.Opening=Liberando as portas do ScreenFlow no Firewall do Windows...
+english.Opening=Opening ScreenFlow's ports in Windows Firewall...
+brazilianportuguese.ServerTitle=Servidor ScreenFlow
+english.ServerTitle=ScreenFlow server
+brazilianportuguese.ServerAsk=Como este PC vai usar o ScreenFlow?
+english.ServerAsk=How will this PC use ScreenFlow?
+brazilianportuguese.ServerHelp=Com um servidor, todo mundo entra num PC só (o seu PC servidor no Tailscale, por exemplo): o chat, a voz e as transmissões passam por ele. Dá para mudar depois em Configurações > Servidor.
+english.ServerHelp=With a server, everyone joins a single PC (your server PC on Tailscale, for example): chat, voice and broadcasts go through it. You can change this later in Settings > Server.
+brazilianportuguese.ServerDefault=Padrão (o que já está configurado; num PC novo, o servidor que vem com o instalador)
+english.ServerDefault=Default (what is already configured; on a new PC, the server that comes with the installer)
+brazilianportuguese.ServerJoin=Entrar num servidor ScreenFlow
+english.ServerJoin=Join a ScreenFlow server
+brazilianportuguese.ServerHost=Este PC é o servidor (ele precisa ficar ligado; os outros entram com o endereço dele)
+english.ServerHost=This PC is the server (it must stay on; others join with its address)
+brazilianportuguese.JoinTitle=Entrar num servidor
+english.JoinTitle=Join a server
+brazilianportuguese.JoinAsk=Qual é o endereço do servidor?
+english.JoinAsk=What is the server address?
+brazilianportuguese.JoinHelp=O IP do PC servidor no Tailscale (100.x) ou no Radmin VPN (26.x), ou o nome dele no Tailscale. Se o servidor usa outra porta, coloque depois de dois pontos (100.64.1.2:47810).
+english.JoinHelp=The server PC's Tailscale (100.x) or Radmin VPN (26.x) IP, or its Tailscale name. If the server uses another port, add it after a colon (100.64.1.2:47810).
+brazilianportuguese.JoinField=Endereço do servidor:
+english.JoinField=Server address:
+brazilianportuguese.SpeechTitle=Reconhecimento de fala
+english.SpeechTitle=Speech recognition
+brazilianportuguese.SpeechHelp=Baixando o que o botão "Transcrever" usa (466 MB).
+english.SpeechHelp=Downloading what the "Transcribe" button uses (466 MB).
+brazilianportuguese.SpeechFail=Não deu para baixar o reconhecimento de fala agora. A instalação continua e o ScreenFlow baixa depois.
+english.SpeechFail=Couldn't download speech recognition now. Setup continues and ScreenFlow downloads it later.
+brazilianportuguese.SpeechPrepare=Preparando o reconhecimento de fala (pode levar um minuto)...
+english.SpeechPrepare=Preparing speech recognition (may take a minute)...
 
 [Tasks]
-Name: "firewall"; Description: "Liberar as portas do ScreenFlow no Firewall do Windows (recomendado; o Windows pede permissão uma vez)"; GroupDescription: "Rede:"
+Name: "firewall"; Description: "{cm:TaskFirewall}"; GroupDescription: "{cm:GroupNet}"
 ; (1.4.1) O ScreenFlow baixa do site oficial, confere a assinatura digital e instala quando abrir (o Windows pede permissão).
-Name: "tailscale"; Description: "Instalar o Tailscale junto: junta os PCs pela internet, sem abrir portas no roteador (cada pessoa entra na própria conta)"; GroupDescription: "VPN para juntar os PCs (opcional; baixada do site oficial e conferida):"; Flags: unchecked
-Name: "radmin"; Description: "Instalar o Radmin VPN junto: rede com nome e senha"; GroupDescription: "VPN para juntar os PCs (opcional; baixada do site oficial e conferida):"; Flags: unchecked
+Name: "tailscale"; Description: "{cm:TaskTailscale}"; GroupDescription: "{cm:GroupVpn}"; Flags: unchecked
+Name: "radmin"; Description: "{cm:TaskRadmin}"; GroupDescription: "{cm:GroupVpn}"; Flags: unchecked
 ; (1.7.5) Vem marcado: abrir o ScreenFlow junto com o Windows (só na bandeja). Dá para desligar aqui ou no Perfil, dentro do app.
 ; (2.1.1) O reconhecimento de fala (botão "Transcrever" dos áudios) já vem baixado na instalação.
-Name: "transcricao"; Description: "Baixar o reconhecimento de fala para transcrever áudios (466 MB; a transcrição é feita no seu PC)"; GroupDescription: "Recursos:"
-Name: "autostart"; Description: "Abrir o ScreenFlow junto com o Windows (fica só na bandeja; dá para desligar no Perfil)"; GroupDescription: "Início:"
-Name: "desktopicon"; Description: "Criar atalho na área de trabalho"; GroupDescription: "Atalhos adicionais:"; Flags: unchecked
+Name: "transcricao"; Description: "{cm:TaskSpeech}"; GroupDescription: "{cm:GroupFeatures}"
+Name: "autostart"; Description: "{cm:TaskAutostart}"; GroupDescription: "{cm:GroupStartup}"
+Name: "desktopicon"; Description: "{cm:TaskDesktop}"; GroupDescription: "{cm:GroupShortcuts}"; Flags: unchecked
 
 [InstallDelete]
 ; Remove o executável antigo (ScreenFlow.Remote.exe) de instalações anteriores.
@@ -107,7 +165,7 @@ Root: HKCU; Subkey: "Software\Classes\screenflow\shell\open\command"; ValueType:
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "ScreenFlow"; ValueData: """{app}\{#MyAppExeName}"" --bandeja"; Tasks: autostart; Flags: uninsdeletevalue; Check: ShouldWriteAutostart
 
 [Run]
-Filename: "{app}\{#MyAppExeName}"; Description: "Abrir o ScreenFlow"; Flags: postinstall nowait skipifsilent
+Filename: "{app}\{#MyAppExeName}"; Description: "{cm:RunOpen}"; Flags: postinstall nowait skipifsilent
 ; Atualização silenciosa feita pelo próprio app: reabre o ScreenFlow no fim.
 Filename: "{app}\{#MyAppExeName}"; Flags: nowait; Check: WizardSilent
 
@@ -201,7 +259,7 @@ begin
               ReplaceRule(RuleServerMedia, 'protocol=UDP localport={#ServerMediaPort} program="' + Exe + '"') +
               ReplaceRule(RuleServerRoom, 'protocol=UDP localport={#ServerRoomPort} program="' + Exe + '"');
   Script := Script + 'exit /b 0';
-  WizardForm.StatusLabel.Caption := 'Liberando as portas do ScreenFlow no Firewall do Windows...';
+  WizardForm.StatusLabel.Caption := CustomMessage('Opening');
   if not ShellExec('runas', ExpandConstant('{cmd}'), '/c ' + Script, '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
     Log('Permissão para criar as regras do firewall recusada: ' + SysErrorMessage(ResultCode))
   else if FirewallReady then
@@ -270,22 +328,18 @@ procedure InitializeWizard;
 begin
   LightTerms;
   ServerPage := CreateInputOptionPage(wpSelectTasks,
-    'Servidor ScreenFlow', 'Como este PC vai usar o ScreenFlow?',
-    'Com um servidor, todo mundo entra num PC só (o seu PC servidor no Tailscale, por exemplo): o chat, a voz e as transmissões passam por ele. ' +
-    'Dá para mudar depois em Configurações > Servidor.',
+    CustomMessage('ServerTitle'), CustomMessage('ServerAsk'), CustomMessage('ServerHelp'),
     True, False);
-  ServerPage.Add('Padrão (o que já está configurado; num PC novo, o servidor que vem com o instalador)');
-  ServerPage.Add('Entrar num servidor ScreenFlow');
-  ServerPage.Add('Este PC é o servidor (ele precisa ficar ligado; os outros entram com o endereço dele)');
+  ServerPage.Add(CustomMessage('ServerDefault'));
+  ServerPage.Add(CustomMessage('ServerJoin'));
+  ServerPage.Add(CustomMessage('ServerHost'));
   ServerPage.SelectedValueIndex := 0;
 
   AddressPage := CreateInputQueryPage(ServerPage.ID,
-    'Entrar num servidor', 'Qual é o endereço do servidor?',
-    'O IP do PC servidor no Tailscale (100.x) ou no Radmin VPN (26.x), ou o nome dele no Tailscale. ' +
-    'Se o servidor usa outra porta, coloque depois de dois pontos (100.64.1.2:47810).');
-  AddressPage.Add('Endereço do servidor:', False);
+    CustomMessage('JoinTitle'), CustomMessage('JoinAsk'), CustomMessage('JoinHelp'));
+  AddressPage.Add(CustomMessage('JoinField'), False);
 
-  SpeechPage := CreateDownloadPage('Reconhecimento de fala', 'Baixando o que o botão "Transcrever" usa (466 MB).', nil);
+  SpeechPage := CreateDownloadPage(CustomMessage('SpeechTitle'), CustomMessage('SpeechHelp'), nil);
 end;
 
 { ───────────── (2.1.1) Reconhecimento de fala ───────────── }
@@ -323,7 +377,7 @@ begin
     except
       Log('Reconhecimento de fala não baixado: ' + GetExceptionMessage);
       if not SpeechPage.AbortedByUser then
-        SuppressibleMsgBox('Não deu para baixar o reconhecimento de fala agora. A instalação continua e o ScreenFlow baixa depois.', mbInformation, MB_OK, IDOK);
+        SuppressibleMsgBox(CustomMessage('SpeechFail'), mbInformation, MB_OK, IDOK);
     end;
   finally
     SpeechPage.Hide;
@@ -335,7 +389,7 @@ var
   ResultCode: Integer;
 begin
   if not SpeechReady then exit;
-  WizardForm.StatusLabel.Caption := 'Preparando o reconhecimento de fala (pode levar um minuto)...';
+  WizardForm.StatusLabel.Caption := CustomMessage('SpeechPrepare');
   if not Exec(ExpandConstant('{app}\ScreenFlow-Transcrever.exe'),
       'extrair "' + ExpandConstant('{tmp}\') + SpeechFile + '" "' + SpeechFolder + '"', '', SW_HIDE, ewWaitUntilTerminated, ResultCode)
     or (ResultCode <> 0) then
@@ -480,6 +534,16 @@ begin
     else
       SaveStringToFile(ExpandConstant('{localappdata}\ScreenFlow\sem-transcricao.txt'), '1', False);
     InstallSpeech;
+    { (2.1.1) O idioma escolhido aqui: o app lê ao abrir e apaga o arquivo. A atualização silenciosa não mexe (vale o
+      que a pessoa escolheu dentro do app). }
+    if not WizardSilent then
+    begin
+      ForceDirectories(ExpandConstant('{localappdata}\ScreenFlow'));
+      if ActiveLanguage = 'english' then
+        SaveStringToFile(ExpandConstant('{localappdata}\ScreenFlow\idioma.txt'), 'en', False)
+      else
+        SaveStringToFile(ExpandConstant('{localappdata}\ScreenFlow\idioma.txt'), 'pt', False);
+    end;
   end;
   if CurStep = ssPostInstall then
   begin

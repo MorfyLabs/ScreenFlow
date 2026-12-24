@@ -1,6 +1,8 @@
 //! A tela "Atualizações" (`UpdatesPage.xaml`): a versão instalada, procurar e instalar com um clique, as novidades e a
 //! preferência de procurar sozinho.
 
+use crate::i18n::ResponseTr as _;
+use crate::i18n::PainterTr as _;
 use super::settings::Images;
 use crate::theme::Theme;
 use crate::ui::fonts::{Weight, font, icon};
@@ -238,8 +240,8 @@ fn hero(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, images: &mut Imag
     let fill = if response.hovered() && enabled { Color32::from_rgba_unmultiplied(0x1B, 0x2A, 0x5C, 0x66) } else { Color32::from_rgba_unmultiplied(0x0B, 0x14, 0x30, 0x33) };
     ui.painter().rect(check, 10.0, fill, Stroke::new(1.0, Color32::from_white_alpha(0x40).gamma_multiply(opacity)), egui::StrokeKind::Inside);
     let white = Color32::WHITE.gamma_multiply(opacity);
-    ui.painter().text(pos2(check.min.x + 21.0, y + 23.0), Align2::LEFT_CENTER, "\u{E72C}", icon(16.0), white);
-    ui.painter().text(pos2(check.min.x + 21.0 + 26.0, y + 23.0), Align2::LEFT_CENTER, check_label, f, white);
+    ui.painter().label(pos2(check.min.x + 21.0, y + 23.0), Align2::LEFT_CENTER, "\u{E72C}", icon(16.0), white);
+    ui.painter().label(pos2(check.min.x + 21.0 + 26.0, y + 23.0), Align2::LEFT_CENTER, check_label, f, white);
     if response.clicked() {
         actions.push(UpdatesAction::Check);
     }
@@ -251,8 +253,8 @@ fn hero(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, images: &mut Imag
             .add_enabled_ui(!state.installing, |ui| widgets::primary_button(ui, theme, gradients, install, "", 15.0).clicked())
             .inner;
         let ink = solid(theme, "OnAccent").gamma_multiply(if state.installing { 0.5 } else { 1.0 });
-        ui.painter().text(pos2(install.min.x + 22.0, y + 23.0), Align2::LEFT_CENTER, "\u{E896}", icon(16.0), ink);
-        ui.painter().text(pos2(install.min.x + 22.0 + 26.0, y + 23.0), Align2::LEFT_CENTER, label, f, ink);
+        ui.painter().label(pos2(install.min.x + 22.0, y + 23.0), Align2::LEFT_CENTER, "\u{E896}", icon(16.0), ink);
+        ui.painter().label(pos2(install.min.x + 22.0 + 26.0, y + 23.0), Align2::LEFT_CENTER, label, f, ink);
         if clicked && !state.installing {
             actions.push(UpdatesAction::Install);
         }
@@ -270,7 +272,7 @@ fn hero(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, images: &mut Imag
     if state.can_cancel && !done {
         let f = font(14.0, Weight::SemiBold);
         let cancel = Rect::from_min_size(pos2(inner.min.x, y + 25.0 + 8.0 + 12.0), vec2(widgets::text_width(ui, "Cancelar", f) + 28.0 + 2.0, 32.0));
-        if widgets::button(ui, theme, cancel, "Cancelar", 14.0).on_hover_text("Para o download. Nada é instalado.").clicked() {
+        if widgets::button(ui, theme, cancel, "Cancelar", 14.0).hint("Para o download. Nada é instalado.").clicked() {
             actions.push(UpdatesAction::Cancel);
         }
     }
@@ -388,7 +390,7 @@ fn pill(ui: &Ui, theme: &Theme, right: egui::Pos2, label: &str, fill: &str, ink:
     let w = widgets::text_width(ui, label, f.clone()) + 22.0 + 2.0;
     let rect = Rect::from_min_size(pos2(right.x - w, right.y - 12.5), vec2(w, 25.0));
     widgets::pill(ui, rect, solid(theme, fill), solid(theme, fill));
-    ui.painter().text(rect.center(), Align2::CENTER_CENTER, label, f, solid(theme, ink));
+    ui.painter().label(rect.center(), Align2::CENTER_CENTER, label, f, solid(theme, ink));
 }
 
 #[cfg(test)]

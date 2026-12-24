@@ -2,6 +2,9 @@
 //! da esquerda escolhe o assunto e a direita mostra os cartões dele. As escolhas ficam num rascunho até "Salvar
 //! alterações"; o tema e a cor valem na hora, como na 1.8.5.
 
+use crate::i18n::tr;
+use crate::i18n::ResponseTr as _;
+use crate::i18n::PainterTr as _;
 use super::monitor::{self, MonitorView};
 use super::overview::{self, OverviewAction, OverviewView};
 use super::updates::{self, UpdatesAction, UpdatesView};
@@ -103,6 +106,8 @@ pub enum SettingsAction {
     RemovePhoto,
     /// O tema (escuro/claro) ou a cor mudou: vale na hora.
     Appearance { light: bool, color: Option<String> },
+    /// (2.1.1) Inglês ou português, vale na hora.
+    Language(bool),
     /// Telas que abrem fora da página de Configurações (presença, transmitir).
     OpenPresence,
     OpenTransmit,
@@ -657,7 +662,7 @@ fn nav_list(ui: &mut Ui, theme: &Theme, rect: Rect, view: &mut SettingsView, act
     }
     y += 16.0;
     let close = Rect::from_min_size(pos2(left, y), vec2(width, 34.0));
-    if widgets::button(ui, theme, close, "Fechar", 14.0).on_hover_text("Fechar (Esc)").clicked() {
+    if widgets::button(ui, theme, close, "Fechar", 14.0).hint("Fechar (Esc)").clicked() {
         actions.push(SettingsAction::Close);
     }
 }
@@ -687,8 +692,8 @@ fn settings_page(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, images: 
         }
     }
     let ink = solid(theme, "OnAccent");
-    ui.painter().text(pos2(save.min.x + 22.0, save.center().y), Align2::LEFT_CENTER, "\u{E74E}", icon(14.0), ink);
-    ui.painter().text(pos2(save.min.x + 22.0 + 14.0 + 10.0, save.center().y), Align2::LEFT_CENTER, label, font(14.0, Weight::SemiBold), ink);
+    ui.painter().label(pos2(save.min.x + 22.0, save.center().y), Align2::LEFT_CENTER, "\u{E74E}", icon(14.0), ink);
+    ui.painter().label(pos2(save.min.x + 22.0 + 14.0 + 10.0, save.center().y), Align2::LEFT_CENTER, label, font(14.0, Weight::SemiBold), ink);
     if !view.saved_text.is_empty() {
         widgets::text(ui, pos2(save.min.x - 14.0, save.center().y), Align2::RIGHT_CENTER, &view.saved_text, font(tokens::FONT_SIZE_CAPTION, Weight::Regular), solid(theme, "TextSubtle"));
     }
@@ -808,8 +813,8 @@ fn profile_card(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, view: &mu
             actions.push(SettingsAction::ChoosePhoto);
         }
         let ink = solid(theme, "Text");
-        column.painter().text(pos2(choose.min.x + 14.0, choose.center().y), Align2::LEFT_CENTER, "\u{EB9F}", icon(14.0), ink);
-        column.painter().text(pos2(choose.min.x + 14.0 + 14.0 + 8.0, choose.center().y), Align2::LEFT_CENTER, "Escolher foto", font(14.0, Weight::SemiBold), ink);
+        column.painter().label(pos2(choose.min.x + 14.0, choose.center().y), Align2::LEFT_CENTER, "\u{EB9F}", icon(14.0), ink);
+        column.painter().label(pos2(choose.min.x + 14.0 + 14.0 + 8.0, choose.center().y), Align2::LEFT_CENTER, "Escolher foto", font(14.0, Weight::SemiBold), ink);
         let remove_w = widgets::button_width(&column, "Tirar a foto", 14.0, 12.0);
         let remove = Rect::from_min_size(pos2(choose.max.x + 8.0, row.min.y), vec2(remove_w, 34.0));
         if widgets::ghost_button(&mut column, theme, remove, "Tirar a foto", 14.0).clicked() {
@@ -823,6 +828,13 @@ fn profile_card(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, view: &mu
 fn appearance_card(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, view: &mut SettingsView, actions: &mut Vec<SettingsAction>) {
     form::card(ui, theme, form::STACK_GAP, |ui| {
         form::card_header(ui, theme, Tile::Violet, "\u{E790}", "Aparência e janela", "O tema, a cor e o que acontece ao fechar a janela.");
+        form::label(ui, theme, "Idioma / Language");
+        let languages = ["Português (Brasil)".to_string(), "English".to_string()];
+        if let Some(picked) = form::combo(ui, theme, "idioma", usize::from(view.draft.english), &languages) {
+            view.draft.english = picked == 1;
+            actions.push(SettingsAction::Language(picked == 1));
+        }
+        ui.add_space(form::FIELD_GAP);
         form::label(ui, theme, "Tema");
         let modes = ["Escuro".to_string(), "Claro".to_string()];
         let current = if view.draft.theme == 1 { 1 } else { 0 };
@@ -843,7 +855,7 @@ fn appearance_card(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, view: 
         for (i, option) in color_themes::ALL.iter().enumerate() {
             let cell = Rect::from_min_size(pos2(grid.min.x - 5.0 + (i % 5) as f32 * 46.0, grid.min.y + (i / 5) as f32 * 46.0), vec2(40.0, 40.0));
             let tip = if option.id == color_themes::DEFAULT.id { format!("{} (a de sempre)", option.name) } else { option.name.to_string() };
-            let response = widgets::hit(ui, cell).on_hover_text(tip);
+            let response = widgets::hit(ui, cell).hint(tip);
             let checked = option.id == chosen.id;
             let ring = if checked {
                 1.0
@@ -859,7 +871,7 @@ fn appearance_card(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, view: 
             if checked {
                 let dark = color_themes::contrast(option.accent, 0xFF0B1224) >= color_themes::contrast(option.accent, 0xFFFFFFFF);
                 let ink = if dark { Color32::from_rgb(0x0B, 0x12, 0x24) } else { Color32::WHITE };
-                ui.painter().text(cell.center(), Align2::CENTER_CENTER, widgets::glyph::CHECK, icon(13.0), ink);
+                ui.painter().label(cell.center(), Align2::CENTER_CENTER, widgets::glyph::CHECK, icon(13.0), ink);
             }
             if response.clicked() && !checked {
                 view.draft.color_theme = (option.id != color_themes::DEFAULT.id).then(|| option.id.to_string());
@@ -898,7 +910,7 @@ fn auto_card(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, images: &mut
     let middle = inner.center().y - below / 2.0;
     let tile = Rect::from_min_size(pos2(inner.min.x, middle - 22.0), vec2(44.0, 44.0));
     ui.painter().rect(tile, 12.0, Color32::from_rgba_unmultiplied(0x2E, 0xE6, 0xA6, 0x26), Stroke::new(1.0, Color32::from_rgba_unmultiplied(0x2E, 0xE6, 0xA6, 0x55)), egui::StrokeKind::Inside);
-    ui.painter().text(tile.center(), Align2::CENTER_CENTER, "\u{E9F5}", icon(19.0), Color32::from_rgb(0x5D, 0xF5, 0xC2));
+    ui.painter().label(tile.center(), Align2::CENTER_CENTER, "\u{E9F5}", icon(19.0), Color32::from_rgb(0x5D, 0xF5, 0xC2));
     let x = tile.max.x + 18.0;
     let top = middle - text_h / 2.0;
     widgets::text_trimmed(ui, pos2(x, top), title, font(20.0, Weight::DisplayBold), Color32::WHITE, text_w.max(40.0));
@@ -910,8 +922,8 @@ fn auto_card(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, images: &mut
         actions.push(SettingsAction::AutoConfigure);
     }
     let ink = solid(theme, "OnAccent");
-    ui.painter().text(pos2(button.min.x + 22.0, button.center().y), Align2::LEFT_CENTER, "\u{E945}", icon(14.0), ink);
-    ui.painter().text(pos2(button.min.x + 22.0 + 14.0 + 10.0, button.center().y), Align2::LEFT_CENTER, label, font(14.0, Weight::SemiBold), ink);
+    ui.painter().label(pos2(button.min.x + 22.0, button.center().y), Align2::LEFT_CENTER, "\u{E945}", icon(14.0), ink);
+    ui.painter().label(pos2(button.min.x + 22.0 + 14.0 + 10.0, button.center().y), Align2::LEFT_CENTER, label, font(14.0, Weight::SemiBold), ink);
     ui.add_space(form::STACK_GAP);
 }
 
@@ -1023,7 +1035,7 @@ fn shortcuts_card(ui: &mut Ui, theme: &Theme) {
         form::card_header(ui, theme, Tile::Blue, "\u{E92E}", "Atalhos do player", "Funcionam com a janela do player na frente.");
         for (i, (keys, text)) in SHORTCUTS.iter().enumerate() {
             let width = ui.available_width();
-            let galley = ui.fonts_mut(|f| f.layout(text.to_string(), font(13.5, Weight::Regular), solid(theme, "TextMuted"), width - 120.0));
+            let galley = ui.fonts_mut(|f| f.layout(tr(text).into_owned(), font(13.5, Weight::Regular), solid(theme, "TextMuted"), width - 120.0));
             let height = galley.size().y.max(24.0);
             let (row, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
             let mut x = row.min.x;
@@ -1104,7 +1116,7 @@ fn voice_card(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, view: &mut 
             gradients.fill(ui.painter(), theme, "AccentGradient", level, 4.0);
         }
         ui.painter().rect_filled(mark, 1.5, solid(theme, "Text"));
-        ui.interact(mark.expand(3.0), ui.scope_id().with("marca"), Sense::hover()).on_hover_text("A voz só vai pela rede quando passa desta marca.");
+        ui.interact(mark.expand(3.0), ui.scope_id().with("marca"), Sense::hover()).hint("A voz só vai pela rede quando passa desta marca.");
         ui.add_space(10.0);
         if form::caption_with_button_ink(ui, theme, (&view.mic.test_text.0, view.mic.test_text.1), if view.mic.testing { "Parar o teste" } else { "Testar microfone" }, None, form::FIELD_GAP).clicked() {
             actions.push(SettingsAction::MicTest);
@@ -1208,10 +1220,10 @@ fn mixer_card(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, view: &mut 
 fn status_box(ui: &mut Ui, theme: &Theme, dot: &str, text: &str, detail: Option<(&str, bool)>) {
     let width = ui.available_width();
     let text_w = width - 28.0 - 23.0;
-    let main = ui.fonts_mut(|f| f.layout(text.to_string(), font(13.5, Weight::Regular), solid(theme, "Text"), text_w));
+    let main = ui.fonts_mut(|f| f.layout(tr(text).into_owned(), font(13.5, Weight::Regular), solid(theme, "Text"), text_w));
     let extra = detail.map(|(d, mono)| {
         let f = if mono { egui::FontId::monospace(12.0) } else { font(tokens::FONT_SIZE_CAPTION, Weight::Regular) };
-        ui.fonts_mut(|fonts| fonts.layout(d.to_string(), f, solid(theme, "TextSubtle"), text_w))
+        ui.fonts_mut(|fonts| fonts.layout(tr(d).into_owned(), f, solid(theme, "TextSubtle"), text_w))
     });
     let height = 24.0 + main.size().y + extra.as_ref().map_or(0.0, |g| 4.0 + g.size().y);
     let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
@@ -1297,7 +1309,7 @@ fn private_room_off(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, view:
     let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), tokens::CONTROL_HEIGHT), Sense::hover());
     let enter_w = widgets::button_width(ui, "Entrar", 14.0, 16.0);
     let field = Rect::from_min_max(row.min, pos2(row.max.x - enter_w - 8.0, row.max.y));
-    widgets::text_box(ui, theme, field, &mut view.private_invite, "", 14.0, vec2(14.0, 0.0)).on_hover_text("Cole aqui o código SF1-… que você recebeu");
+    widgets::text_box(ui, theme, field, &mut view.private_invite, "", 14.0, vec2(14.0, 0.0)).hint("Cole aqui o código SF1-… que você recebeu");
     let enter = Rect::from_min_size(pos2(row.max.x - enter_w, row.center().y - 17.0), vec2(enter_w, 34.0));
     if widgets::button(ui, theme, enter, "Entrar", 14.0).clicked() && !view.private_invite.trim().is_empty() {
         *picked = Some(PrivateAction::Join(view.private_invite.trim().to_string()));
@@ -1349,7 +1361,7 @@ fn private_room_on(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, room: 
     if room.owner {
         let w = widgets::button_width(ui, "Trocar a chave", 14.0, 14.0);
         let rotate = widgets::button(ui, theme, Rect::from_min_size(row.min, vec2(w, 34.0)), "Trocar a chave", 14.0);
-        if rotate.on_hover_text("Todo mundo que está na sala agora recebe a chave nova; o convite antigo deixa de valer.").clicked() {
+        if rotate.hint("Todo mundo que está na sala agora recebe a chave nova; o convite antigo deixa de valer.").clicked() {
             *picked = Some(PrivateAction::Rotate);
         }
         x += w + 8.0;
@@ -1380,7 +1392,7 @@ const ROLES: [(ServerRole, &str, &str); 3] = [
 fn mode_card(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, (title, text): (&str, &str), checked: bool, bottom: f32) -> bool {
     let width = ui.available_width();
     let text_w = width - 40.0 - 30.0;
-    let body = ui.fonts_mut(|f| f.layout(text.to_string(), font(13.0, Weight::Regular), solid(theme, "TextMuted"), text_w));
+    let body = ui.fonts_mut(|f| f.layout(tr(text).into_owned(), font(13.0, Weight::Regular), solid(theme, "TextMuted"), text_w));
     let height = 18.0 + 19.0 + 3.0 + body.size().y + 18.0;
     let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::click());
     let hovered = response.hovered();
@@ -1391,7 +1403,7 @@ fn mode_card(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, (title, text
         widgets::gradient_border(ui, theme, rect, tokens::RADIUS_LG, "BrandGradient", 2.0);
         let check = Rect::from_min_size(pos2(rect.max.x - 14.0 - 22.0, rect.min.y + 14.0), vec2(22.0, 22.0));
         gradients.fill(ui.painter(), theme, "AccentGradient", check, 11.0);
-        ui.painter().text(check.center(), Align2::CENTER_CENTER, widgets::glyph::CHECK, icon(11.0), solid(theme, "OnAccent"));
+        ui.painter().label(check.center(), Align2::CENTER_CENTER, widgets::glyph::CHECK, icon(11.0), solid(theme, "OnAccent"));
     }
     widgets::text(ui, rect.min + vec2(20.0, 18.0), Align2::LEFT_TOP, title, font(14.5, Weight::SemiBold), solid(theme, "Text"));
     ui.painter().galley(rect.min + vec2(20.0, 18.0 + 19.0 + 3.0), body, solid(theme, "TextMuted"));
@@ -1547,7 +1559,7 @@ fn network_app_card(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, head:
 /// O quadro de estado com uma bolinha da cor dada.
 fn status_box_color(ui: &mut Ui, theme: &Theme, dot: Color32, text: &str) {
     let width = ui.available_width();
-    let main = ui.fonts_mut(|f| f.layout(text.to_string(), font(13.5, Weight::Regular), solid(theme, "Text"), width - 28.0 - 23.0));
+    let main = ui.fonts_mut(|f| f.layout(tr(text).into_owned(), font(13.5, Weight::Regular), solid(theme, "Text"), width - 28.0 - 23.0));
     let (rect, _) = ui.allocate_exact_size(vec2(width, 24.0 + main.size().y), Sense::hover());
     ui.painter().rect(rect, 12.0, solid(theme, "SurfaceSunken"), Stroke::new(1.0, solid(theme, "Border")), egui::StrokeKind::Inside);
     ui.painter().circle_filled(pos2(rect.min.x + 14.0 + 2.0 + 4.5, rect.min.y + 12.0 + 6.0 + 4.5), 4.5, dot);
@@ -1583,7 +1595,7 @@ fn network_card(ui: &mut Ui, theme: &Theme, view: &mut SettingsView, actions: &m
             let style = widgets::BoxStyle { placeholder: "", font: egui::FontId::monospace(14.0), padding: vec2(14.0, 0.0), password: false };
             let response = widgets::text_box_styled(ui, theme, field, &mut view.ports[i], &style);
             if i == 3 {
-                response.on_hover_text("Os arquivos do chat vão direto de um PC para o outro por esta porta.");
+                response.hint("Os arquivos do chat vão direto de um PC para o outro por esta porta.");
             }
             view.ports[i].retain(|c| c.is_ascii_digit());
             view.ports[i].truncate(5);
@@ -1592,7 +1604,7 @@ fn network_card(ui: &mut Ui, theme: &Theme, view: &mut SettingsView, actions: &m
         let half = (width - 12.0) / 2.0;
         let (row, _) = ui.allocate_exact_size(vec2(width, 23.0 + tokens::CONTROL_HEIGHT), Sense::hover());
         form::labeled_field_at(ui, theme, Rect::from_min_size(row.min, vec2(half, row.height())), "Seu upload (Mbps)", &mut view.upload, "Desconhecido")
-            .on_hover_text("Medido pelo botão 'Testar banda' na Transmissão. Usado para dividir a qualidade entre quem assiste.");
+            .hint("Medido pelo botão 'Testar banda' na Transmissão. Usado para dividir a qualidade entre quem assiste.");
         form::labeled_field_at(ui, theme, Rect::from_min_size(pos2(row.min.x + half + 12.0, row.min.y), vec2(half, row.height())), "Máximo de pessoas", &mut view.max_viewers, "");
         view.max_viewers.retain(|c| c.is_ascii_digit());
         view.max_viewers.truncate(2);

@@ -1,5 +1,7 @@
 //! O que aparece entre as mensagens e a caixa de escrever: avisos, enquetes e o que está pronto para mandar.
 
+use crate::i18n::ResponseTr as _;
+use crate::i18n::PainterTr as _;
 use super::ChatAction;
 use crate::model::{ChatView, KeyBanner, PendingRow, PollCard};
 use crate::theme::Theme;
@@ -37,7 +39,7 @@ pub(super) fn show(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, at: Po
         let text = notice(ui, theme, width, &restriction.text);
         let rect = slot(text.height().max(18.0) + 20.0, 8.0);
         card(ui, theme, rect, "AmberSoft");
-        ui.painter().text(rect.min + vec2(12.0, 11.0), Align2::LEFT_TOP, "\u{E72E}", icon(16.0), solid(theme, "Amber"));
+        ui.painter().label(rect.min + vec2(12.0, 11.0), Align2::LEFT_TOP, "\u{E72E}", icon(16.0), solid(theme, "Amber"));
         text.paint(ui.painter(), rect.min + vec2(40.0, 10.0));
     }
     for (index, poll) in chat.polls.iter().enumerate() {
@@ -49,7 +51,7 @@ pub(super) fn show(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, at: Po
     if let Some((title, text)) = &chat.reply {
         let rect = slot(REPLY, GAP);
         card(ui, theme, rect, "Border");
-        ui.painter().text(pos2(rect.min.x + 14.0, rect.center().y), Align2::LEFT_CENTER, "\u{E97A}", icon(16.0), solid(theme, "AccentText"));
+        ui.painter().label(pos2(rect.min.x + 14.0, rect.center().y), Align2::LEFT_CENTER, "\u{E97A}", icon(16.0), solid(theme, "AccentText"));
         if close(ui, theme, rect, "Cancelar a resposta (Esc)") {
             actions.push(ChatAction::CancelReply);
         }
@@ -120,10 +122,10 @@ fn pending(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect, fi
     let x = tile.max.x + 10.0;
     let room = rect.max.x - 8.0 - 28.0 - 6.0 - x;
     let name = widgets::text_trimmed(ui, pos2(x, rect.min.y + 11.0), &file.name, font(12.5, Weight::SemiBold), solid(theme, "Text"), room);
-    widgets::hit(ui, name).on_hover_text(&file.name);
+    widgets::hit(ui, name).hint(&file.name);
     let ink = solid(theme, if file.warning { "Amber" } else { "TextSubtle" });
     let status = widgets::text_trimmed(ui, pos2(x, rect.min.y + 29.0), &file.status, font(11.5, Weight::Regular), ink, room);
-    widgets::hit(ui, status).on_hover_text(&file.status);
+    widgets::hit(ui, status).hint(&file.status);
     if let Some(progress) = file.progress {
         let bar = Rect::from_min_size(pos2(x, rect.max.y - 7.0), vec2(room, 3.0));
         form::progress_bar(ui, theme, gradients, bar, progress, solid(theme, "SurfaceSunken"));
@@ -162,7 +164,7 @@ fn typing(ui: &Ui, theme: &Theme, rect: Rect, text: &str, recording: bool) {
     let cy = rect.min.y + 8.5;
     let mut x = rect.min.x + 4.0;
     if recording {
-        ui.painter().text(pos2(x, cy), Align2::LEFT_CENTER, "\u{E720}", icon(12.0), solid(theme, "Live").gamma_multiply(pulse(0.0)));
+        ui.painter().label(pos2(x, cy), Align2::LEFT_CENTER, "\u{E720}", icon(12.0), solid(theme, "Live").gamma_multiply(pulse(0.0)));
         x += 12.0 + 8.0;
     } else {
         for dot in 0..3 {
@@ -215,7 +217,7 @@ impl PollStrip {
 
     fn show(self, ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect, poll: &PollCard, actions: &mut Vec<ChatAction>) {
         card(ui, theme, rect, "AmberSoft");
-        ui.painter().text(rect.min + vec2(12.0, 11.0), Align2::LEFT_TOP, "\u{E7BA}", icon(16.0), solid(theme, "Amber"));
+        ui.painter().label(rect.min + vec2(12.0, 11.0), Align2::LEFT_TOP, "\u{E7BA}", icon(16.0), solid(theme, "Amber"));
         if let Some([yes, no]) = self.buttons {
             let y = rect.center().y - 16.0;
             let refuse = Rect::from_min_size(pos2(rect.max.x - 12.0 - no.1, y), vec2(no.1, 32.0));
@@ -258,7 +260,7 @@ impl KeyStrip {
     fn show(self, ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect, actions: &mut Vec<ChatAction>) {
         card(ui, theme, rect, "AmberSoft");
         let top = rect.min + vec2(14.0, 12.0);
-        ui.painter().text(top + vec2(0.0, 1.0), Align2::LEFT_TOP, "\u{E7BA}", icon(16.0), solid(theme, "Amber"));
+        ui.painter().label(top + vec2(0.0, 1.0), Align2::LEFT_TOP, "\u{E7BA}", icon(16.0), solid(theme, "Amber"));
         let x = top.x + 28.0;
         let (title, text) = (self.title.height(), self.text.height());
         self.title.paint(ui.painter(), pos2(x, top.y));

@@ -1,6 +1,9 @@
 //! A central de notificações do sininho (`NotificationsPopup` de `MainWindow.xaml`): "Notificações", marcar todas como
 //! lidas e limpar tudo, a lista (as não lidas com o fundo do destaque) e, sem nenhuma, "Tudo em dia".
 
+use crate::i18n::tr;
+use crate::i18n::ResponseTr as _;
+use crate::i18n::PainterTr as _;
 use crate::theme::Theme;
 use crate::ui::fonts::{Weight, font, icon};
 use crate::ui::widgets::{self, solid};
@@ -121,7 +124,7 @@ fn body(ui: &mut Ui, theme: &Theme, content: &List, actions: &mut Vec<NoticeActi
             actions.push(NoticeAction::MarkAllRead);
         }
         let clear = widgets::link(ui, theme, pos2(card.max.x - 14.0, y + 1.0), Align2::RIGHT_TOP, "Limpar tudo", f);
-        if clear.on_hover_text("Apaga todas as notificações (os pedidos que esperam resposta ficam)").clicked() {
+        if clear.hint("Apaga todas as notificações (os pedidos que esperam resposta ficam)").clicked() {
             actions.push(NoticeAction::Clear);
         }
         y += 18.0 + 8.0;
@@ -132,11 +135,11 @@ fn body(ui: &mut Ui, theme: &Theme, content: &List, actions: &mut Vec<NoticeActi
         let cx = card.center().x;
         let tile = Rect::from_center_size(pos2(cx, y + 22.0 + 20.0), vec2(40.0, 40.0));
         painter.rect_filled(tile, 12.0, solid(theme, "AccentSoft"));
-        painter.text(tile.center(), Align2::CENTER_CENTER, widgets::glyph::CHECK, icon(16.0), solid(theme, "AccentText"));
+        painter.label(tile.center(), Align2::CENTER_CENTER, widgets::glyph::CHECK, icon(16.0), solid(theme, "AccentText"));
         let title_y = tile.max.y + 12.0;
-        painter.text(pos2(cx, title_y), Align2::CENTER_TOP, "Tudo em dia", font(14.0, Weight::SemiBold), solid(theme, "Text"));
+        painter.label(pos2(cx, title_y), Align2::CENTER_TOP, "Tudo em dia", font(14.0, Weight::SemiBold), solid(theme, "Text"));
         let mut job = egui::text::LayoutJob::single_section(
-            "Mensagens, menções, amigos e avisos do ScreenFlow aparecem aqui.".into(),
+            tr("Mensagens, menções, amigos e avisos do ScreenFlow aparecem aqui.").into_owned(),
             egui::TextFormat::simple(font(12.0, Weight::Regular), solid(theme, "TextSubtle")),
         );
         job.wrap.max_width = 300.0;
@@ -168,8 +171,8 @@ fn text_width(row: f32) -> f32 {
 }
 
 fn row_height(ui: &Ui, record: &NotificationRecord, content: &List, text_w: f32) -> f32 {
-    let title = ui.fonts_mut(|f| f.layout(record.title.clone(), font(14.0, Weight::SemiBold), Color32::WHITE, text_w - 60.0)).size().y;
-    let message = if record.body.is_empty() { 0.0 } else { 3.0 + ui.fonts_mut(|f| f.layout(record.body.clone(), font(13.0, Weight::Regular), Color32::WHITE, text_w)).size().y };
+    let title = ui.fonts_mut(|f| f.layout(tr(&record.title).into_owned(), font(14.0, Weight::SemiBold), Color32::WHITE, text_w - 60.0)).size().y;
+    let message = if record.body.is_empty() { 0.0 } else { 3.0 + ui.fonts_mut(|f| f.layout(tr(&record.body).into_owned(), font(13.0, Weight::Regular), Color32::WHITE, text_w)).size().y };
     let tags = record.count > 1 || record.is_pending_critical() || (content.button)(&record.id).is_some();
     (10.0 + title + message + if tags { 6.0 + 18.0 } else { 0.0 } + 10.0).max(10.0 + 36.0 + 10.0)
 }
@@ -187,18 +190,18 @@ fn notice_row(ui: &mut Ui, theme: &Theme, size: egui::Vec2, record: &Notificatio
     }
     let tile = Rect::from_min_size(row.min + vec2(12.0, 10.0), vec2(36.0, 36.0));
     painter.rect_filled(tile, 10.0, solid(theme, "AccentSoft"));
-    painter.text(tile.center(), Align2::CENTER_CENTER, glyph(record.kind), icon(15.0), solid(theme, "AccentText"));
+    painter.label(tile.center(), Align2::CENTER_CENTER, glyph(record.kind), icon(15.0), solid(theme, "AccentText"));
     let x = tile.max.x + 12.0;
     let text_w = text_width(size.x);
     let time = relative_with(record.time, content.now, content.to_local);
     let time_rect = widgets::text(ui, pos2(x + text_w, row.min.y + 10.0 + 1.0), Align2::RIGHT_TOP, &time, font(12.0, Weight::Regular), solid(theme, "TextSubtle"));
-    let title = ui.fonts_mut(|f| f.layout(record.title.clone(), font(14.0, Weight::SemiBold), solid(theme, "Text"), time_rect.min.x - 8.0 - x));
+    let title = ui.fonts_mut(|f| f.layout(tr(&record.title).into_owned(), font(14.0, Weight::SemiBold), solid(theme, "Text"), time_rect.min.x - 8.0 - x));
     let mut y = row.min.y + 10.0;
     let title_h = title.size().y;
     ui.painter().galley(pos2(x, y), title, Color32::PLACEHOLDER);
     y += title_h;
     if !record.body.is_empty() {
-        let message = ui.fonts_mut(|f| f.layout(record.body.clone(), font(13.0, Weight::Regular), solid(theme, "TextMuted"), text_w));
+        let message = ui.fonts_mut(|f| f.layout(tr(&record.body).into_owned(), font(13.0, Weight::Regular), solid(theme, "TextMuted"), text_w));
         y += 3.0;
         let h = message.size().y;
         ui.painter().galley(pos2(x, y), message, Color32::PLACEHOLDER);
@@ -209,9 +212,9 @@ fn notice_row(ui: &mut Ui, theme: &Theme, size: egui::Vec2, record: &Notificatio
         let text = count_text(record.count);
         let w = widgets::text_width(ui, &text, font(12.0, Weight::SemiBold)) + 16.0;
         let pill = Rect::from_min_size(pos2(tag_x, y + 6.0), vec2(w, 18.0));
-        let r = widgets::hit(ui, pill).on_hover_text("Mensagens juntas neste aviso");
+        let r = widgets::hit(ui, pill).hint("Mensagens juntas neste aviso");
         widgets::pill(ui, r.rect, solid(theme, "AccentSoft"), solid(theme, "AccentBorder"));
-        ui.painter().text(pill.center(), Align2::CENTER_CENTER, &text, font(12.0, Weight::SemiBold), solid(theme, "AccentText"));
+        ui.painter().label(pill.center(), Align2::CENTER_CENTER, &text, font(12.0, Weight::SemiBold), solid(theme, "AccentText"));
         tag_x = pill.max.x + 8.0;
     }
     if record.is_pending_critical() {

@@ -1,5 +1,6 @@
 //! A tela "Monitoramento" (`MonitorPage.xaml`): os gráficos dos últimos 90 segundos do que você transmite ou assiste.
 
+use crate::i18n::PainterTr as _;
 use super::settings::SettingsAction;
 use crate::theme::{Theme, tokens};
 use crate::ui::fonts::{Weight, font, icon};
@@ -144,7 +145,7 @@ fn card(ui: &Ui, theme: &Theme, rect: Rect, metric: &Metric) {
     let tile = Rect::from_min_size(inside.min, vec2(34.0, 34.0));
     let ink = solid(theme, if metric.color == "Accent" { "AccentText" } else { metric.color });
     ui.painter().rect_filled(tile, 10.0, solid(theme, &format!("{}Soft", metric.color)));
-    ui.painter().text(tile.center(), Align2::CENTER_CENTER, metric.glyph, icon(15.0), ink);
+    ui.painter().label(tile.center(), Align2::CENTER_CENTER, metric.glyph, icon(15.0), ink);
     let cy = tile.center().y;
     let note = widgets::text(ui, pos2(inside.max.x, cy), Align2::RIGHT_CENTER, &metric.note, font(12.0, Weight::Regular), solid(theme, "TextSubtle"));
     let room = note.min.x - tile.max.x - 20.0;
@@ -261,7 +262,7 @@ fn empty(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, actions: &mut Ve
         if widgets::primary_button(ui, theme, gradients, one, "", 14.0).clicked() {
             actions.push(SettingsAction::OpenTransmit);
         }
-        ui.painter().text(pos2(one.min.x + 30.0, one.center().y), Align2::CENTER_CENTER, "\u{E714}", icon(15.0), solid(theme, "OnAccent"));
+        ui.painter().label(pos2(one.min.x + 30.0, one.center().y), Align2::CENTER_CENTER, "\u{E714}", icon(15.0), solid(theme, "OnAccent"));
         widgets::text(ui, pos2(one.min.x + 47.0, one.center().y), Align2::LEFT_CENTER, "Transmitir", font(14.0, Weight::SemiBold), solid(theme, "OnAccent"));
         let two = Rect::from_min_size(pos2(one.max.x + 10.0, row.min.y), vec2(second, 42.0));
         if form::icon_text_button(ui, theme, two, Some("\u{E768}"), "Assistir").clicked() {

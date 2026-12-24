@@ -1,6 +1,7 @@
 //! "Cargos" de um servidor (`ServerRolesWindow.cs`): o dono, o nome e a foto para todo mundo, os cargos, as pessoas e os
 //! emojis. O que vale vem sempre do servidor; aqui só fica o que ainda está sendo digitado.
 
+use crate::i18n::ResponseTr as _;
 use super::App;
 use super::servers::{colored, limit, segments};
 use super::windows::Window;
@@ -294,7 +295,7 @@ fn check(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, on: bool, enable
         widgets::text(ui, pos2(rect.min.x + 26.0, rect.center().y), Align2::LEFT_CENTER, text, font(13.0, Weight::Regular), solid(theme, "Text"));
         clicked = response.clicked();
         if !hint.is_empty() {
-            response.on_hover_text(hint);
+            response.hint(hint);
         }
     });
     clicked
@@ -314,7 +315,7 @@ fn swatches(ui: &mut Ui, theme: &Theme, current: &mut i32, enabled: bool) {
             *current = *swatch;
         }
         if *swatch == 0 {
-            response.on_hover_text("Sem cor");
+            response.hint("Sem cor");
         }
     }
 }

@@ -1,6 +1,8 @@
 //! A tela "Assistir" (`WatchPage.xaml`): conectar pelo endereço, o que está sendo assistido agora e quem está ao vivo na
 //! rede.
 
+use crate::i18n::ResponseTr as _;
+use crate::i18n::PainterTr as _;
 use crate::theme::{Theme, tokens};
 use crate::ui::fonts::{Weight, font, icon};
 use crate::ui::form::{self, Tile};
@@ -176,10 +178,10 @@ fn connect(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, view: &mut Wat
                     (x, y) = (0.0, y + 38.0);
                 }
                 let r = Rect::from_min_size(origin + vec2(x, y), vec2(w, 30.0));
-                let response = widgets::hit(ui, r).on_hover_text(format!("Conectar em {host}"));
+                let response = widgets::hit(ui, r).hint(format!("Conectar em {host}"));
                 let fill = if response.hovered() { "SurfaceHover" } else { "SurfaceRaised" };
                 ui.painter().rect(r, 15.0, solid(theme, fill), Stroke::new(1.0, solid(theme, "Border")), StrokeKind::Inside);
-                ui.painter().text(r.center(), Align2::CENTER_CENTER, host, font(12.5, Weight::Medium), solid(theme, "TextMuted"));
+                ui.painter().label(r.center(), Align2::CENTER_CENTER, host, font(12.5, Weight::Medium), solid(theme, "TextMuted"));
                 if response.clicked() {
                     actions.push(WatchAction::Connect(host.clone()));
                 }
@@ -205,7 +207,7 @@ fn tips(ui: &mut Ui, theme: &Theme) {
             let (row, _) = ui.allocate_exact_size(vec2(width, (21.0 + lines.height()).max(34.0) + 16.0), Sense::hover());
             form::tile(ui, theme, Rect::from_min_size(row.min, vec2(34.0, 34.0)), tile, "", 14.0, 17.0);
             let number = (i + 1).to_string();
-            ui.painter().text(row.min + vec2(17.0, 17.0), Align2::CENTER_CENTER, number, font(14.0, Weight::Bold), solid(theme, "Text"));
+            ui.painter().label(row.min + vec2(17.0, 17.0), Align2::CENTER_CENTER, number, font(14.0, Weight::Bold), solid(theme, "Text"));
             widgets::text(ui, row.min + vec2(48.0, 0.0), Align2::LEFT_TOP, title, font(14.0, Weight::SemiBold), solid(theme, "Text"));
             lines.paint(ui.painter(), row.min + vec2(48.0, 21.0));
         }
@@ -221,7 +223,7 @@ fn now(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, now: &Now, actions
         let pill = Rect::from_min_size(pos2(row.max.x - 82.0, row.center().y - 13.0), vec2(82.0, 26.0));
         ui.painter().rect_filled(pill, 13.0, solid(theme, "PinkSoft"));
         ui.painter().circle_filled(pos2(pill.min.x + 15.0, pill.center().y), 3.5, solid(theme, "Pink"));
-        ui.painter().text(pos2(pill.min.x + 26.0, pill.center().y), Align2::LEFT_CENTER, "Ao vivo", font(12.0, Weight::SemiBold), solid(theme, "Pink"));
+        ui.painter().label(pos2(pill.min.x + 26.0, pill.center().y), Align2::LEFT_CENTER, "Ao vivo", font(12.0, Weight::SemiBold), solid(theme, "Pink"));
         ui.add_space(20.0);
         title(ui, theme, &now.title, 4.0);
         muted(ui, theme, &now.detail);
@@ -317,9 +319,9 @@ fn session_card(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: Rec
         let r = Rect::from_min_size(pos2(left, y), vec2(widgets::text_width(ui, text, f.clone()) + 24.0 + extra, 26.0));
         ui.painter().rect_filled(r, 13.0, solid(theme, fill));
         if let Some(glyph) = glyph {
-            ui.painter().text(pos2(r.min.x + 18.0, r.center().y), Align2::CENTER_CENTER, glyph, icon(11.0), solid(theme, ink));
+            ui.painter().label(pos2(r.min.x + 18.0, r.center().y), Align2::CENTER_CENTER, glyph, icon(11.0), solid(theme, ink));
         }
-        ui.painter().text(pos2(r.min.x + 12.0 + extra, r.center().y), Align2::LEFT_CENTER, text, f, solid(theme, ink));
+        ui.painter().label(pos2(r.min.x + 12.0 + extra, r.center().y), Align2::LEFT_CENTER, text, f, solid(theme, ink));
         r.max.x + 6.0
     };
     let viewers_w = widgets::text_width(ui, &session.viewers, font(12.0, Weight::SemiBold)) + 24.0;

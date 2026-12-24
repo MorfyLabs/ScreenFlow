@@ -562,7 +562,7 @@ impl App {
         };
         let size = vec2(call_window::WIDTH, self.calls.height);
         let builder = ViewportBuilder::default()
-            .with_title("Chamada · ScreenFlow")
+            .with_title(crate::i18n::tr("Chamada · ScreenFlow").into_owned())
             .with_decorations(false)
             .with_transparent(true)
             .with_resizable(false)

@@ -1,5 +1,7 @@
 //! A festa de música: sem imagem, com quem está tocando, a música de agora, as barras do som e os números da conexão.
 
+use crate::i18n::ResponseTr as _;
+use crate::i18n::PainterTr as _;
 use super::bar::button;
 use super::{Place, Player, stats};
 use crate::theme::{Brush, Shape, Theme};
@@ -38,7 +40,7 @@ impl Player {
         let pill = Rect::from_min_size(area.min, vec2(widgets::text_width(ui, label, f.clone()) + 41.0, 28.0));
         painter.rect(pill, 14.0, solid(theme, "PinkSoft"), Stroke::new(1.0, color(0x66FF5C97)), StrokeKind::Inside);
         painter.circle_filled(pos2(pill.min.x + 16.5, pill.center().y), 3.5, solid(theme, "Pink"));
-        painter.text(pos2(pill.min.x + 28.0, pill.center().y), Align2::LEFT_CENTER, label, f, solid(theme, "Pink"));
+        painter.label(pos2(pill.min.x + 28.0, pill.center().y), Align2::LEFT_CENTER, label, f, solid(theme, "Pink"));
         let mut y = pill.max.y + 18.0;
         let title = widgets::text_trimmed(ui, pos2(area.min.x, y), &self.label, font(46.0, Weight::DisplayBold), solid(theme, "Text"), area.width());
         y = title.max.y + 6.0;
@@ -66,8 +68,8 @@ impl Player {
         for (i, (name, text)) in cells.into_iter().enumerate() {
             let r = Rect::from_min_size(numbers.min + vec2(width * i as f32, 0.0), vec2(width - 14.0, 74.0));
             painter.rect(r, 16.0, color(0xB3101932), Stroke::new(1.0, solid(theme, "CardEdge")), StrokeKind::Inside);
-            painter.text(r.min + vec2(17.0, 13.0), Align2::LEFT_TOP, name, font(12.0, Weight::Regular), solid(theme, "TextSubtle"));
-            painter.text(r.min + vec2(17.0, 32.0), Align2::LEFT_TOP, text, font(20.0, Weight::DisplayBold), solid(theme, "Text"));
+            painter.label(r.min + vec2(17.0, 13.0), Align2::LEFT_TOP, name, font(12.0, Weight::Regular), solid(theme, "TextSubtle"));
+            painter.label(r.min + vec2(17.0, 32.0), Align2::LEFT_TOP, text, font(20.0, Weight::DisplayBold), solid(theme, "Text"));
         }
         let room = Rect::from_min_max(pos2(area.min.x, y + 36.0), pos2(area.max.x, numbers.min.y - 28.0));
         if room.height() > 40.0 {
@@ -94,7 +96,7 @@ impl Player {
                 painter.add(egui::epaint::RectShape::filled(cover, 13.0, Color32::WHITE).with_texture(texture, uv));
             }
             None => {
-                painter.text(cover.center(), Align2::CENTER_CENTER, "\u{E8D6}", icon(26.0), solid(theme, "OnAccent"));
+                painter.label(cover.center(), Align2::CENTER_CENTER, "\u{E8D6}", icon(26.0), solid(theme, "OnAccent"));
             }
         }
         let controls = self.remote.can_control_media;
@@ -121,8 +123,8 @@ impl Player {
                 self.media_command(MediaCommand::NEXT);
             }
             let (glyph, tip) = self.play_look();
-            let clicked = widgets::primary_button(ui, theme, gradients, play, "", 14.0).on_hover_text(tip).clicked();
-            painter.text(play.center(), Align2::CENTER_CENTER, glyph, icon(16.0), solid(theme, "OnAccent"));
+            let clicked = widgets::primary_button(ui, theme, gradients, play, "", 14.0).hint(tip).clicked();
+            painter.label(play.center(), Align2::CENTER_CENTER, glyph, icon(16.0), solid(theme, "OnAccent"));
             if clicked && self.media.can_play_pause {
                 self.media_command(MediaCommand::PLAY_PAUSE);
             }

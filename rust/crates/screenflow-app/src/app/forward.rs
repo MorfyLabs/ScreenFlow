@@ -1,6 +1,7 @@
 //! Encaminhar uma mensagem para outras conversas. O conteúdo é mandado de novo pelo caminho normal de cada destino (nas
 //! privadas, cifrado com uma chave nova), sem a citação e sem dizer de quem nem de onde era.
 
+use crate::i18n::PainterTr as _;
 use super::App;
 use super::files::PendingFile;
 use super::windows::Window;
@@ -292,7 +293,7 @@ fn destination_row(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, destin
     widgets::text_trimmed(ui, pos2(x, rect.center().y - 17.0), &destination.name, font(14.0, Weight::SemiBold), solid(theme, "Text"), room);
     widgets::text_trimmed(ui, pos2(x, rect.center().y + 2.0), &destination.detail, font(12.0, Weight::Regular), solid(theme, "TextSubtle"), room);
     if picked {
-        ui.painter().text(pos2(rect.max.x - 20.0, rect.center().y), Align2::CENTER_CENTER, "\u{E73E}", icon(14.0), solid(theme, "AccentText"));
+        ui.painter().label(pos2(rect.max.x - 20.0, rect.center().y), Align2::CENTER_CENTER, "\u{E73E}", icon(14.0), solid(theme, "AccentText"));
     }
     response.clicked()
 }

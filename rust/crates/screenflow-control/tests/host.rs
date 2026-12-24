@@ -187,6 +187,7 @@ fn relative_movement_stays_inside_what_is_shared() {
 #[derive(Clone, Default)]
 struct Separate {
     real: Arc<Mutex<Vec<RemoteInputEvent>>>,
+    #[allow(clippy::type_complexity)]
     mice: Arc<Mutex<Vec<(Uuid, (u16, u16), VirtualMouse)>>>,
 }
 

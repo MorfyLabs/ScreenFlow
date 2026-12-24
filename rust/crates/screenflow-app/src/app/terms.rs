@@ -12,6 +12,7 @@ use std::path::Path;
 pub(crate) const TERMS_VERSION: i32 = 1;
 pub const TERMS_URL: &str = "https://github.com/MorfyLabs/ScreenFlow/blob/main/TERMOS.md";
 const TEXT: &str = include_str!("../../../../../TERMOS.md");
+const TEXT_EN: &str = include_str!("../../../../../TERMS.md");
 
 /// O aceite feito no instalador (o arquivo é apagado depois de lido).
 pub(crate) fn accepted_in_installer(data: &Path) -> i32 {
@@ -37,7 +38,8 @@ impl App {
         };
         let answer = self.shell.overlay(ui, |ui, theme: &Theme, gradients| {
             dialog::window(ui, theme, gradients, &head, true, |ui, _| {
-                for paragraph in TEXT.trim_start_matches('\u{feff}').replace("\r\n", "\n").split("\n\n").map(str::trim).filter(|p| !p.is_empty()) {
+                let text = if crate::i18n::english() { TEXT_EN } else { TEXT };
+                for paragraph in text.trim_start_matches('\u{feff}').replace("\r\n", "\n").split("\n\n").map(str::trim).filter(|p| !p.is_empty()) {
                     form::paragraph(ui, paragraph, font(13.0, Weight::Regular), solid(theme, "Text"), 19.0);
                     ui.add_space(10.0);
                 }

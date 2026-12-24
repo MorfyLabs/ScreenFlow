@@ -798,7 +798,7 @@ impl App {
         for watched in players.iter_mut().filter(|w| w.window) {
             let silent = if watched.player.silent && !watched.player.is_self { " (sem som)" } else { "" };
             let title = format!("{}{silent} · ScreenFlow", watched.player.label);
-            let mut builder = ViewportBuilder::default().with_title(title).with_inner_size(vec2(1280.0, 760.0)).with_min_inner_size(vec2(640.0, 400.0));
+            let mut builder = ViewportBuilder::default().with_title(crate::i18n::tr(&title).into_owned()).with_inner_size(vec2(1280.0, 760.0)).with_min_inner_size(vec2(640.0, 400.0));
             builder = builder.with_icon(icon.clone());
             let (id, fullscreen) = (watched.id, watched.window_fullscreen);
             ctx.show_viewport_immediate(viewport(id), builder, |ui, _| {

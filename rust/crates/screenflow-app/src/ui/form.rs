@@ -2,6 +2,8 @@
 //! o título, o rótulo, a lista de escolher (`ComboBox`), a chave (`Switch`), o campo de texto e a legenda. Cada um ocupa
 //! a largura toda da coluna e desce o cursor do `Ui`, com as mesmas margens do XAML.
 
+use crate::i18n::tr;
+use crate::i18n::PainterTr as _;
 use super::fonts::{Weight, font, icon};
 use super::paint::Gradients;
 use super::widgets::{self, Lines, Wrap, solid};
@@ -42,7 +44,7 @@ impl Tile {
 pub fn tile(ui: &Ui, theme: &Theme, rect: Rect, kind: Tile, g: &str, size: f32, radius: f32) {
     let (fill, border, ink) = kind.keys();
     ui.painter().rect(rect, radius, solid(theme, fill), Stroke::new(1.0, solid(theme, border)), egui::StrokeKind::Inside);
-    ui.painter().text(rect.center(), Align2::CENTER_CENTER, g, icon(size), solid(theme, ink));
+    ui.painter().label(rect.center(), Align2::CENTER_CENTER, g, icon(size), solid(theme, ink));
 }
 
 /// Um cartão (`Card`): o vidro com a borda em degradê em volta do que `body` desenhar, com 24 de margem por dentro da
@@ -66,7 +68,7 @@ pub fn card(ui: &mut Ui, theme: &Theme, bottom_gap: f32, body: impl FnOnce(&mut 
 /// O topo de um cartão: o ícone de 38, o título (`Heading`) e a legenda, com 20 embaixo.
 pub fn card_header(ui: &mut Ui, theme: &Theme, kind: Tile, g: &str, title: &str, caption: &str) {
     let width = ui.available_width();
-    let caption_g = ui.fonts_mut(|f| f.layout(caption.to_string(), font(tokens::FONT_SIZE_CAPTION, Weight::Regular), solid(theme, "TextSubtle"), width - 52.0));
+    let caption_g = ui.fonts_mut(|f| f.layout(tr(caption).into_owned(), font(tokens::FONT_SIZE_CAPTION, Weight::Regular), solid(theme, "TextSubtle"), width - 52.0));
     let height = (22.0 + caption_g.size().y).max(38.0);
     let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
     let icon_rect = Rect::from_min_size(pos2(rect.min.x, rect.center().y - 19.0), vec2(38.0, 38.0));
@@ -221,7 +223,7 @@ fn combo_look(ui: &mut Ui, theme: &Theme, rect: Rect, id: &str, selected: usize,
                         let ink = if i == selected { solid(theme, "AccentText") } else { solid(theme, "Text") };
                         widgets::text_trimmed(area, pos2(item.min.x + 12.0, item.center().y - 9.0), option, font(14.0, Weight::Medium), ink, item.width() - 44.0);
                         if i == selected {
-                            area.painter().text(pos2(item.max.x - 16.0, item.center().y), Align2::CENTER_CENTER, widgets::glyph::CHECK, icon(12.0), ink);
+                            area.painter().label(pos2(item.max.x - 16.0, item.center().y), Align2::CENTER_CENTER, widgets::glyph::CHECK, icon(12.0), ink);
                         }
                         if r.clicked() {
                             picked = Some(i);
@@ -369,7 +371,7 @@ pub fn key_cap(ui: &Ui, theme: &Theme, left: Pos2, height: f32, text: &str) -> f
     let rect = Rect::from_min_size(left, vec2(width, height));
     ui.painter().rect_filled(rect, 6.0, solid(theme, "BorderStrong"));
     ui.painter().rect_filled(Rect::from_min_max(rect.min + vec2(1.0, 1.0), rect.max - vec2(1.0, 2.0)), 5.0, solid(theme, "SurfaceRaised"));
-    ui.painter().text(rect.center() - vec2(0.0, 0.5), Align2::CENTER_CENTER, text, mono, solid(theme, "Text"));
+    ui.painter().label(rect.center() - vec2(0.0, 0.5), Align2::CENTER_CENTER, text, mono, solid(theme, "Text"));
     width + 6.0
 }
 
@@ -402,10 +404,10 @@ pub fn icon_text_button(ui: &mut Ui, theme: &Theme, rect: Rect, glyph: Option<&s
     let total = text_w + if glyph.is_some() { 22.0 } else { 0.0 };
     let mut x = rect.center().x - total / 2.0;
     if let Some(g) = glyph {
-        ui.painter().text(pos2(x, rect.center().y), Align2::LEFT_CENTER, g, icon(14.0), ink);
+        ui.painter().label(pos2(x, rect.center().y), Align2::LEFT_CENTER, g, icon(14.0), ink);
         x += 22.0;
     }
-    ui.painter().text(pos2(x, rect.center().y), Align2::LEFT_CENTER, label, font(14.0, Weight::SemiBold), ink);
+    ui.painter().label(pos2(x, rect.center().y), Align2::LEFT_CENTER, label, font(14.0, Weight::SemiBold), ink);
     response
 }
 

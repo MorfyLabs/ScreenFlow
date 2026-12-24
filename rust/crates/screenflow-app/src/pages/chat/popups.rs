@@ -1,5 +1,6 @@
 //! O que abre em cima da caixa de escrever: a lista de quem dá para chamar com @ e os emojis do servidor.
 
+use crate::i18n::ResponseTr as _;
 use crate::model::{ChatView, EmojiChoice};
 use crate::theme::Theme;
 use crate::ui::fonts::{Weight, font};
@@ -184,7 +185,7 @@ pub(super) fn show(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, chat: 
 
 /// Um emoji do servidor numa grade: a imagem ou, enquanto ela não chega, o nome.
 pub(crate) fn emoji_button(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect, emoji: &EmojiChoice) -> bool {
-    let response = widgets::hit(ui, rect).on_hover_text(&emoji.code);
+    let response = widgets::hit(ui, rect).hint(&emoji.code);
     if response.hovered() {
         ui.painter().rect_filled(rect, 10.0, solid(theme, "SurfaceHover"));
     }

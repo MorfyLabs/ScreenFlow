@@ -1,6 +1,8 @@
 //! A imagem do chat em tela cheia (`ChatImageViewerWindow`): zoom na roda do mouse, arrastar, a anterior e a próxima do
 //! mesmo canal, copiar e salvar.
 
+use crate::i18n::ResponseTr as _;
+use crate::i18n::PainterTr as _;
 use super::App;
 use super::chat::Shown;
 use super::windows::Window;
@@ -186,25 +188,25 @@ impl Viewer {
             rect
         };
         let save = slot(widgets::button_width(ui, "Salvar", 14.0, 16.0));
-        if widgets::primary_button(ui, theme, gradients, save, "Salvar", 14.0).on_hover_text("Salvar imagem (Ctrl+S)").clicked() {
+        if widgets::primary_button(ui, theme, gradients, save, "Salvar", 14.0).hint("Salvar imagem (Ctrl+S)").clicked() {
             act = Some(Do::Save);
         }
         let copy = slot(widgets::button_width(ui, "Copiar", 14.0, 12.0));
-        if widgets::ghost_button(ui, theme, copy, "Copiar", 14.0).on_hover_text("Copiar imagem (Ctrl+C)").clicked() {
+        if widgets::ghost_button(ui, theme, copy, "Copiar", 14.0).hint("Copiar imagem (Ctrl+C)").clicked() {
             act = Some(Do::Copy);
         }
         let fit = slot(widgets::button_width(ui, "Ajustar", 14.0, 12.0));
-        if widgets::ghost_button(ui, theme, fit, "Ajustar", 14.0).on_hover_text("Ajustar à janela").clicked() {
+        if widgets::ghost_button(ui, theme, fit, "Ajustar", 14.0).hint("Ajustar à janela").clicked() {
             (self.zoom, self.pan) = (1.0, Vec2::ZERO);
         }
         let plus = slot(36.0);
-        if widgets::ghost_button(ui, theme, plus, "+", 18.0).on_hover_text("Aumentar zoom").clicked() {
+        if widgets::ghost_button(ui, theme, plus, "+", 18.0).hint("Aumentar zoom").clicked() {
             self.set_zoom(self.zoom * STEP, Vec2::ZERO);
         }
         let label = slot(48.0);
         widgets::text(ui, label.center(), Align2::CENTER_CENTER, &format!("{:.0}%", self.zoom * 100.0), font(14.0, Weight::Regular), solid(theme, "Text"));
         let minus = slot(36.0);
-        if widgets::ghost_button(ui, theme, minus, "−", 20.0).on_hover_text("Diminuir zoom").clicked() {
+        if widgets::ghost_button(ui, theme, minus, "−", 20.0).hint("Diminuir zoom").clicked() {
             self.set_zoom(self.zoom / STEP, Vec2::ZERO);
         }
         let item = &self.items[self.index];
@@ -258,10 +260,10 @@ impl Viewer {
 }
 
 fn arrow(ui: &mut Ui, theme: &Theme, rect: Rect, label: &str, tip: &str) -> bool {
-    let response = widgets::hit(ui, rect).on_hover_text(tip);
+    let response = widgets::hit(ui, rect).hint(tip);
     let (fill, border) = if response.hovered() { (color(0xE31D2945), solid(theme, "Accent")) } else { (color(0xB30B1224), color(0x55FFFFFF)) };
     ui.painter().rect(rect, 14.0, fill, Stroke::new(1.0, border), egui::StrokeKind::Inside);
-    ui.painter().text(rect.center() - vec2(0.0, 3.0), Align2::CENTER_CENTER, label, font(36.0, Weight::Regular), Color32::WHITE);
+    ui.painter().label(rect.center() - vec2(0.0, 3.0), Align2::CENTER_CENTER, label, font(36.0, Weight::Regular), Color32::WHITE);
     response.clicked()
 }
 

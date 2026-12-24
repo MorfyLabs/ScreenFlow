@@ -1,7 +1,9 @@
 //! Uma mensagem da conversa: quem mandou, a resposta, o texto com os links, a imagem, o convite e as reações.
 
+use crate::i18n::ResponseTr as _;
+use crate::i18n::PainterTr as _;
 use super::file::FileBox;
-use super::{ChatAction, FileAct, StickerAct, VoiceAct, delivery_text, g, layout, sticker, strips, voice};
+use super::{ChatAction, FileAct, StickerAct, VoiceAct, delivery_text, g, layout_raw, sticker, strips, voice};
 use crate::model::{EmbedCard, Message, Reaction, TextPart};
 use crate::sticker_art::ArtLook;
 use crate::theme::{Theme, tokens};
@@ -42,7 +44,7 @@ impl Body {
         let f = font(tokens::FONT_SIZE_BODY, Weight::Regular);
         let ink = solid(theme, "Text");
         if message.parts.is_empty() {
-            return Some(Body { galley: layout(ui, &message.body, f, ink, width), links: Vec::new(), emojis: Vec::new() });
+            return Some(Body { galley: layout_raw(ui, &message.body, f, ink, width), links: Vec::new(), emojis: Vec::new() });
         }
         let mut job = LayoutJob::default();
         job.wrap.max_width = width.max(1.0);
@@ -91,7 +93,7 @@ impl Body {
             if response.clicked() {
                 actions.push(ChatAction::OpenLink(url.clone()));
             }
-            response = response.on_hover_text(link_tip(&url));
+            response = response.hint(link_tip(&url));
         }
         response
     }
@@ -159,7 +161,7 @@ fn chips_height(chips: &[Chip]) -> f32 {
 fn show_chip(ui: &mut Ui, theme: &Theme, at: Pos2, chip: &Chip) -> bool {
     let rect = chip.rect.translate(at.to_vec2());
     let mine = chip.reaction.mine;
-    let response = widgets::hit(ui, rect).on_hover_text(if mine { "Você reagiu. Clique para tirar." } else { "Clique para reagir também." });
+    let response = widgets::hit(ui, rect).hint(if mine { "Você reagiu. Clique para tirar." } else { "Clique para reagir também." });
     let (fill, border, ink) = match (mine, response.hovered()) {
         (true, _) => ("AccentSoft", "Accent", "AccentText"),
         (false, true) => ("SurfaceHover", "BorderStrong", "Text"),
@@ -325,7 +327,7 @@ pub(super) fn show(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: 
         let cy = y + 8.0;
         let m = widgets::text(ui, pos2(left, cy), Align2::LEFT_CENTER, mark, icon(11.0), solid(theme, "TextSubtle"));
         let t = widgets::text(ui, pos2(m.max.x + 6.0, cy), Align2::LEFT_CENTER, label, font(11.5, Weight::Regular), solid(theme, "TextSubtle"));
-        widgets::hit(ui, m.union(t)).on_hover_text(hint);
+        widgets::hit(ui, m.union(t)).hint(hint);
         y += 20.0;
     }
     for chip in &chips {
@@ -367,14 +369,14 @@ fn header(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, at: Pos2, messa
         let pill = Rect::from_min_size(pos2(x + 8.0, name.center().y - 7.0), vec2(w, 14.0));
         let ink = message.name_color.map_or_else(|| solid(theme, "AccentText"), |color| color.ink(theme));
         ui.painter().rect_filled(pill, 4.0, ink.gamma_multiply(0.16));
-        ui.painter().text(pill.center(), Align2::CENTER_CENTER, &message.role_tag, f, ink);
+        ui.painter().label(pill.center(), Align2::CENTER_CENTER, &message.role_tag, f, ink);
         x = pill.max.x;
     }
     let time = widgets::text(ui, pos2(x + 9.0, name.center().y + 1.0), Align2::LEFT_CENTER, &message.time_text, font(tokens::FONT_SIZE_CAPTION, Weight::Regular), solid(theme, "TextSubtle"));
-    widgets::hit(ui, time).on_hover_text(&message.full_time);
+    widgets::hit(ui, time).hint(&message.full_time);
     if message.pinned {
         let pin = widgets::text(ui, pos2(time.max.x + 8.0, name.center().y + 1.0), Align2::LEFT_CENTER, g::PIN, icon(11.0), solid(theme, "AccentText"));
-        widgets::hit(ui, pin).on_hover_text("Fixada");
+        widgets::hit(ui, pin).hint("Fixada");
     }
 }
 
@@ -387,7 +389,7 @@ fn quote(ui: &mut Ui, theme: &Theme, room: Rect, author: &str, snippet: &str) ->
     ui.painter().rect_filled(Rect::from_min_size(quote.min, vec2(3.0, quote.height())), egui::CornerRadius { nw: 6, sw: 6, ne: 0, se: 0 }, solid(theme, "AccentBorder"));
     widgets::text_trimmed(ui, quote.min + vec2(10.0, 5.0), author, author_font, solid(theme, "AccentText"), w - 22.0);
     widgets::text_trimmed(ui, quote.min + vec2(10.0, 22.0), snippet, snippet_font, solid(theme, "TextSubtle"), w - 22.0);
-    widgets::hit(ui, quote).on_hover_text("Ir até a mensagem respondida").clicked()
+    widgets::hit(ui, quote).hint("Ir até a mensagem respondida").clicked()
 }
 
 /// O tamanho do cartão de um link, ou do player com a barra dele.
@@ -416,7 +418,7 @@ fn embed(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, card: Rect, embe
     widgets::text_trimmed(ui, pos2(x, card.center().y - 19.0), embed.info.title, font(14.0, Weight::SemiBold), solid(theme, "Text"), room);
     let hint = format!("{} · toque para assistir aqui, sem sair do ScreenFlow", embed.info.provider);
     let line = widgets::text_trimmed(ui, pos2(x, card.center().y + 2.0), &hint, font(tokens::FONT_SIZE_CAPTION, Weight::Regular), solid(theme, "TextSubtle"), room);
-    widgets::hit(ui, line).on_hover_text(&hint);
+    widgets::hit(ui, line).hint(&hint);
     widgets::primary_button(ui, theme, gradients, button, label, 12.5).clicked()
 }
 
@@ -455,7 +457,7 @@ fn invite(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, card: Rect, tit
     let x = tile.max.x + 12.0;
     let room = button.min.x - 12.0 - x;
     let name = widgets::text_trimmed(ui, pos2(x, card.center().y - 19.0), title, font(14.0, Weight::SemiBold), solid(theme, "Text"), room);
-    widgets::hit(ui, name).on_hover_text(title);
+    widgets::hit(ui, name).hint(title);
     widgets::text_trimmed(ui, pos2(x, card.center().y + 2.0), "Convite de servidor do ScreenFlow", font(tokens::FONT_SIZE_CAPTION, Weight::Regular), solid(theme, "TextSubtle"), room);
     widgets::primary_button(ui, theme, gradients, button, label, 12.5).clicked()
 }
@@ -471,7 +473,7 @@ pub(crate) fn gif_frame(ui: &Ui, gradients: &mut Gradients, share: &str) -> Opti
 }
 
 fn picture(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect, message: &Message, actions: &mut Vec<ChatAction>) {
-    let response = widgets::hit(ui, rect).on_hover_text(&message.image_info).on_hover_cursor(CursorIcon::PointingHand);
+    let response = widgets::hit(ui, rect).hint(&message.image_info).on_hover_cursor(CursorIcon::PointingHand);
     ui.painter().rect(rect, 12.0, solid(theme, "SurfaceSunken"), Stroke::new(1.0, solid(theme, "Border")), egui::StrokeKind::Inside);
     let subtle = solid(theme, "TextSubtle");
     let caption = font(tokens::FONT_SIZE_CAPTION, Weight::Regular);
@@ -490,13 +492,13 @@ fn picture(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect, me
             Gradients::cover(ui.painter(), texture, size, rect, 12.0);
             if let Some(video) = message.file.as_ref().filter(|file| file.video) {
                 ui.painter().circle_filled(rect.center(), 27.0, Color32::from_black_alpha(0xA6));
-                ui.painter().text(rect.center() + vec2(1.0, 0.0), Align2::CENTER_CENTER, "\u{E768}", icon(20.0), Color32::WHITE);
+                ui.painter().label(rect.center() + vec2(1.0, 0.0), Align2::CENTER_CENTER, "\u{E768}", icon(20.0), Color32::WHITE);
                 if !video.duration.is_empty() {
                     let f = font(11.5, Weight::SemiBold);
                     let w = widgets::text_width(ui, &video.duration, f.clone()) + 14.0;
                     let tag = Rect::from_min_size(rect.max - vec2(8.0 + w, 8.0 + 20.0), vec2(w, 20.0));
                     ui.painter().rect_filled(tag, 6.0, Color32::from_black_alpha(0xA6));
-                    ui.painter().text(tag.center(), Align2::CENTER_CENTER, &video.duration, f, Color32::WHITE);
+                    ui.painter().label(tag.center(), Align2::CENTER_CENTER, &video.duration, f, Color32::WHITE);
                 }
                 if response.clicked() {
                     actions.push(ChatAction::File(video.file.share.clone(), FileAct::Play));
@@ -507,14 +509,14 @@ fn picture(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect, me
         }
         Look::Loading => {
             let small = rect.width() < 130.0 || rect.height() < 70.0;
-            ui.painter().text(rect.center() - vec2(0.0, if small { 0.0 } else { 12.0 }), Align2::CENTER_CENTER, "\u{EB9F}", icon(22.0), subtle);
+            ui.painter().label(rect.center() - vec2(0.0, if small { 0.0 } else { 12.0 }), Align2::CENTER_CENTER, "\u{EB9F}", icon(22.0), subtle);
             if !small {
-                ui.painter().text(rect.center() + vec2(0.0, 16.0), Align2::CENTER_CENTER, "Baixando a imagem…", caption, subtle);
+                ui.painter().label(rect.center() + vec2(0.0, 16.0), Align2::CENTER_CENTER, "Baixando a imagem…", caption, subtle);
             }
         }
         Look::Failed => {
             let label = "Tentar de novo";
-            ui.painter().text(rect.center() - vec2(0.0, 18.0), Align2::CENTER_CENTER, "A imagem não chegou.", caption, subtle);
+            ui.painter().label(rect.center() - vec2(0.0, 18.0), Align2::CENTER_CENTER, "A imagem não chegou.", caption, subtle);
             let w = widgets::button_width(ui, label, 12.5, 12.0);
             if widgets::button(ui, theme, Rect::from_center_size(rect.center() + vec2(0.0, 12.0), vec2(w, 30.0)), label, 12.5).clicked() {
                 actions.push(ChatAction::RetryImage(message.image_id.clone()));

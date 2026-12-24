@@ -346,7 +346,7 @@ impl App {
     // ───────────────────────── Diagnóstico ─────────────────────────
 
     pub(super) fn diagnostics_text(&self) -> String {
-        if self.setup.text.is_empty() { "Carregando…".into() } else { self.setup.text.clone() }
+        if self.setup.text.is_empty() { crate::i18n::tr("Carregando…").into_owned() } else { self.setup.text.clone() }
     }
 
     /// Escreve o diagnóstico; `refresh`: detecta o hardware de novo antes.

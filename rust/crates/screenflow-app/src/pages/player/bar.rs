@@ -1,6 +1,8 @@
 //! A barra de controles do player: some sozinha com o mouse parado, encolhe para caber num quadro estreito e some se nem
 //! encolhida couber. Cada parte tem largura fixa, menos o nome da música, que usa o espaço que sobra.
 
+use crate::i18n::ResponseTr as _;
+use crate::i18n::PainterTr as _;
 use super::popups::{Apps, Quality};
 use super::{HIDE_AFTER, HINT_STAYS, MENU_STAYS, Place, Player, PlayerAction, Popup};
 use crate::theme::Theme;
@@ -50,24 +52,24 @@ pub(super) fn clock(seconds: f64) -> String {
 
 /// Um botão redondo de ícone no tamanho da barra.
 pub(super) fn button(ui: &Ui, theme: &Theme, rect: Rect, (glyph, size): (&str, f32), tip: &str, ink: Option<&str>, on: bool) -> bool {
-    let response = widgets::hit(ui, rect).on_hover_text(tip);
+    let response = widgets::hit(ui, rect).hint(tip);
     if response.hovered() && on {
         ui.painter().rect_filled(rect, 10.0, solid(theme, "SurfaceHover"));
     }
     let ink = solid(theme, ink.unwrap_or(if response.hovered() { "Text" } else { "TextMuted" }));
-    ui.painter().text(rect.center(), Align2::CENTER_CENTER, glyph, icon(size), if on { ink } else { ink.gamma_multiply(0.45) });
+    ui.painter().label(rect.center(), Align2::CENTER_CENTER, glyph, icon(size), if on { ink } else { ink.gamma_multiply(0.45) });
     on && response.clicked()
 }
 
 /// Um interruptor com nome, do menu do controle: "Mouse: sim" / "Mouse: não".
 fn switch(ui: &Ui, theme: &Theme, rect: Rect, name: &str, on: bool, scale: f32, tip: &str) -> bool {
     let r = Rect::from_center_size(rect.center(), vec2(rect.width(), 30.0 * scale));
-    let response = widgets::hit(ui, r).on_hover_text(tip);
+    let response = widgets::hit(ui, r).hint(tip);
     let fill = if response.hovered() { "SurfaceHover" } else { "SurfaceRaised" };
     ui.painter().rect(r, 15.0 * scale, solid(theme, fill), Stroke::new(1.0, solid(theme, "Border")), StrokeKind::Inside);
     let text = format!("{name}: {}", if on { "sim" } else { "não" });
     let ink = solid(theme, if on { "AccentText" } else { "Amber" });
-    ui.painter().text(r.center(), Align2::CENTER_CENTER, text, font(12.0 * scale, Weight::SemiBold), ink);
+    ui.painter().label(r.center(), Align2::CENTER_CENTER, text, font(12.0 * scale, Weight::SemiBold), ink);
     response.clicked()
 }
 
@@ -81,17 +83,17 @@ fn control_reminder(ui: &Ui, rect: Rect) {
     let size = vec2(widgets::text_width(ui, text, f.clone()) + 18.0, 22.0);
     let card = Rect::from_min_size(rect.max - size - vec2(10.0, 10.0), size);
     ui.painter().rect_filled(card, 11.0, color(0x470B1224));
-    ui.painter().text(card.center(), Align2::CENTER_CENTER, text, f, color(0x8CFFFFFF));
+    ui.painter().label(card.center(), Align2::CENTER_CENTER, text, f, color(0x8CFFFFFF));
 }
 
 /// "−10" e "+10".
 fn skip_button(ui: &Ui, theme: &Theme, rect: Rect, label: &str, tip: &str, on: bool, size: f32) -> bool {
-    let response = widgets::hit(ui, rect).on_hover_text(tip);
+    let response = widgets::hit(ui, rect).hint(tip);
     if response.hovered() && on {
         ui.painter().rect_filled(rect, 10.0, solid(theme, "SurfaceHover"));
     }
     let ink = solid(theme, if response.hovered() { "Text" } else { "TextMuted" });
-    ui.painter().text(rect.center(), Align2::CENTER_CENTER, label, font(size, Weight::SemiBold), if on { ink } else { ink.gamma_multiply(0.45) });
+    ui.painter().label(rect.center(), Align2::CENTER_CENTER, label, font(size, Weight::SemiBold), if on { ink } else { ink.gamma_multiply(0.45) });
     on && response.clicked()
 }
 
@@ -133,7 +135,7 @@ impl Player {
                     let size = vec2(widgets::text_width(ui, text, font(12.0, Weight::Regular)) + 24.0, 28.0);
                     let card = Rect::from_center_size(pos2(rect.center().x, rect.min.y + 26.0), size);
                     ui.painter().rect_filled(card, 14.0, color(0x8C0B1224));
-                    ui.painter().text(card.center(), egui::Align2::CENTER_CENTER, text, font(12.0, Weight::Regular), egui::Color32::WHITE);
+                    ui.painter().label(card.center(), egui::Align2::CENTER_CENTER, text, font(12.0, Weight::Regular), egui::Color32::WHITE);
                     ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(HINT_STAYS - (time - since)));
                 } else if place.fullscreen && over {
                     ui.ctx().set_cursor_icon(CursorIcon::None);
@@ -309,10 +311,10 @@ impl Player {
                 }
                 Part::Quality => {
                     let r = Rect::from_center_size(square.center(), vec2(square.width(), 32.0 * scale));
-                    let response = widgets::hit(ui, r).on_hover_text("Trocar a qualidade da transmissão (vale para todo mundo)");
+                    let response = widgets::hit(ui, r).hint("Trocar a qualidade da transmissão (vale para todo mundo)");
                     let fill = if response.hovered() { "SurfaceHover" } else { "SurfaceRaised" };
                     ui.painter().rect(r, 15.0 * scale, solid(theme, fill), Stroke::new(1.0, solid(theme, "Border")), StrokeKind::Inside);
-                    ui.painter().text(pos2(r.min.x + 19.0 * scale, middle), Align2::CENTER_CENTER, "\u{E7F4}", icon(13.0 * scale), solid(theme, "TextMuted"));
+                    ui.painter().label(pos2(r.min.x + 19.0 * scale, middle), Align2::CENTER_CENTER, "\u{E7F4}", icon(13.0 * scale), solid(theme, "TextMuted"));
                     let text = self.quality_text();
                     widgets::text_trimmed(ui, pos2(r.min.x + 33.0 * scale, middle - 9.0 * scale), &text, font(12.5 * scale, Weight::Medium), solid(theme, "Text"), 104.0 * scale);
                     if response.clicked() {
@@ -503,7 +505,7 @@ impl Player {
             let ink = if self.seek.phase == SeekPhase::Failed { "Warning" } else { "AccentText" };
             let text = widgets::text(ui, pos2(status_left, row.center().y), Align2::LEFT_CENTER, status, font(11.5 * scale, Weight::SemiBold), solid(theme, ink));
             if let Some(note) = note {
-                ui.interact(text, ui.scope_id().with("estado da busca"), Sense::hover()).on_hover_text(note);
+                ui.interact(text, ui.scope_id().with("estado da busca"), Sense::hover()).hint(note);
             }
         }
         let bar = Rect::from_min_max(pos2(back.max.x + 62.0 * scale, row.min.y), pos2(status_left - 62.0 * scale, row.max.y));
@@ -522,7 +524,7 @@ impl Player {
         if let Some(why) = self.seek_problem() {
             let y = rect.center().y - 8.0 * scale;
             let text = widgets::text_trimmed(ui, pos2(rect.min.x, y), why, font(11.5 * scale, Weight::Regular), solid(theme, "TextMuted"), rect.width());
-            ui.interact(text, ui.scope_id().with("por que não busca"), Sense::hover()).on_hover_text(why);
+            ui.interact(text, ui.scope_id().with("por que não busca"), Sense::hover()).hint(why);
             return position;
         }
         let range = self.seek_range();

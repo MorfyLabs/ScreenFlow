@@ -1,5 +1,7 @@
 //! O cartão de um arquivo do chat: o que ele é, como está o download e o que dá para fazer.
 
+use crate::i18n::ResponseTr as _;
+use crate::i18n::PainterTr as _;
 use super::{ChatAction, FileAct, strips};
 use crate::model::FileCard;
 use crate::theme::{Theme, tokens};
@@ -68,7 +70,7 @@ impl<'a> FileBox<'a> {
             let label = "Importar figurinhas";
             let w = widgets::button_width(ui, label, 12.5, 12.0);
             let button = Rect::from_min_size(pos2(right - w, cy - 15.0), vec2(w, 30.0));
-            if widgets::button(ui, theme, button, label, 12.5).on_hover_text("Põe o pacote nas suas figurinhas (as que você já tem não repetem)").clicked() {
+            if widgets::button(ui, theme, button, label, 12.5).hint("Põe o pacote nas suas figurinhas (as que você já tem não repetem)").clicked() {
                 act(FileAct::Import);
             }
             right -= w + 6.0;
@@ -76,13 +78,13 @@ impl<'a> FileBox<'a> {
         let x = tile.max.x + 12.0;
         let room = right - 8.0 - x;
         let name = widgets::text_trimmed(ui, pos2(x, cy - 19.0), &card.file.name, font(14.0, Weight::SemiBold), solid(theme, "Text"), room);
-        widgets::hit(ui, name).on_hover_text(&card.file.name);
+        widgets::hit(ui, name).hint(&card.file.name);
         let summary = widgets::text_trimmed(ui, pos2(x, cy + 2.0), &card.summary, font(tokens::FONT_SIZE_CAPTION, Weight::Regular), solid(theme, "TextSubtle"), room);
         if card.verified && summary.max.x + 80.0 < right {
-            let mark = ui.painter().text(pos2(summary.max.x + 8.0, summary.center().y), Align2::LEFT_CENTER, "\u{E73E}", icon(11.0), solid(theme, "Success"));
+            let mark = ui.painter().label(pos2(summary.max.x + 8.0, summary.center().y), Align2::LEFT_CENTER, "\u{E73E}", icon(11.0), solid(theme, "Success"));
             let label = font(tokens::FONT_SIZE_CAPTION, Weight::Regular);
             let text = widgets::text(ui, pos2(mark.max.x + 4.0, summary.center().y), Align2::LEFT_CENTER, "conferido", label, solid(theme, "Success"));
-            widgets::hit(ui, mark.union(text)).on_hover_text("O SHA-256 bateu: chegou igual ao original.");
+            widgets::hit(ui, mark.union(text)).hint("O SHA-256 bateu: chegou igual ao original.");
         }
         let mut y = tile.max.y;
         if let Some(fraction) = card.progress {
@@ -94,7 +96,7 @@ impl<'a> FileBox<'a> {
         self.state.paint(ui.painter(), pos2(rect.min.x + PAD, y + 8.0));
         y += 8.0 + height;
         if let Some(lines) = self.danger {
-            ui.painter().text(pos2(rect.min.x + PAD, y + 9.0), Align2::LEFT_TOP, "\u{E7BA}", icon(13.0), solid(theme, "Amber"));
+            ui.painter().label(pos2(rect.min.x + PAD, y + 9.0), Align2::LEFT_TOP, "\u{E7BA}", icon(13.0), solid(theme, "Amber"));
             lines.paint(ui.painter(), pos2(rect.min.x + PAD + 22.0, y + 8.0));
         }
     }

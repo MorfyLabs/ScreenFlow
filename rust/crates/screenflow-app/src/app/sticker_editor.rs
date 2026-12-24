@@ -2,6 +2,7 @@
 //! animação, o som, o nome e o pacote. A cada mudança a figurinha é montada de novo fora da thread da tela, e a prévia
 //! mostra o arquivo de verdade.
 
+use crate::i18n::ResponseTr as _;
 use super::App;
 use super::servers::segments;
 use super::windows::Window;
@@ -647,7 +648,7 @@ impl StickerEditor {
                 let playing = view.sound.is_some();
                 let button = Rect::from_min_size(tile.left_bottom() + vec2(6.0, -32.0), vec2(26.0, 26.0));
                 let tip = if playing { "Pausar o som" } else { "Tocar o som" };
-                if sound_button(ui, theme, button, if playing { "\u{E769}" } else { "\u{E768}" }).on_hover_text(tip).clicked() {
+                if sound_button(ui, theme, button, if playing { "\u{E769}" } else { "\u{E768}" }).hint(tip).clicked() {
                     act = Some(Do::ResultSound);
                 }
             }
@@ -948,7 +949,7 @@ fn buttons(ui: &mut Ui, theme: &Theme, options: &[(&str, &str)]) -> Option<usize
             (x, y) = (0.0, y + 40.0);
         }
         let response = widgets::button(ui, theme, Rect::from_min_size(start + vec2(x, y), vec2(w, 32.0)), label, 14.0);
-        let response = if tip.is_empty() { response } else { response.on_hover_text(*tip) };
+        let response = if tip.is_empty() { response } else { response.hint(*tip) };
         if response.clicked() {
             chosen = Some(i);
         }

@@ -2,6 +2,7 @@
 //! `PresenceService.cs`): o ícone perto do relógio e o menu dele, os atalhos globais, a troca de rede, o desligamento e
 //! a presença. Numa thread própria, para funcionar igual com a janela do app minimizada ou escondida.
 
+use crate::i18n::tr;
 use super::presence::{self, Names};
 use super::toast::Toasts;
 use super::{copy_text, window};
@@ -460,7 +461,7 @@ impl State {
         let mut data = self.data(NIF_MESSAGE | NIF_ICON | NIF_TIP | NIF_SHOWTIP);
         data.uCallbackMessage = ICON_MESSAGE;
         data.hIcon = self.icon(badge);
-        copy_text(&tip, &mut data.szTip);
+        copy_text(&tr(&tip), &mut data.szTip);
         unsafe {
             if self.added.get() && Shell_NotifyIconW(NIM_MODIFY, &data).as_bool() {
                 return;
@@ -514,12 +515,12 @@ impl State {
         for row in &rows {
             unsafe {
                 let _ = match row {
-                    TrayRow::Title(text) => AppendMenuW(menu, MF_STRING | MF_DISABLED, 0, &HSTRING::from(text.as_str())),
+                    TrayRow::Title(text) => AppendMenuW(menu, MF_STRING | MF_DISABLED, 0, &HSTRING::from(&*tr(text))),
                     TrayRow::Divider => AppendMenuW(menu, MF_SEPARATOR, 0, None),
                     TrayRow::Item { command, text, checked } => {
                         let flags = if *checked { MF_STRING | MF_CHECKED } else { MF_STRING };
                         // O "&" do Windows sublinha a letra seguinte: dobrado, aparece ele mesmo.
-                        AppendMenuW(menu, flags, *command as usize, &HSTRING::from(text.replace('&', "&&")))
+                        AppendMenuW(menu, flags, *command as usize, &HSTRING::from(tr(text).replace('&', "&&")))
                     }
                 };
             }
@@ -573,9 +574,9 @@ impl State {
             self.balloon_icon.set(window::icon(48, self.accent.get(), Badge::None).map(|i| i.0 as isize).unwrap_or_default());
         }
         let mut data = self.data(NIF_INFO);
-        copy_text(&notice.title, &mut data.szInfoTitle);
+        copy_text(&tr(&notice.title), &mut data.szInfoTitle);
         // Sem texto o Windows não mostra o balão.
-        copy_text(if notice.body.is_empty() { " " } else { &notice.body }, &mut data.szInfo);
+        copy_text(&tr(if notice.body.is_empty() { " " } else { &notice.body }), &mut data.szInfo);
         data.dwInfoFlags = NIIF_USER | NIIF_LARGE_ICON;
         if notice.quiet {
             data.dwInfoFlags |= NIIF_NOSOUND;

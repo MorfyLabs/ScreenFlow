@@ -1,6 +1,8 @@
 //! A tela "Transmissão" (`TransmitPage.xaml`): o que mandar, quem pode entrar e, no ar, os números, o que está tocando, o
 //! som do PC e quem assiste.
 
+use crate::i18n::ResponseTr as _;
+use crate::i18n::PainterTr as _;
 use crate::theme::{Theme, tokens};
 use crate::ui::dialog;
 use crate::ui::fonts::{Weight, font, icon};
@@ -320,10 +322,10 @@ pub(crate) fn initial(ui: &Ui, theme: &Theme, gradients: &mut Gradients, rect: R
     gradients.fill(ui.painter(), theme, "BrandGradient", rect, rect.width() / 2.0);
     let ink = solid(theme, "OnAccent");
     if server {
-        ui.painter().text(rect.center(), Align2::CENTER_CENTER, "\u{E753}", icon(16.0), ink);
+        ui.painter().label(rect.center(), Align2::CENTER_CENTER, "\u{E753}", icon(16.0), ink);
     } else {
         let letter = name.trim().chars().next().map_or("?".into(), |c| c.to_uppercase().to_string());
-        ui.painter().text(rect.center(), Align2::CENTER_CENTER, letter, font(14.0, Weight::Bold), ink);
+        ui.painter().label(rect.center(), Align2::CENTER_CENTER, letter, font(14.0, Weight::Bold), ink);
     }
 }
 
@@ -356,9 +358,9 @@ impl Page<'_> {
             }
             let switch = place(widgets::button_width(ui, "Trocar", 14.0, 18.0) + 24.0);
             let response = widgets::ghost_button(ui, theme, switch, "", 14.0)
-                .on_hover_text("Trocar entre tela, câmera e festa de música sem derrubar quem assiste: cada um segue sozinho para a nova");
+                .hint("Trocar entre tela, câmera e festa de música sem derrubar quem assiste: cada um segue sozinho para a nova");
             let ink = solid(theme, "Text");
-            ui.painter().text(pos2(switch.min.x + 18.0, switch.center().y), Align2::LEFT_CENTER, "\u{E8AB}", icon(14.0), ink);
+            ui.painter().label(pos2(switch.min.x + 18.0, switch.center().y), Align2::LEFT_CENTER, "\u{E8AB}", icon(14.0), ink);
             widgets::text(ui, pos2(switch.min.x + 42.0, switch.center().y), Align2::LEFT_CENTER, "Trocar", font(14.0, Weight::SemiBold), ink);
             let opened = response.clicked() && !view.starting;
             if opened {
@@ -380,7 +382,7 @@ impl Page<'_> {
                     self.act(Do::Start);
                 }
                 let ink = solid(theme, "OnAccent");
-                ui.painter().text(pos2(rect.min.x + 24.0, rect.center().y), Align2::LEFT_CENTER, g, icon(16.0), ink);
+                ui.painter().label(pos2(rect.min.x + 24.0, rect.center().y), Align2::LEFT_CENTER, g, icon(16.0), ink);
                 widgets::text(ui, pos2(rect.min.x + 50.0, rect.center().y), Align2::LEFT_CENTER, label, font(15.0, Weight::SemiBold), ink);
             });
         }
@@ -402,7 +404,7 @@ impl Page<'_> {
         let glow = solid(self.theme, "Live").gamma_multiply(if response.hovered() { 0.5 } else { 0.3 });
         ui.painter().add(Shape::Rect(RectShape::filled(Rect::from_min_max(rect.min + vec2(4.0, 6.0), rect.max + vec2(-4.0, 2.0)), 12.0, glow).with_blur_width(16.0)));
         self.gradients.fill(ui.painter(), self.theme, "LiveGradient", rect, 12.0);
-        ui.painter().text(pos2(rect.min.x + 24.0, rect.center().y), Align2::LEFT_CENTER, g, icon(14.0), Color32::WHITE);
+        ui.painter().label(pos2(rect.min.x + 24.0, rect.center().y), Align2::LEFT_CENTER, g, icon(14.0), Color32::WHITE);
         widgets::text(ui, pos2(rect.min.x + 48.0, rect.center().y), Align2::LEFT_CENTER, label, font(15.0, Weight::SemiBold), Color32::WHITE);
         response.clicked()
     }
@@ -544,7 +546,7 @@ impl Page<'_> {
                     ui.add_enabled_ui(!locked, |ui| self.combo(ui, "Qualidade do som", "tx-musica", &view.music, Do::Music));
                     inset(ui, theme, vec2(16.0, 14.0), form::FIELD_GAP, |ui| {
                         let top = ui.cursor().min;
-                        ui.painter().text(top + vec2(0.0, 2.0), Align2::LEFT_TOP, "\u{E946}", icon(16.0), solid(theme, "Violet"));
+                        ui.painter().label(top + vec2(0.0, 2.0), Align2::LEFT_TOP, "\u{E946}", icon(16.0), solid(theme, "Violet"));
                         indented(ui, 28.0, |ui| form::paragraph(ui, &view.party_hint, font(13.0, Weight::Regular), solid(theme, "TextMuted"), 19.0));
                     });
                 }
@@ -562,7 +564,7 @@ impl Page<'_> {
         form::label(ui, theme, "O que aparece para quem assiste");
         inset(ui, theme, vec2(16.0, 14.0), form::FIELD_GAP, |ui| {
             let top = ui.cursor().min;
-            ui.painter().text(top + vec2(0.0, 2.0), Align2::LEFT_TOP, "\u{E7B3}", icon(16.0), solid(theme, "Violet"));
+            ui.painter().label(top + vec2(0.0, 2.0), Align2::LEFT_TOP, "\u{E7B3}", icon(16.0), solid(theme, "Violet"));
             indented(ui, 28.0, |ui| form::paragraph(ui, &view.area, font(13.0, Weight::Regular), solid(theme, "TextMuted"), 19.0));
             ui.add_space(12.0);
             let mut chips = vec![(if view.area_chosen { "Escolher outra parte" } else { "Escolher uma parte" }, Do::PickArea), ("Tapar uma área", Do::PickMask)];
@@ -737,7 +739,7 @@ impl Page<'_> {
                 }
                 None => {
                     self.gradients.fill(ui.painter(), theme, "BrandGradient", art, 14.0);
-                    ui.painter().text(art.center(), Align2::CENTER_CENTER, glyph::MUSIC, icon(22.0), solid(theme, "OnAccent"));
+                    ui.painter().label(art.center(), Align2::CENTER_CENTER, glyph::MUSIC, icon(22.0), solid(theme, "OnAccent"));
                 }
             }
             let mut end = row.max.x;
@@ -804,8 +806,8 @@ impl Page<'_> {
             }
             let play = next(52.0, 44.0, 12.0);
             ui.add_enabled_ui(media.can_play_pause, |ui| {
-                let response = widgets::primary_button(ui, theme, self.gradients, play, "", 14.0).on_hover_text(if media.playing { "Pausar" } else { "Tocar" });
-                ui.painter().text(play.center(), Align2::CENTER_CENTER, if media.playing { "\u{E769}" } else { "\u{E768}" }, icon(16.0), solid(theme, "OnAccent"));
+                let response = widgets::primary_button(ui, theme, self.gradients, play, "", 14.0).hint(if media.playing { "Pausar" } else { "Tocar" });
+                ui.painter().label(play.center(), Align2::CENTER_CENTER, if media.playing { "\u{E769}" } else { "\u{E768}" }, icon(16.0), solid(theme, "OnAccent"));
                 if response.clicked() {
                     self.act(Do::MediaPlayPause);
                 }
@@ -826,7 +828,7 @@ impl Page<'_> {
     fn skip(&mut self, ui: &mut Ui, rect: Rect, seconds: f64, enabled: bool) {
         ui.add_enabled_ui(enabled, |ui| {
             let tip = if seconds < 0.0 { "Voltar 10 segundos" } else { "Avançar 10 segundos" };
-            let response = widgets::hit(ui, rect).on_hover_text(tip);
+            let response = widgets::hit(ui, rect).hint(tip);
             if response.hovered() {
                 ui.painter().rect_filled(rect, 10.0, solid(self.theme, "SurfaceHover"));
             }
@@ -866,7 +868,7 @@ impl Page<'_> {
                 let button_w = widgets::button_width(ui, "Escolher apps", 14.0, 14.0);
                 let lines = Lines::new(ui, &audio.muted, Wrap::left(width - button_w - 12.0 - 28.0, font(12.0, Weight::Regular), solid(theme, "TextSubtle"), 17.0));
                 let (row, _) = ui.allocate_exact_size(vec2(width, (20.0 + lines.height()).max(34.0)), Sense::hover());
-                ui.painter().text(row.min + vec2(0.0, 3.0), Align2::LEFT_TOP, "\u{E74F}", icon(16.0), solid(theme, "Pink"));
+                ui.painter().label(row.min + vec2(0.0, 3.0), Align2::LEFT_TOP, "\u{E74F}", icon(16.0), solid(theme, "Pink"));
                 widgets::text(ui, row.min + vec2(28.0, 0.0), Align2::LEFT_TOP, "Fica fora da transmissão", font(14.0, Weight::SemiBold), solid(theme, "Text"));
                 lines.paint(ui.painter(), row.min + vec2(28.0, 20.0));
                 button = Rect::from_min_size(pos2(row.max.x - button_w, row.center().y - 17.0), vec2(button_w, 34.0));
@@ -954,13 +956,13 @@ impl Page<'_> {
             None => {
                 self.gradients.fill(ui.painter(), theme, "BrandGradient", picture, 8.0);
                 let letter = row.name.chars().next().map_or("?".into(), |c| c.to_uppercase().to_string());
-                ui.painter().text(picture.center(), Align2::CENTER_CENTER, letter, font(13.0, Weight::Bold), solid(theme, "OnAccent"));
+                ui.painter().label(picture.center(), Align2::CENTER_CENTER, letter, font(13.0, Weight::Bold), solid(theme, "OnAccent"));
             }
         }
         let x = picture.max.x + 10.0;
         widgets::text_trimmed(ui, pos2(x, rect.min.y + 6.0), &row.name, font(14.0, Weight::SemiBold), solid(theme, "Text"), rect.max.x - x - 8.0);
         widgets::text(ui, pos2(x, rect.min.y + 25.0), Align2::LEFT_TOP, row.detail, font(12.0, Weight::Regular), solid(theme, "TextSubtle"));
-        if response.on_hover_text(&row.exe).clicked() {
+        if response.hint(&row.exe).clicked() {
             row.muted = !row.muted;
         }
     }
@@ -1010,7 +1012,7 @@ impl Page<'_> {
             if let Some((label, tone)) = &view.remote {
                 let w = widgets::button_width(ui, label, 12.5, 12.0);
                 let rect = Rect::from_min_size(pos2(right - w, row.center().y - 16.0), vec2(w, 32.0));
-                let response = widgets::button(ui, theme, rect, "", 12.5).on_hover_text("Deixe alguém controlar o seu PC (mouse, teclado e controle de jogo). Só você liga e corta.");
+                let response = widgets::button(ui, theme, rect, "", 12.5).hint("Deixe alguém controlar o seu PC (mouse, teclado e controle de jogo). Só você liga e corta.");
                 let ink = match tone {
                     RemoteTone::Quiet => "Text",
                     RemoteTone::Asked => "Amber",
@@ -1024,7 +1026,7 @@ impl Page<'_> {
             if let Some((text, color)) = &view.server_live {
                 ui.add_space(12.0);
                 inset(ui, theme, vec2(12.0, 10.0), 0.0, |ui| {
-                    ui.painter().text(ui.cursor().min + vec2(0.0, 1.0), Align2::LEFT_TOP, "\u{E753}", icon(16.0), solid(theme, "AccentText"));
+                    ui.painter().label(ui.cursor().min + vec2(0.0, 1.0), Align2::LEFT_TOP, "\u{E753}", icon(16.0), solid(theme, "AccentText"));
                     indented(ui, 26.0, |ui| form::paragraph(ui, text, font(13.0, Weight::Regular), solid(theme, color), 19.0));
                 });
             }
@@ -1061,7 +1063,7 @@ impl Page<'_> {
             }
             let rect = Rect::from_min_size(pos2(right - test_w, row.center().y - 17.0), vec2(test_w, 34.0));
             ui.add_enabled_ui(!person.testing, |ui| {
-                if widgets::button(ui, theme, rect, test, 12.5).on_hover_text("Mede a banda até esta pessoa por 3 segundos").clicked() {
+                if widgets::button(ui, theme, rect, test, 12.5).hint("Mede a banda até esta pessoa por 3 segundos").clicked() {
                     self.act(Do::TestBandwidth(person.id));
                 }
             });
@@ -1093,7 +1095,7 @@ pub(crate) fn popup_frame(ui: &Ui, theme: &Theme, rect: Rect, radius: f32) {
 pub(crate) fn check_box(ui: &Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect, on: bool) {
     if on {
         gradients.fill(ui.painter(), theme, "AccentGradient", rect, 6.0);
-        ui.painter().text(rect.center(), Align2::CENTER_CENTER, glyph::CHECK, icon(11.0), solid(theme, "OnAccent"));
+        ui.painter().label(rect.center(), Align2::CENTER_CENTER, glyph::CHECK, icon(11.0), solid(theme, "OnAccent"));
     } else {
         ui.painter().rect(rect, 6.0, solid(theme, "SurfaceSunken"), Stroke::new(1.0, solid(theme, "BorderStrong")), StrokeKind::Inside);
     }
@@ -1107,7 +1109,7 @@ pub(crate) fn choice_card(ui: &Ui, theme: &Theme, gradients: &mut Gradients, rec
         widgets::gradient_border(ui, theme, rect, tokens::RADIUS_LG, "BrandGradient", 2.0);
         let check = Rect::from_min_size(pos2(rect.max.x - corner - 22.0, rect.min.y + corner), vec2(22.0, 22.0));
         gradients.fill(ui.painter(), theme, "AccentGradient", check, 11.0);
-        ui.painter().text(check.center(), Align2::CENTER_CENTER, glyph::CHECK, icon(11.0), solid(theme, "OnAccent"));
+        ui.painter().label(check.center(), Align2::CENTER_CENTER, glyph::CHECK, icon(11.0), solid(theme, "OnAccent"));
     } else {
         let border = if hovered { "BorderStrong" } else { "Border" };
         ui.painter().rect_stroke(rect, tokens::RADIUS_LG, Stroke::new(1.0, solid(theme, border)), StrokeKind::Inside);

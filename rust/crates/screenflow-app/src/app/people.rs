@@ -1,6 +1,7 @@
 //! O cartão de perfil, o menu do seu status, o volume de alguém e as opções de presença (`PresenceWindows.cs` e
 //! `VoiceMemberMenu.cs`).
 
+use crate::i18n::ResponseTr as _;
 use super::App;
 use super::menus::MenuRows;
 use super::windows::Window;
@@ -166,7 +167,7 @@ impl Window for Profile {
                 let photo = gradients.photo(&if me { "eu".to_owned() } else { id.to_string() });
                 avatar::paint(ui.painter(), gradients, face, &Avatar { name: &name, palette: avatar::palette_index(&id.to_bytes_le()), photo, font_size: 24.0 });
                 avatar::status_dot(ui.painter(), theme, face, crate::room::rows::dot(presence), "SurfaceRaised", 16.0, 3.0);
-                if photo.is_some() && widgets::hit(ui, face).on_hover_text("Ampliar a foto").on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                if photo.is_some() && widgets::hit(ui, face).hint("Ampliar a foto").on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                     picked = 4;
                 }
                 let x = face.max.x + 16.0;
@@ -274,7 +275,7 @@ impl Window for MemberVolume {
                 form::caption(ui, theme, "Volume só para você: os outros continuam ouvindo normal.", 10.0);
                 let (bar, _) = ui.allocate_exact_size(vec2(ui.available_width(), 24.0), Sense::hover());
                 let track = Rect::from_min_max(bar.min, pos2(bar.max.x - 46.0, bar.max.y));
-                form::slider_at(ui, theme, gradients, track, volume, (0.0, 2.0, 0.05), 1.0).on_hover_text("0% (silenciado) até 200%");
+                form::slider_at(ui, theme, gradients, track, volume, (0.0, 2.0, 0.05), 1.0).hint("0% (silenciado) até 200%");
                 let percent = format!("{:.0}%", *volume * 100.0);
                 widgets::text(ui, pos2(bar.max.x - 4.0, bar.center().y), Align2::RIGHT_CENTER, &percent, font(12.0, Weight::Regular), solid(theme, "TextSubtle"));
                 line(ui, theme);
@@ -585,7 +586,7 @@ impl Window for PresenceSettings {
                             None if value.is_empty() => "Sem atalho",
                             None => value,
                         };
-                        if widgets::button(ui, theme, field, label, 12.5).on_hover_text("Clique e aperte a combinação. Backspace apaga.").clicked() {
+                        if widgets::button(ui, theme, field, label, 12.5).hint("Clique e aperte a combinação. Backspace apaga.").clicked() {
                             *capturing = Some((action, false));
                         }
                     }

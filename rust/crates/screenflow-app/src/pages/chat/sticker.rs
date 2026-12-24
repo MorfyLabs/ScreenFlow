@@ -1,6 +1,8 @@
 //! Uma figurinha na conversa (`StickerTemplate`): sem balão, no tamanho dela (até 160). Com som, a barrinha de tocar fica
 //! por cima, embaixo, e o som e a animação começam juntos.
 
+use crate::i18n::ResponseTr as _;
+use crate::i18n::PainterTr as _;
 use super::{ChatAction, StickerAct};
 use crate::model::{StickerCard, VoiceState};
 use crate::pages::stickers::sound_button;
@@ -43,7 +45,7 @@ pub(super) fn show(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: 
     let sticker = &card.sticker;
     let push = |actions: &mut Vec<ChatAction>, act| actions.push(ChatAction::Sticker(sticker.id.clone(), act));
     let name = if sticker.name.is_empty() { "Figurinha" } else { &sticker.name };
-    let response = widgets::hit(ui, rect).on_hover_text(format!("{name} · {}", sticker.description()));
+    let response = widgets::hit(ui, rect).hint(format!("{name} · {}", sticker.description()));
     if response.secondary_clicked() {
         push(actions, StickerAct::Menu);
     }
@@ -76,9 +78,9 @@ pub(super) fn show(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: 
         ui.painter().rect(rect, 14.0, solid(theme, "SurfaceSunken"), Stroke::new(1.0, solid(theme, "Border")), egui::StrokeKind::Inside);
         let retry = card.state == VoiceState::Failed;
         let top = rect.center().y - if retry { 38.0 } else { 23.0 };
-        ui.painter().text(pos2(rect.center().x, top + 11.0), Align2::CENTER_CENTER, "\u{E76E}", icon(22.0), solid(theme, "TextSubtle"));
+        ui.painter().label(pos2(rect.center().x, top + 11.0), Align2::CENTER_CENTER, "\u{E76E}", icon(22.0), solid(theme, "TextSubtle"));
         let ink = solid(theme, if card.state == VoiceState::Waiting { "TextSubtle" } else { "Amber" });
-        ui.painter().text(pos2(rect.center().x, top + 36.0), Align2::CENTER_CENTER, status, font(12.0, Weight::Regular), ink);
+        ui.painter().label(pos2(rect.center().x, top + 36.0), Align2::CENTER_CENTER, status, font(12.0, Weight::Regular), ink);
         if retry {
             let w = widgets::button_width(ui, "Tentar de novo", 12.5, 12.0);
             if widgets::button(ui, theme, Rect::from_min_size(pos2(rect.center().x - w / 2.0, top + 50.0), vec2(w, 28.0)), "Tentar de novo", 12.5).clicked() {
@@ -107,14 +109,14 @@ fn sound_bar(ui: &mut Ui, theme: &Theme, rect: Rect, card: &StickerCard, actions
         (false, problem) => ("\u{E7BA}", problem.to_owned()),
     };
     let ready = card.state == VoiceState::Ready;
-    if ui.add_enabled_ui(ready, |ui| sound_button(ui, theme, button, glyph).on_hover_text(tip)).inner.clicked() {
+    if ui.add_enabled_ui(ready, |ui| sound_button(ui, theme, button, glyph).hint(tip)).inner.clicked() {
         actions.push(ChatAction::Sticker(sticker.id.clone(), StickerAct::Sound));
     }
     widgets::text(ui, pos2(button.max.x + 6.0, button.center().y), Align2::LEFT_CENTER, &text, f, Color32::WHITE);
     let repeat = Rect::from_min_size(pos2(bar.max.x - 3.0 - 24.0, button.center().y - 12.0), vec2(24.0, 24.0));
-    let response = widgets::hit(ui, repeat).on_hover_text("Repetir o som (e a animação junto)");
+    let response = widgets::hit(ui, repeat).hint("Repetir o som (e a animação junto)");
     let ink = if card.repeat { solid(theme, "Accent") } else { Color32::from_white_alpha(if response.hovered() { 255 } else { 150 }) };
-    ui.painter().text(repeat.center(), Align2::CENTER_CENTER, "\u{E8EE}", icon(11.0), ink);
+    ui.painter().label(repeat.center(), Align2::CENTER_CENTER, "\u{E8EE}", icon(11.0), ink);
     if response.clicked() {
         actions.push(ChatAction::Sticker(sticker.id.clone(), StickerAct::Repeat));
     }

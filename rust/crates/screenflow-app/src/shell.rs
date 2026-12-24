@@ -2,6 +2,8 @@
 //! dos servidores, a coluna da esquerda (canais ou o Início com as mensagens diretas e o seu cartão) e o centro, onde
 //! abrem as telas.
 
+use crate::i18n::ResponseTr as _;
+use crate::i18n::PainterTr as _;
 use crate::channels::{self, ChannelAction, DockAction};
 use crate::model::{Center, HomeSection, Model, bell_text, unread_text};
 use crate::theme::{Mode, Theme, tokens};
@@ -211,7 +213,7 @@ impl Shell {
             let w = (widgets::text_width(ui, &text, f.clone()) + 6.0).max(15.0);
             let badge = Rect::from_min_size(pos2(bell.max.x + 2.0 - w, bell.min.y), vec2(w, 15.0));
             self.gradients.fill(ui.painter(), theme, "LiveGradient", badge, 7.5);
-            ui.painter().text(badge.center(), Align2::CENTER_CENTER, text, f, Color32::WHITE);
+            ui.painter().label(badge.center(), Align2::CENTER_CENTER, text, f, Color32::WHITE);
         }
     }
 
@@ -225,7 +227,7 @@ impl Shell {
 
         // Início: a logo do ScreenFlow (amigos e mensagens diretas).
         let item = Rect::from_min_size(pos2(rect.min.x, y), vec2(rect.width(), 56.0));
-        let response = ui.interact(item, ui.scope_id().with("inicio"), Sense::click()).on_hover_text("Início: amigos, mensagens diretas e transmissões");
+        let response = ui.interact(item, ui.scope_id().with("inicio"), Sense::click()).hint("Início: amigos, mensagens diretas e transmissões");
         let selected = model.showing_direct;
         let hovered = response.hovered();
         let tile = Rect::from_center_size(pos2(center_x, item.center().y), vec2(46.0, 46.0));
@@ -250,7 +252,7 @@ impl Shell {
 
         for server in &model.servers {
             let item = Rect::from_min_size(pos2(rect.min.x, y), vec2(rect.width(), 56.0));
-            let response = ui.interact(item, ui.scope_id().with(("servidor", &server.id)), Sense::click()).on_hover_text(&server.hint);
+            let response = ui.interact(item, ui.scope_id().with(("servidor", &server.id)), Sense::click()).hint(&server.hint);
             let hovered = response.hovered();
             // No Início, a marca fica na logo.
             let selected = server.selected && !model.showing_direct;
@@ -260,7 +262,7 @@ impl Shell {
             let opacity = if server.connection.is_offline() { 0.45 } else { 1.0 };
             if server.network_room {
                 self.gradients.fill(ui.painter(), theme, "AccentGradient", tile, radius);
-                ui.painter().text(tile.center(), Align2::CENTER_CENTER, glyph::NETWORK, icon(19.0), solid(theme, "OnAccent"));
+                ui.painter().label(tile.center(), Align2::CENTER_CENTER, glyph::NETWORK, icon(19.0), solid(theme, "OnAccent"));
             } else {
                 let index = server.palette();
                 if let Some(photo) = self.gradients.photo(&server.id) {
@@ -269,7 +271,7 @@ impl Shell {
                 } else {
                     self.gradients.fill_brush(ui.painter(), &format!("avatar{index}"), &avatar::brush(index), tile, radius);
                     let ink = color(avatar::PALETTE[index].2);
-                    ui.painter().text(tile.center() + vec2(0.0, 0.5), Align2::CENTER_CENTER, server.initials(), font(15.0, Weight::Bold), ink);
+                    ui.painter().label(tile.center() + vec2(0.0, 0.5), Align2::CENTER_CENTER, server.initials(), font(15.0, Weight::Bold), ink);
                 }
             }
             if opacity < 1.0 {
@@ -279,7 +281,7 @@ impl Shell {
             if server.in_voice {
                 let dot = Rect::from_min_size(pos2(tile.min.x - 5.0, tile.max.y + 3.0 - 19.0), vec2(19.0, 19.0));
                 ui.painter().circle(dot.center(), 9.5, solid(theme, "Success"), Stroke::new(2.5, solid(theme, "SurfaceSunken")));
-                ui.painter().text(dot.center(), Align2::CENTER_CENTER, glyph::VOLUME, icon(8.5), Color32::from_rgb(0x03, 0x23, 0x1A));
+                ui.painter().label(dot.center(), Align2::CENTER_CENTER, glyph::VOLUME, icon(8.5), Color32::from_rgb(0x03, 0x23, 0x1A));
             }
             let badge = server.network_badge();
             let state_key = if server.connection == crate::model::Connection::Searching {
@@ -307,7 +309,7 @@ impl Shell {
                 let w = widgets::text_width(ui, badge, f.clone()) + 8.0;
                 let pill = Rect::from_min_size(pos2(tile.max.x + 4.0 - w, tile.max.y + 4.0 - 14.0), vec2(w, 14.0));
                 ui.painter().rect(pill, 6.0, solid(theme, "Background"), Stroke::new(1.5, solid(theme, "SurfaceSunken")), egui::StrokeKind::Inside);
-                ui.painter().text(pill.center(), Align2::CENTER_CENTER, badge, f, solid(theme, ink));
+                ui.painter().label(pill.center(), Align2::CENTER_CENTER, badge, f, solid(theme, ink));
             }
             if server.unread > 0 {
                 let anchor = Rect::from_min_size(pos2(tile.max.x + 7.0, tile.min.y - 4.0), vec2(0.0, 0.0));
@@ -469,7 +471,7 @@ impl Shell {
                         let (preview, key) = if row.key_changed { ("A chave da pessoa mudou: confira antes", "Amber") } else { (row.status_text.as_str(), "TextSubtle") };
                         widgets::text_trimmed(ui, pos2(text_x, name_y + 18.0), preview, font(11.5, Weight::Regular), solid(theme, key), max_w);
                     }
-                    let response = if row.preview.is_empty() { response } else { response.on_hover_text(&row.preview) };
+                    let response = if row.preview.is_empty() { response } else { response.hint(&row.preview) };
                     if response.clicked() {
                         clicked = Some(Action::OpenConversation(row.id.clone()));
                     } else if response.secondary_clicked() {
@@ -524,7 +526,7 @@ impl Shell {
         if widgets::icon_button_ink(ui, theme, mic, mic_glyph, 19.0, mic_tip, mic_ink).clicked() {
             self.actions.push(Action::ToggleMute);
         }
-        let response = ui.interact(profile, ui.scope_id().with("perfil"), Sense::click()).on_hover_text("Escolher o status, trocar o nome e a foto");
+        let response = ui.interact(profile, ui.scope_id().with("perfil"), Sense::click()).hint("Escolher o status, trocar o nome e a foto");
         if response.hovered() {
             ui.painter().rect_filled(profile, 6.0, solid(theme, "SurfaceHover"));
         }
@@ -585,7 +587,7 @@ fn grip(ui: &Ui, theme: &Theme, name: &str, x: f32, y: Rangef) -> Grip {
         return Grip::Released;
     }
     if !dragging {
-        response.on_hover_text("Arraste para mudar a largura (duplo clique volta ao padrão)");
+        response.hint("Arraste para mudar a largura (duplo clique volta ao padrão)");
         return Grip::Still;
     }
     let offset = ui.data(|d| d.get_temp::<f32>(id)).unwrap_or(0.0);
@@ -620,14 +622,14 @@ fn badge_top_right(ui: &Ui, theme: &Theme, gradients: &mut Gradients, anchor: Re
 
 /// O + e a lupa no fim da coluna dos servidores (`ServerAddButton`).
 fn rail_add_button(ui: &mut Ui, theme: &Theme, rect: Rect, g: &str, tooltip: &str) -> egui::Response {
-    let response = widgets::hit(ui, rect).on_hover_text(tooltip);
+    let response = widgets::hit(ui, rect).hint(tooltip);
     let (fill, border, ink, radius) = if response.hovered() {
         (solid(theme, "Success"), solid(theme, "Success"), Color32::from_rgb(0x03, 0x23, 0x1A), 15.0)
     } else {
         (solid(theme, "SurfaceRaised"), solid(theme, "Border"), solid(theme, "Success"), 23.0)
     };
     ui.painter().rect(rect, radius, fill, Stroke::new(1.0, border), egui::StrokeKind::Inside);
-    ui.painter().text(rect.center(), Align2::CENTER_CENTER, g, icon(16.0), ink);
+    ui.painter().label(rect.center(), Align2::CENTER_CENTER, g, icon(16.0), ink);
     response
 }
 
@@ -646,7 +648,7 @@ fn home_nav_item(ui: &mut Ui, theme: &Theme, rect: Rect, g: &str, label: &str, c
         ui.painter().rect_filled(rect, 6.0, solid(theme, "SurfaceHover"));
     }
     let ink = if checked || hovered { solid(theme, "Text") } else { solid(theme, "TextMuted") };
-    ui.painter().text(pos2(rect.min.x + 11.0 + 9.0, rect.center().y), Align2::CENTER_CENTER, g, icon(15.0), ink);
-    ui.painter().text(pos2(rect.min.x + 11.0 + 18.0 + 10.0, rect.center().y), Align2::LEFT_CENTER, label, font(14.0, Weight::Regular), ink);
+    ui.painter().label(pos2(rect.min.x + 11.0 + 9.0, rect.center().y), Align2::CENTER_CENTER, g, icon(15.0), ink);
+    ui.painter().label(pos2(rect.min.x + 11.0 + 18.0 + 10.0, rect.center().y), Align2::LEFT_CENTER, label, font(14.0, Weight::Regular), ink);
     response
 }
