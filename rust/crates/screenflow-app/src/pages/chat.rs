@@ -275,6 +275,9 @@ fn direct_header(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, inner: R
     if typed.changed() || (typed.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter))) {
         if typed.changed() {
             chat.search_at.clear();
+        } else {
+            chat.search_enter = true;
+            typed.request_focus();
         }
         actions.push(ChatAction::Search);
     }

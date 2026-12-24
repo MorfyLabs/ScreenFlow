@@ -259,11 +259,6 @@ pub(super) fn show(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: 
         // Nas seguintes de um grupo, a hora aparece ao lado ao passar o mouse.
         widgets::text(ui, pos2(left - 14.0, y + 3.0), Align2::RIGHT_TOP, &message.time_text, font(11.0, Weight::Regular), solid(theme, "TextSubtle"));
     }
-    if message.edited {
-        let cy = y + FORWARDED / 2.0;
-        widgets::text(ui, pos2(left, cy), Align2::LEFT_CENTER, "(editada)", font(11.0, Weight::Regular), solid(theme, "TextSubtle"));
-        y += FORWARDED;
-    }
     if message.forwarded {
         let cy = y + FORWARDED / 2.0;
         let mark = widgets::text(ui, pos2(left, cy), Align2::LEFT_CENTER, "\u{E72D}", icon(11.0), solid(theme, "TextSubtle"));
@@ -280,6 +275,11 @@ pub(super) fn show(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: 
         let h = body.galley.size().y;
         menu |= body.show(ui, theme, pos2(left + 2.0, y), actions).secondary_clicked();
         y += h + 2.0;
+    }
+    if message.edited {
+        let cy = y + FORWARDED / 2.0;
+        widgets::text(ui, pos2(left, cy), Align2::LEFT_CENTER, "(editada)", font(11.0, Weight::Regular), solid(theme, "TextSubtle"));
+        y += FORWARDED;
     }
     if let Some(card) = &message.embed {
         let size = embed_size(card, width);

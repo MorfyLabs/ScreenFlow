@@ -56,6 +56,7 @@ fn event_text(event: &DirectEvent) -> String {
         DirectEvent::MessageChanged(p, r) => format!("msg {} {}", p.simple(), s(Some(&direct_store::record_json(r)))),
         DirectEvent::ContactChanged(p) => format!("contact {}", p.simple()),
         DirectEvent::FriendRequestReceived(p) => format!("freq {}", p.simple()),
+        DirectEvent::MessageUpdated(p, r) => format!("upd {} {}", p.simple(), s(Some(&direct_store::record_json(r)))),
         DirectEvent::MessageRemoved(p, a, id) => format!("removed {} {} {id}", p.simple(), a.simple()),
         DirectEvent::CallSignal(p, c) => format!("call {} {}", p.simple(), hex(&c.encode().unwrap())),
         DirectEvent::FriendChangedByPeer(p, a, b) => format!("fchange {} {} {}", p.simple(), *a as u8, *b as u8),

@@ -280,6 +280,7 @@ impl DirectService {
                     }
                 }
                 DirectEvent::CallSignal(peer, signal) => news.push(DirectNews::Call(peer, signal)),
+                DirectEvent::MessageUpdated(peer, _) => reload |= self.current == Some(peer),
                 DirectEvent::MessageRemoved(peer, author, id) => {
                     if self.current == Some(peer) {
                         self.messages.retain(|m| !(m.author == author && m.id == id));

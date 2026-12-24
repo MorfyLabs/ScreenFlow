@@ -122,15 +122,18 @@ impl NetworkRoom {
         let self_id = self.self_id();
         let (data, targets, message) = {
             let mut state = lock(&self.inner.state);
-            let Some(message) = state.history.edit(self_id, message_id, new) else {
-                return (!state.history.contains(self_id, message_id)).then(|| "Esta mensagem já não está no histórico.".to_string());
-            };
+            match state.history.all().iter().find(|m| m.author_id == self_id && m.message_id == message_id) {
+                None => return Some("Esta mensagem já não está no histórico.".to_string()),
+                Some(old) if old.text == new => return None,
+                Some(_) => {}
+            }
             let time = now_ms().max(state.control.edits.get(&(self_id, message_id)).map_or(i64::MIN, |last| last + 1));
-            state.control.edits.insert((self_id, message_id), time);
             let signature = signer.sign(&control::edit_statement(self_id, message_id, time, new)).to_vec();
             let Some(data) = control::chat_control(self_id, &ChatControlMessage::Edit { message_id, time, text: new.to_string(), signature }) else {
                 return Some("A mensagem ficou grande demais.".into());
             };
+            let message = state.history.edit(self_id, message_id, new)?;
+            state.control.edits.insert((self_id, message_id), time);
             // Como a exclusão: o pacote pode se perder, repete mais algumas vezes.
             state.control.repeats.push_back((data.clone(), DELETE_REPEATS - 1, now_ms() + DELETE_REPEAT_MS));
             (data, state.peers.all().map(|p| (p.id, p.end_point)).collect::<Vec<_>>(), message)

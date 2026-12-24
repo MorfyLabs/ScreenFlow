@@ -496,6 +496,7 @@ impl App {
 
     /// (2.1.2) Busca na conversa privada: vai à mensagem mais nova que bate; Enter de novo, à anterior.
     fn search_direct(&mut self) {
+        let enter = std::mem::take(&mut self.model.direct_chat.search_enter);
         let chat = &mut self.model.direct_chat;
         let query = chat.search.trim().to_lowercase();
         if query.chars().count() < 2 {
@@ -509,7 +510,8 @@ impl App {
                 chat.search_at.clone_from(id);
                 self.go_to(&id.clone());
             }
-            None => self.toasts.push(ToastKind::Info, "Nada encontrado nesta conversa."),
+            None if enter => self.toasts.push(ToastKind::Info, "Nada encontrado nesta conversa."),
+            None => {}
         }
     }
 

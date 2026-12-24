@@ -77,6 +77,8 @@ pub enum DirectEvent {
     CallSignal(Uuid, CallSignal),
     /// (2.1.2) Uma mensagem foi apagada para os dois: (conversa, autor, número).
     MessageRemoved(Uuid, Uuid, u64),
+    /// (2.1.2) Uma mensagem que já existia mudou (texto, reação, "lida"): não é mensagem nova.
+    MessageUpdated(Uuid, Box<DirectRecord>),
     /// A amizade com a pessoa mudou por causa dela: quem era e quem passou a ser.
     FriendChangedByPeer(Uuid, FriendState, FriendState),
 }
@@ -628,6 +630,7 @@ impl<T: DirectTransport> DirectChat<T> {
             DirectUpdate::Edit { id, text } => {
                 if let Some(record) = records.into_iter().find(|r| r.author == sender && r.id == id) {
                     self.save_change(sender, DirectRecord { text, edited: true, ..record });
+                    self.refresh_preview(sender);
                 }
             }
             DirectUpdate::Delete { id } => {
@@ -657,18 +660,23 @@ impl<T: DirectTransport> DirectChat<T> {
     /// Grava uma mensagem mudada e avisa a tela.
     fn save_change(&mut self, peer: Uuid, record: DirectRecord) {
         self.store.append(peer, &record);
-        self.events.push(DirectEvent::MessageChanged(peer, Box::new(record)));
+        self.events.push(DirectEvent::MessageUpdated(peer, Box::new(record)));
     }
 
-    fn drop_message(&mut self, peer: Uuid, author: Uuid, id: u64) {
-        self.store.erase(peer, author, id);
+    /// A linha da lista de conversas volta a mostrar a última mensagem que existe.
+    fn refresh_preview(&mut self, peer: Uuid) {
         let last = self.store.load(peer, usize::MAX).into_iter().rfind(|r| r.friend == FriendAction::None);
         if let Some(contact) = self.store.find_mut(peer) {
             contact.last_preview = last.as_ref().map(preview);
             self.store.save_contacts();
         }
-        self.events.push(DirectEvent::MessageRemoved(peer, author, id));
         self.events.push(DirectEvent::ContactChanged(peer));
+    }
+
+    fn drop_message(&mut self, peer: Uuid, author: Uuid, id: u64) {
+        self.store.erase(peer, author, id);
+        self.events.push(DirectEvent::MessageRemoved(peer, author, id));
+        self.refresh_preview(peer);
     }
 
     /// Manda uma mudança agora (duas vezes: o pacote pode se perder). `false`: a pessoa não está alcançável.
@@ -711,6 +719,7 @@ impl<T: DirectTransport> DirectChat<T> {
             return Err("Só dá para editar quando a outra pessoa está online.");
         }
         self.save_change(peer, DirectRecord { text: new, edited: true, ..record });
+        self.refresh_preview(peer);
         Ok(())
     }
 
