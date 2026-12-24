@@ -352,6 +352,7 @@ impl App {
         app.start_desk();
         app.trim_gifs();
         app.start_setup(startup.options);
+        app.fetch_speech_in_background();
         app
     }
 

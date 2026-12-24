@@ -69,6 +69,8 @@ Name: "firewall"; Description: "Liberar as portas do ScreenFlow no Firewall do W
 Name: "tailscale"; Description: "Instalar o Tailscale junto: junta os PCs pela internet, sem abrir portas no roteador (cada pessoa entra na própria conta)"; GroupDescription: "VPN para juntar os PCs (opcional; baixada do site oficial e conferida):"; Flags: unchecked
 Name: "radmin"; Description: "Instalar o Radmin VPN junto: rede com nome e senha"; GroupDescription: "VPN para juntar os PCs (opcional; baixada do site oficial e conferida):"; Flags: unchecked
 ; (1.7.5) Vem marcado: abrir o ScreenFlow junto com o Windows (só na bandeja). Dá para desligar aqui ou no Perfil, dentro do app.
+; (2.1.1) O reconhecimento de fala (botão "Transcrever" dos áudios) já vem baixado na instalação.
+Name: "transcricao"; Description: "Baixar o reconhecimento de fala para transcrever áudios (466 MB; a transcrição é feita no seu PC)"; GroupDescription: "Recursos:"
 Name: "autostart"; Description: "Abrir o ScreenFlow junto com o Windows (fica só na bandeja; dá para desligar no Perfil)"; GroupDescription: "Início:"
 Name: "desktopicon"; Description: "Criar atalho na área de trabalho"; GroupDescription: "Atalhos adicionais:"; Flags: unchecked
 
@@ -113,6 +115,8 @@ Filename: "{app}\{#MyAppExeName}"; Flags: nowait; Check: WizardSilent
 var
   ServerPage: TInputOptionWizardPage;
   AddressPage: TInputQueryWizardPage;
+  SpeechPage: TDownloadWizardPage;
+  SpeechReady: Boolean;
 
 const
   RuleMedia = 'ScreenFlow mídia (UDP {#MediaPort})';
@@ -280,6 +284,62 @@ begin
     'O IP do PC servidor no Tailscale (100.x) ou no Radmin VPN (26.x), ou o nome dele no Tailscale. ' +
     'Se o servidor usa outra porta, coloque depois de dois pontos (100.64.1.2:47810).');
   AddressPage.Add('Endereço do servidor:', False);
+
+  SpeechPage := CreateDownloadPage('Reconhecimento de fala', 'Baixando o que o botão "Transcrever" usa (466 MB).', nil);
+end;
+
+{ ───────────── (2.1.1) Reconhecimento de fala ───────────── }
+
+{ O mesmo pacote, endereço e conferência do app (speech_model.rs). }
+const
+  SpeechUrl = 'https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2';
+  SpeechSha256 = 'a2bc508667e1016024d4a335627c1f3d866a0b9e70a2279fed299b18e756e3d1';
+  SpeechFile = 'reconhecimento.tar.bz2';
+
+function SpeechFolder: String;
+begin
+  Result := ExpandConstant('{localappdata}\ScreenFlow\transcricao\parakeet-v3');
+end;
+
+function SpeechInstalled: Boolean;
+var
+  Folder: String;
+begin
+  Folder := SpeechFolder;
+  Result := FileExists(Folder + '\encoder.int8.onnx') and FileExists(Folder + '\decoder.int8.onnx')
+    and FileExists(Folder + '\joiner.int8.onnx') and FileExists(Folder + '\tokens.txt');
+end;
+
+{ Falhou ou a pessoa parou: a instalação segue, e o app baixa depois em segundo plano. }
+procedure DownloadSpeech;
+begin
+  SpeechPage.Clear;
+  SpeechPage.Add(SpeechUrl, SpeechFile, SpeechSha256);
+  SpeechPage.Show;
+  try
+    try
+      SpeechPage.Download;
+      SpeechReady := True;
+    except
+      Log('Reconhecimento de fala não baixado: ' + GetExceptionMessage);
+      if not SpeechPage.AbortedByUser then
+        SuppressibleMsgBox('Não deu para baixar o reconhecimento de fala agora. A instalação continua e o ScreenFlow baixa depois.', mbInformation, MB_OK, IDOK);
+    end;
+  finally
+    SpeechPage.Hide;
+  end;
+end;
+
+procedure InstallSpeech;
+var
+  ResultCode: Integer;
+begin
+  if not SpeechReady then exit;
+  WizardForm.StatusLabel.Caption := 'Preparando o reconhecimento de fala (pode levar um minuto)...';
+  if not Exec(ExpandConstant('{app}\ScreenFlow-Transcrever.exe'),
+      'extrair "' + ExpandConstant('{tmp}\') + SpeechFile + '" "' + SpeechFolder + '"', '', SW_HIDE, ewWaitUntilTerminated, ResultCode)
+    or (ResultCode <> 0) then
+    Log('O reconhecimento de fala não abriu; o ScreenFlow baixa depois.');
 end;
 
 function ShouldSkipPage(PageID: Integer): Boolean;
@@ -309,6 +369,8 @@ end;
 function NextButtonClick(CurPageID: Integer): Boolean;
 begin
   Result := True;
+  if (CurPageID = wpReady) and not WizardSilent and WizardIsTaskSelected('transcricao') and not SpeechInstalled then
+    DownloadSpeech;
   if (AddressPage <> nil) and (CurPageID = AddressPage.ID) then
   begin
     AddressPage.Values[0] := Trim(AddressPage.Values[0]);
@@ -409,6 +471,15 @@ begin
   begin
     ForceDirectories(ExpandConstant('{localappdata}\ScreenFlow'));
     SaveStringToFile(ExpandConstant('{#TermsFile}'), '1', False);
+  end;
+  if (CurStep = ssPostInstall) and not WizardSilent then
+  begin
+    { Quem desmarcou: o app não baixa sozinho (o botão "Transcrever" ainda pergunta e baixa). }
+    if WizardIsTaskSelected('transcricao') then
+      DeleteFile(ExpandConstant('{localappdata}\ScreenFlow\sem-transcricao.txt'))
+    else
+      SaveStringToFile(ExpandConstant('{localappdata}\ScreenFlow\sem-transcricao.txt'), '1', False);
+    InstallSpeech;
   end;
   if CurStep = ssPostInstall then
   begin

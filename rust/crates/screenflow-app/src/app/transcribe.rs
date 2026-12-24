@@ -7,6 +7,7 @@ use crate::ui::dialog::Dialog;
 use crate::ui::toast::ToastKind;
 use screenflow_ffmpeg::audio::{Resampler, SampleFormat};
 use screenflow_media::voice_note;
+use screenflow_room::log;
 use screenflow_update::speech_model::Package;
 use std::collections::HashMap;
 use std::io::{Read, Write};
@@ -119,6 +120,12 @@ impl Speech for Helper {
     fn fetch(&self, status: &dyn Fn(String), stop: &Stop) -> Result<(), String> {
         // Um nome por tentativa: a que acabou de ser cancelada ainda pode estar apagando o arquivo dela.
         static ATTEMPT: AtomicU32 = AtomicU32::new(0);
+        // Um download de cada vez: o de segundo plano e o do botão não podem abrir o pacote na mesma pasta juntos.
+        static ONE: Mutex<()> = Mutex::new(());
+        let _one = ONE.lock().unwrap_or_else(PoisonError::into_inner);
+        if self.ready() {
+            return Ok(());
+        }
         remove_leftovers(&self.folder);
         let archive = self.folder.with_extension(format!("{}-{}.tar.bz2", std::process::id(), ATTEMPT.fetch_add(1, Ordering::SeqCst)));
         let package = Package::parakeet();
@@ -201,7 +208,34 @@ impl Transcripts {
     }
 }
 
+/// A pessoa desmarcou o reconhecimento de fala no instalador: o app não baixa sozinho.
+const DECLINED: &str = "sem-transcricao.txt";
+
+/// Quanto esperar depois de abrir antes de baixar em segundo plano, para não disputar com o começo.
+const BACKGROUND_WAIT: Duration = Duration::from_secs(20);
+
 impl App {
+    /// (2.1.1) O reconhecimento de fala vem na instalação; numa atualização (silenciosa) ou se o download de lá falhou,
+    /// o app baixa sozinho em segundo plano.
+    pub(super) fn fetch_speech_in_background(&mut self) {
+        let Some(engine) = self.transcripts.engine.clone() else { return };
+        if engine.ready() || self.data.join(DECLINED).is_file() {
+            return;
+        }
+        self.jobs.run(
+            "reconhecimento de fala",
+            move || {
+                std::thread::sleep(BACKGROUND_WAIT);
+                engine.fetch(&|_| {}, &Stop::default())
+            },
+            |app, _, result| match result {
+                Ok(()) => app.toasts.push(ToastKind::Success, "Reconhecimento de fala pronto: o botão \"Transcrever\" já funciona."),
+                // Sem internet, por exemplo: tenta de novo na próxima vez que abrir (ou no botão "Transcrever").
+                Err(problem) => log::warn(&format!("O reconhecimento de fala não foi baixado: {problem}")),
+            },
+        );
+    }
+
     /// "Transcrever": na primeira vez, pergunta antes de baixar o modelo.
     pub(super) fn transcribe_voice(&mut self, id: &str) {
         let Some(engine) = self.transcripts.engine.clone() else { return };
@@ -211,7 +245,7 @@ impl App {
         if engine.ready() {
             return self.start_transcription(id.to_owned());
         }
-        let text = "Na primeira vez o ScreenFlow baixa o reconhecimento de fala: 466 MB. Deixe 1,2 GB livres no disco (depois de pronto ele ocupa 640 MB).\n\nA transcrição é feita neste PC: o áudio não é enviado a lugar nenhum.";
+        let text = "O reconhecimento de fala ainda não está neste PC. O ScreenFlow baixa: 466 MB. Deixe 1,2 GB livres no disco (depois de pronto ele ocupa 640 MB).\n\nA transcrição é feita neste PC: o áudio não é enviado a lugar nenhum.";
         let id = id.to_owned();
         self.confirm(Dialog::confirm("Baixar para transcrever?", text, "Baixar", false), move |app, _| app.start_transcription(id));
     }
