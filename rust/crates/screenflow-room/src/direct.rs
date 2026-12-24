@@ -158,6 +158,48 @@ pub struct DirectPayload {
     /// (2.0.4) A mensagem respondida e a marca de encaminhada. Versões antigas pulam os dois.
     pub reply: Option<ChatReply>,
     pub forwarded: bool,
+    /// (2.1.2) Uma mudança numa mensagem já mandada. Vai sozinha; versões antigas ignoram o pacote.
+    pub update: Option<DirectUpdate>,
+}
+
+/// (2.1.2) O que muda numa mensagem privada já mandada.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DirectUpdate {
+    /// Quem escreveu mudou o texto.
+    Edit { id: u64, text: String },
+    /// Quem escreveu apagou para os dois.
+    Delete { id: u64 },
+    /// Quem recebeu abriu a conversa: leu até esta.
+    Read { id: u64 },
+}
+
+impl DirectUpdate {
+    fn encode(&self) -> Vec<u8> {
+        let (kind, id, text) = match self {
+            DirectUpdate::Edit { id, text } => (1, id, text.as_str()),
+            DirectUpdate::Delete { id } => (2, id, ""),
+            DirectUpdate::Read { id } => (3, id, ""),
+        };
+        let mut out = vec![kind];
+        out.extend_from_slice(&id.to_be_bytes());
+        out.extend_from_slice(text.as_bytes());
+        out
+    }
+
+    fn decode(value: &[u8]) -> Option<Self> {
+        let (&kind, rest) = value.split_first()?;
+        let (id, rest) = rest.split_first_chunk::<8>()?;
+        let id = u64::from_be_bytes(*id);
+        match kind {
+            1 => {
+                let text = text::clean_text(Some(&text::decode_lossy(rest)), packet::MAX_TEXT_LENGTH);
+                (!text.is_empty()).then_some(DirectUpdate::Edit { id, text })
+            }
+            2 => Some(DirectUpdate::Delete { id }),
+            3 => Some(DirectUpdate::Read { id }),
+            _ => None,
+        }
+    }
 }
 
 impl DirectPayload {
@@ -175,6 +217,7 @@ const PAYLOAD_VERSION: u8 = 1;
 const IMAGE_FIELD: u8 = 1;
 const FRIEND_FIELD: u8 = 6;
 const CALL_FIELD: u8 = 7;
+const UPDATE_FIELD: u8 = 10;
 const IMAGE_FIELD_BYTES: usize = 3 + blob::ID_BYTES + 8 + 32;
 const MAX_PLAIN_BYTES: usize = packet::MAXIMUM_SIZE - packet::HEADER_SIZE - ENVELOPE_BYTES - NONCE_BYTES - TAG_BYTES;
 const MESSAGE_LABEL: &[u8] = b"SFDM1";
@@ -395,6 +438,9 @@ pub fn encode_payload(payload: &DirectPayload) -> Vec<u8> {
     if payload.forwarded {
         attachments::fields::write(&mut out, attachments::FORWARD_FIELD, &[]);
     }
+    if let Some(update) = &payload.update {
+        attachments::fields::write(&mut out, UPDATE_FIELD, &update.encode());
+    }
     out
 }
 
@@ -451,6 +497,7 @@ pub fn decode_payload(plain: &[u8]) -> Option<DirectPayload> {
             FRIEND_FIELD if size == 1 && (1..=3).contains(&value[0]) => {
                 payload.friend = [FriendAction::Request, FriendAction::Accept, FriendAction::Remove][value[0] as usize - 1];
             }
+            UPDATE_FIELD => payload.update = DirectUpdate::decode(value),
             CALL_FIELD => {
                 if let Some(signal) = CallSignal::decode(value) {
                     payload.call = Some(signal);
@@ -458,6 +505,10 @@ pub fn decode_payload(plain: &[u8]) -> Option<DirectPayload> {
             }
             _ => {}
         }
+    }
+    // Como a chamada: uma mudança é só isso.
+    if let Some(update) = payload.update {
+        return Some(DirectPayload { update: Some(update), ..DirectPayload::default() });
     }
     let empty = payload.text.is_empty()
         && payload.image.is_none()

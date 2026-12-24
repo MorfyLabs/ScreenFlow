@@ -473,6 +473,8 @@ pub enum Delivery {
     Pending,
     Sent,
     Delivered,
+    /// (2.1.2) A pessoa viu.
+    Read,
 }
 
 /// Uma mensagem do chat (`ChatMessageRow`).
@@ -494,6 +496,8 @@ pub struct Message {
     pub body: String,
     /// Veio de outra conversa.
     pub forwarded: bool,
+    /// (2.1.2) O texto foi mudado depois de mandado.
+    pub edited: bool,
     /// A mensagem respondida: autor e um pedaço do texto.
     pub reply: Option<(String, String)>,
     /// O id da mensagem respondida, para ir até ela.

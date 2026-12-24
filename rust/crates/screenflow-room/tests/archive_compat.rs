@@ -66,6 +66,7 @@ fn parse_msg(desc: &str) -> RoomChatMessage {
         ChatImage { id: i[0].into(), size: i[1].parse().unwrap(), width: i[2].parse().unwrap(), height: i[3].parse().unwrap() }
     });
     RoomChatMessage {
+        edited: false,
         author_id: p[0].parse().unwrap(),
         author_name: text_of(p[1]).unwrap(),
         message_id: p[2].parse().unwrap(),

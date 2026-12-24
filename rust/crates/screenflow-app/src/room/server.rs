@@ -957,6 +957,16 @@ impl Server {
     }
 
     /// Alguém excluiu uma mensagem.
+    /// (2.1.2) O texto de uma mensagem mudou.
+    pub fn replace_message(&mut self, message: &RoomChatMessage) {
+        if let Some(space) = &self.space {
+            space.replace_in_history(message);
+        }
+        for row in self.text.values_mut() {
+            row.talk.replace(message);
+        }
+    }
+
     pub fn remove_message(&mut self, author: Uuid, message_id: u64) {
         if let Some(space) = &self.space {
             space.remove_from_history(author, message_id);

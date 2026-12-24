@@ -14,7 +14,8 @@ use crate::pictures::{self, Prepared};
 use crate::room::rows::{self, Clock, parse_message_id};
 use crate::room::spaces::Link;
 use crate::room::social;
-use crate::ui::dialog::Dialog;
+use crate::ui::dialog::{Dialog, Field};
+use crate::ui::form::Tile;
 use crate::ui::fonts::{Weight, font};
 use crate::ui::popover::Popover;
 use crate::ui::toast::ToastKind;
@@ -25,7 +26,7 @@ use screenflow_room::attachments::{ChatFile, ChatReply, ChatSticker, ChatVoice};
 use screenflow_room::blob::RoomBlobRef;
 use screenflow_room::control::{ChatActivity, REACTION_EMOJIS};
 use screenflow_room::direct::{self, DirectImage, DirectPayload};
-use screenflow_room::packet::{ChatImage, RoomChatMessage};
+use screenflow_room::packet::{ChatImage, MAX_TEXT_LENGTH, RoomChatMessage};
 use screenflow_room::{log, spaces, text};
 use std::collections::HashSet;
 use uuid::Uuid;
@@ -543,6 +544,14 @@ impl App {
         if let Some((code, _)) = spaces::find_invite(caption.as_deref()) {
             menu.item("Copiar o convite", "\u{E8C8}", move |app, ctx| app.copy_text(ctx, code, "Convite copiado."));
         }
+        let own = if direct { row.mine } else { author == self.rooms.self_id() };
+        if own && !row.body.is_empty() {
+            let (old, key) = (row.body.clone(), id.to_owned());
+            menu.item("Editar a mensagem", "\u{E70F}", move |app, _| app.edit_message(key, old, direct));
+        }
+        if direct && row.mine {
+            menu.separator().danger("Excluir para os dois", "\u{E74D}", move |app, _| app.delete_direct(number));
+        }
         if !direct && let Some(room) = self.rooms.active().room() {
             let mine = author == self.rooms.self_id();
             let file = self.channel_message_at(id).is_some_and(|m| m.file.is_some());
@@ -554,6 +563,49 @@ impl App {
             }
         }
         self.open_menu(ctx, menu);
+    }
+
+    fn edit_direct(&mut self, id: u64, text: &str) -> Option<String> {
+        self.direct.edit(id, text).err().map(str::to_owned)
+    }
+
+    /// (2.1.2) Apagar para os dois, numa conversa privada.
+    fn delete_direct(&mut self, id: u64) {
+        let dialog = Dialog::confirm("Excluir a mensagem?", "A mensagem some para você e para a outra pessoa. Quem já leu continua sabendo o que dizia.", "Excluir", true);
+        self.confirm(dialog, move |app, _| {
+            if let Err(problem) = app.direct.delete(id) {
+                app.toasts.push(ToastKind::Warning, problem);
+            }
+        });
+    }
+
+    /// (2.1.2) Pergunta o texto novo de uma mensagem sua.
+    fn edit_message(&mut self, id: String, old: String, direct: bool) {
+        let dialog = Dialog {
+            tile: Tile::Violet,
+            glyph: "\u{E70F}",
+            title: "Editar a mensagem".into(),
+            message: "O texto novo aparece para todo mundo, marcado como editado.".into(),
+            field: Some(Field { text: old, max: MAX_TEXT_LENGTH, ..Default::default() }),
+            confirm: "Salvar".into(),
+            cancel: "Cancelar".into(),
+            danger: false,
+        };
+        let place = self.rooms.active().id();
+        self.ask(dialog, move |app, _, text| {
+            let Some((author, number)) = parse_message_id(&id) else { return };
+            let problem = if direct {
+                app.edit_direct(number, &text)
+            } else {
+                match app.rooms.server(place).and_then(|server| server.room()) {
+                    Some(room) if author == app.rooms.self_id() => room.edit_message(number, &text),
+                    _ => Some("O servidor ainda não abriu.".into()),
+                }
+            };
+            if let Some(problem) = problem {
+                app.toasts.push(ToastKind::Warning, problem);
+            }
+        });
     }
 
     /// `other`: o nome de quem escreveu, se não foi você.

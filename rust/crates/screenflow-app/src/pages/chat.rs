@@ -517,6 +517,7 @@ pub fn delivery_text(delivery: Delivery) -> (&'static str, &'static str, &'stati
         ),
         Delivery::Sent => (g::SENT, "Enviada", "Saiu deste PC; falta a outra pessoa confirmar que recebeu."),
         Delivery::Delivered => (g::DELIVERED, "Entregue", "A outra pessoa recebeu."),
+        Delivery::Read => (g::DELIVERED, "Lida", "A outra pessoa viu."),
     }
 }
 

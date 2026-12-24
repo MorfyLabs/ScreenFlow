@@ -56,6 +56,7 @@ fn event_text(event: &DirectEvent) -> String {
         DirectEvent::MessageChanged(p, r) => format!("msg {} {}", p.simple(), s(Some(&direct_store::record_json(r)))),
         DirectEvent::ContactChanged(p) => format!("contact {}", p.simple()),
         DirectEvent::FriendRequestReceived(p) => format!("freq {}", p.simple()),
+        DirectEvent::MessageRemoved(p, a, id) => format!("removed {} {} {id}", p.simple(), a.simple()),
         DirectEvent::CallSignal(p, c) => format!("call {} {}", p.simple(), hex(&c.encode().unwrap())),
         DirectEvent::FriendChangedByPeer(p, a, b) => format!("fchange {} {} {}", p.simple(), *a as u8, *b as u8),
     }
@@ -125,6 +126,7 @@ fn chat_matches_csharp() {
             let (ids, clock) = (Arc::clone(&ids), Arc::clone(&clock));
             DirectChat::new(me_id, DirectIdentity::import(&me_export).unwrap(), store, transport)
                 .unwrap()
+                .without_read_receipts()
                 .with_id_source(move || ids.lock().unwrap().pop_front().expect("faltou id"))
                 .with_clock(move || clock.lock().unwrap().pop_front().expect("faltou hora"))
         };

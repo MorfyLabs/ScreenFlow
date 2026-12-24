@@ -23,6 +23,8 @@ pub(super) struct ChatControlState {
     pub(super) control_limit: RateLimiter<Uuid>,
     repeats: VecDeque<(Vec<u8>, i32, i64)>,
     pings: HashMap<Uuid, (f64, Instant)>,
+    /// A hora da última edição aceita de cada mensagem: um pacote velho repetido não desfaz a nova.
+    edits: HashMap<(Uuid, u64), i64>,
     next_ping: i64,
 }
 
@@ -35,6 +37,7 @@ impl ChatControlState {
             control_limit: RateLimiter::new(30, 6.0),
             repeats: VecDeque::new(),
             pings: HashMap::new(),
+            edits: HashMap::new(),
             next_ping: i64::MIN,
         }
     }
@@ -103,6 +106,37 @@ impl NetworkRoom {
         };
         self.inner.send_to_many(&data, &targets);
         self.inner.emit(vec![RoomEvent::MessageDeleted(author, message_id)]);
+        None
+    }
+
+    /// (2.1.2) Muda o texto de uma mensagem sua. Devolve por que não deu, ou nada.
+    pub fn edit_message(&self, message_id: u64, new: &str) -> Option<String> {
+        let clean = text::clean_text(Some(new), packet::MAX_TEXT_LENGTH);
+        let new = text::trim_to_bytes(&clean, packet::MAX_TEXT_BYTES);
+        if new.is_empty() {
+            return Some("A mensagem não pode ficar vazia.".into());
+        }
+        let Some(signer) = lock(&self.inner.control_signer).clone() else {
+            return Some("A identidade de assinatura ainda não está disponível.".into());
+        };
+        let self_id = self.self_id();
+        let (data, targets, message) = {
+            let mut state = lock(&self.inner.state);
+            let Some(message) = state.history.edit(self_id, message_id, new) else {
+                return (!state.history.contains(self_id, message_id)).then(|| "Esta mensagem já não está no histórico.".to_string());
+            };
+            let time = now_ms().max(state.control.edits.get(&(self_id, message_id)).map_or(i64::MIN, |last| last + 1));
+            state.control.edits.insert((self_id, message_id), time);
+            let signature = signer.sign(&control::edit_statement(self_id, message_id, time, new)).to_vec();
+            let Some(data) = control::chat_control(self_id, &ChatControlMessage::Edit { message_id, time, text: new.to_string(), signature }) else {
+                return Some("A mensagem ficou grande demais.".into());
+            };
+            // Como a exclusão: o pacote pode se perder, repete mais algumas vezes.
+            state.control.repeats.push_back((data.clone(), DELETE_REPEATS - 1, now_ms() + DELETE_REPEAT_MS));
+            (data, state.peers.all().map(|p| (p.id, p.end_point)).collect::<Vec<_>>(), message)
+        };
+        self.inner.send_to_many(&data, &targets);
+        self.inner.emit(vec![RoomEvent::MessageEdited(message)]);
         None
     }
 
@@ -201,6 +235,27 @@ impl Inner {
             ChatControlMessage::Typing { activity, channel } => {
                 if state.control.typing.update(sender, &peer.presence.name, activity, channel.as_deref(), now) {
                     events.push(RoomEvent::TypingChanged);
+                }
+            }
+            ChatControlMessage::Edit { message_id, time, text: new, signature } => {
+                // Só o próprio autor edita: a chave é a de quem mandou o aviso.
+                let Some(public_key) = self.sender_key(sender, &peer) else { return };
+                if (now - time).abs() > REACTION_MAX_AGE_MS
+                    || state.control.edits.get(&(sender, message_id)).is_some_and(|last| *last >= time)
+                    || !signer::verify(&public_key, &control::edit_statement(sender, message_id, time, &new), &signature)
+                {
+                    return;
+                }
+                let clean = text::clean_text(Some(&new), packet::MAX_TEXT_LENGTH);
+                if clean.is_empty() || !state.history.contains(sender, message_id) {
+                    return;
+                }
+                if state.control.edits.len() > 2000 {
+                    state.control.edits.clear();
+                }
+                state.control.edits.insert((sender, message_id), time);
+                if let Some(message) = state.history.edit(sender, message_id, &clean) {
+                    events.push(RoomEvent::MessageEdited(message));
                 }
             }
             ChatControlMessage::Delete { author, message_id, signature } => {

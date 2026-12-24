@@ -23,6 +23,7 @@ fn desc(m: &ChatControlMessage) -> String {
     use ChatControlMessage::*;
     match m {
         Typing { activity, channel } => format!("T:{}:{}", *activity as u8, s(channel.as_deref())),
+        Edit { message_id, time, text, signature } => format!("E:{}:{}:{}:{}", message_id, time, s(Some(text)), hex(signature)),
         Delete { author, message_id, signature } => format!("D:{}:{}:{}", g(*author), message_id, hex(signature)),
         PollStart { poll_id, target, started, eligible, signature } => {
             format!("PS:{}:{}:{}:{}:{}", g(*poll_id), g(*target), started, eligible, hex(signature))

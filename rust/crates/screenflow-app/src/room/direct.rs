@@ -279,6 +279,11 @@ impl DirectService {
                     }
                 }
                 DirectEvent::CallSignal(peer, signal) => news.push(DirectNews::Call(peer, signal)),
+                DirectEvent::MessageRemoved(peer, author, id) => {
+                    if self.current == Some(peer) {
+                        self.messages.retain(|m| !(m.author == author && m.id == id));
+                    }
+                }
             }
         }
         if reload {
@@ -353,6 +358,20 @@ impl DirectService {
         let peer = self.current.ok_or("Escolha uma conversa.")?;
         let chat = self.chat.as_mut().ok_or(self.problem.unwrap_or(NOT_WORKING))?;
         chat.send(peer, payload, NetTime::now()).map(|_| ()).ok_or_else(|| "A mensagem está vazia.".into())
+    }
+
+    /// (2.1.2) Muda o texto de uma mensagem sua na conversa aberta.
+    pub fn edit(&mut self, id: u64, text: &str) -> Result<(), &'static str> {
+        let peer = self.current.ok_or("Escolha uma conversa.")?;
+        let chat = self.chat.as_mut().ok_or(self.problem.unwrap_or(NOT_WORKING))?;
+        chat.edit_message(peer, id, text, NetTime::now())
+    }
+
+    /// (2.1.2) Apaga uma mensagem sua para os dois.
+    pub fn delete(&mut self, id: u64) -> Result<(), &'static str> {
+        let peer = self.current.ok_or("Escolha uma conversa.")?;
+        let chat = self.chat.as_mut().ok_or(self.problem.unwrap_or(NOT_WORKING))?;
+        chat.delete_message(peer, id, NetTime::now())
     }
 
     /// Encaminhar: manda para alguém sem abrir a conversa.
@@ -685,7 +704,9 @@ fn message_rows(records: &[DirectRecord], self_id: Uuid, me: &str, other: &str, 
     for (index, (row, record)) in rows.iter_mut().zip(records).enumerate() {
         row.mentions_me = false;
         // "Entregue" só na sua última mensagem; as que esperam mostram sempre.
+        row.edited = record.edited;
         row.delivery = match record.state {
+            DirectState::Delivered if last_mine == Some(index) && record.read => Some(Delivery::Read),
             DirectState::Pending => Some(Delivery::Pending),
             DirectState::Sent => Some(Delivery::Sent),
             DirectState::Delivered if last_mine == Some(index) => Some(Delivery::Delivered),
