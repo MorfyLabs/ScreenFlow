@@ -2678,3 +2678,8 @@ A mensagem não pode ficar vazia.	The message cannot be empty.
 Esta mensagem já não está na conversa.	This message is no longer in the conversation.
 Só dá para editar quando a outra pessoa está online.	You can only edit while the other person is online.
 Só dá para apagar para os dois quando a outra pessoa está online.	You can only delete for both while the other person is online.
+🔍 Buscar na conversa	🔍 Search this conversation
+Enter vai à mensagem anterior que bate; Esc limpa	Enter jumps to the previous match; Esc clears
+Nada encontrado nesta conversa.	Nothing found in this conversation.
+Só dá para reagir quando a outra pessoa está online.	You can only react while the other person is online.
+Nas conversas privadas só os emojis padrão.	Private conversations only support the standard emojis.

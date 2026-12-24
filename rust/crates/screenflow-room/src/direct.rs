@@ -2,6 +2,7 @@
 //! o código de segurança, a cifra das mensagens, das confirmações e dos arquivos, e o conteúdo da mensagem. Porta de
 //! `DirectMessages.cs`.
 
+use crate::control::REACTION_EMOJIS;
 use std::collections::HashMap;
 use std::sync::Mutex;
 
@@ -171,6 +172,8 @@ pub enum DirectUpdate {
     Delete { id: u64 },
     /// Quem recebeu abriu a conversa: leu até esta.
     Read { id: u64 },
+    /// Uma das duas pessoas reagiu (ou tirou a reação) à mensagem de `author`.
+    React { author: Uuid, id: u64, emoji: u8, add: bool },
 }
 
 impl DirectUpdate {
@@ -179,10 +182,15 @@ impl DirectUpdate {
             DirectUpdate::Edit { id, text } => (1, id, text.as_str()),
             DirectUpdate::Delete { id } => (2, id, ""),
             DirectUpdate::Read { id } => (3, id, ""),
+            DirectUpdate::React { id, .. } => (4, id, ""),
         };
         let mut out = vec![kind];
         out.extend_from_slice(&id.to_be_bytes());
         out.extend_from_slice(text.as_bytes());
+        if let DirectUpdate::React { author, emoji, add, .. } = self {
+            out.extend_from_slice(author.as_bytes());
+            out.extend_from_slice(&[*emoji, u8::from(*add)]);
+        }
         out
     }
 
@@ -197,6 +205,11 @@ impl DirectUpdate {
             }
             2 => Some(DirectUpdate::Delete { id }),
             3 => Some(DirectUpdate::Read { id }),
+            4 => {
+                let (author, rest) = rest.split_first_chunk::<16>()?;
+                let &[emoji, add] = rest else { return None };
+                (usize::from(emoji) < REACTION_EMOJIS.len()).then(|| DirectUpdate::React { author: Uuid::from_bytes(*author), id, emoji, add: add != 0 })
+            }
             _ => None,
         }
     }

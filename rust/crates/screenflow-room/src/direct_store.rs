@@ -107,6 +107,8 @@ pub struct DirectRecord {
     pub edited: bool,
     /// (2.1.2) Numa mensagem sua: a pessoa já viu.
     pub read: bool,
+    /// (2.1.2) Quem reagiu e com qual emoji.
+    pub reactions: Vec<(Uuid, u8)>,
 }
 
 impl DirectRecord {
@@ -127,6 +129,7 @@ impl DirectRecord {
             forwarded: false,
             edited: false,
             read: false,
+            reactions: Vec::new(),
         }
     }
 }
@@ -233,6 +236,10 @@ pub fn record_json(record: &DirectRecord) -> String {
     if record.read {
         extra.push_str(",\"Read\":true");
     }
+    if !record.reactions.is_empty() {
+        let list: Vec<String> = record.reactions.iter().map(|(who, emoji)| format!("{}:{emoji}", who.simple())).collect();
+        extra.push_str(&format!(",\"Reactions\":\"{}\"", list.join(",")));
+    }
     json.insert_str(json.len() - 1, &extra);
     json
 }
@@ -330,6 +337,11 @@ fn read_record(object: &Map<String, Value>) -> Read<DirectRecord> {
         forwarded: object.get("Forwarded").and_then(Value::as_bool).unwrap_or(false),
         edited: object.get("Edited").and_then(Value::as_bool).unwrap_or(false),
         read: object.get("Read").and_then(Value::as_bool).unwrap_or(false),
+        reactions: object
+            .get("Reactions")
+            .and_then(Value::as_str)
+            .map(|list| list.split(',').filter_map(|one| one.split_once(':')).filter_map(|(who, emoji)| Some((Uuid::parse_str(who).ok()?, emoji.parse().ok()?))).collect())
+            .unwrap_or_default(),
     })
 }
 

@@ -130,6 +130,11 @@ fn a_private_message_is_read_edited_and_deleted_on_both_sides() {
     let got = bia.store_mut().load(ana_id, 10);
     assert_eq!((got.len(), got[0].text.as_str(), got[0].edited), (1, "vamos as 9", true));
 
+    bia.toggle_reaction(ana_id, ana_id, sent.id, 2, NetTime::now()).unwrap();
+    deliver(&mut bia, &mut ana, &bia_key);
+    assert_eq!(ana.store_mut().load(bia_id, 10)[0].reactions, vec![(bia_id, 2)]);
+    assert_eq!(bia.store_mut().load(ana_id, 10)[0].reactions, vec![(bia_id, 2)]);
+
     // Só quem escreveu muda ou apaga.
     assert!(bia.edit_message(ana_id, sent.id, "nada disso", NetTime::now()).is_err());
 

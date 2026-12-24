@@ -269,7 +269,19 @@ fn direct_header(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, inner: R
     let cy = inner.center().y;
     let toggle = Rect::from_min_size(pos2(inner.max.x - 32.0, cy - 16.0), vec2(32.0, 32.0));
     people_toggle(ui, theme, toggle, chat, "Mostrar ou esconder quem é a pessoa da conversa", actions);
-    let mut limit = toggle.min.x - 8.0;
+    let search = Rect::from_min_size(pos2(toggle.min.x - 8.0 - 150.0, cy - 15.0), vec2(150.0, 30.0));
+    let typed = widgets::text_box(ui, theme, search, &mut chat.search, "🔍 Buscar na conversa", 12.5, vec2(10.0, 4.0))
+        .hint("Enter vai à mensagem anterior que bate; Esc limpa");
+    if typed.changed() || (typed.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter))) {
+        if typed.changed() {
+            chat.search_at.clear();
+        }
+        actions.push(ChatAction::Search);
+    }
+    if typed.lost_focus() && ui.input(|i| i.key_pressed(Key::Escape)) {
+        chat.search.clear();
+    }
+    let mut limit = search.min.x - 8.0;
     let Some(person) = &chat.direct else { return };
     if let Some(call) = chat.call.filter(|_| person.has_key) {
         let (room, room_tip) = if call.hosting {

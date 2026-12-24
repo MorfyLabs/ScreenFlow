@@ -1,9 +1,10 @@
 //! O chat privado e os amigos por trás da tela (`DirectService.cs`): a identidade deste PC, as conversas guardadas e por
 //! qual sala cada pessoa é alcançada. A criptografia, a fila e o histórico são de [`screenflow_room::direct_chat`].
 
+use screenflow_room::control::REACTION_EMOJIS;
 use super::rows::{self, Clock, Person};
 use super::service::RoomService;
-use crate::model::{self, Delivery, DirectPerson, DirectRow, FriendRow, KeyBanner, Message, Model, StreamRow, Suggestion};
+use crate::model::{Reaction, self, Delivery, DirectPerson, DirectRow, FriendRow, KeyBanner, Message, Model, StreamRow, Suggestion};
 use screenflow_net::local_networks::{NetworkKind, classify};
 use screenflow_netroom::{NetworkRoom, room::RoomDirectPacket};
 use screenflow_room::blob::RoomBlobRef;
@@ -367,6 +368,14 @@ impl DirectService {
         chat.edit_message(peer, id, text, NetTime::now())
     }
 
+    /// (2.1.2) Põe ou tira a sua reação.
+    pub fn react(&mut self, author: Uuid, id: u64, emoji: i32) -> Result<(), &'static str> {
+        let peer = self.current.ok_or("Escolha uma conversa.")?;
+        let emoji = u8::try_from(emoji).ok().filter(|e| usize::from(*e) < REACTION_EMOJIS.len()).ok_or("Nas conversas privadas só os emojis padrão.")?;
+        let chat = self.chat.as_mut().ok_or(self.problem.unwrap_or(NOT_WORKING))?;
+        chat.toggle_reaction(peer, author, id, emoji, NetTime::now())
+    }
+
     /// (2.1.2) Apaga uma mensagem sua para os dois.
     pub fn delete(&mut self, id: u64) -> Result<(), &'static str> {
         let peer = self.current.ok_or("Escolha uma conversa.")?;
@@ -705,6 +714,15 @@ fn message_rows(records: &[DirectRecord], self_id: Uuid, me: &str, other: &str, 
         row.mentions_me = false;
         // "Entregue" só na sua última mensagem; as que esperam mostram sempre.
         row.edited = record.edited;
+        row.can_react = true;
+        row.reactions = REACTION_EMOJIS
+            .iter()
+            .zip(0u8..)
+            .filter_map(|(emoji, index)| {
+                let who: Vec<Uuid> = record.reactions.iter().filter(|r| r.1 == index).map(|r| r.0).collect();
+                (!who.is_empty()).then(|| Reaction { index: i32::from(index), text: (*emoji).to_owned(), blob: None, count: who.len(), mine: who.contains(&self_id) })
+            })
+            .collect();
         row.delivery = match record.state {
             DirectState::Delivered if last_mine == Some(index) && record.read => Some(Delivery::Read),
             DirectState::Pending => Some(Delivery::Pending),

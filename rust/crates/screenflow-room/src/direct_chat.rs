@@ -635,6 +635,11 @@ impl<T: DirectTransport> DirectChat<T> {
                     self.drop_message(sender, sender, id);
                 }
             }
+            DirectUpdate::React { author, id, emoji, add } => {
+                if let Some(record) = records.into_iter().find(|r| r.author == author && r.id == id) {
+                    self.save_change(sender, reacted(record, sender, emoji, add));
+                }
+            }
             // "Leu": a minha mensagem citada e as entregues antes dela.
             DirectUpdate::Read { id } => {
                 let mine = self.self_id;
@@ -706,6 +711,22 @@ impl<T: DirectTransport> DirectChat<T> {
             return Err("Só dá para editar quando a outra pessoa está online.");
         }
         self.save_change(peer, DirectRecord { text: new, edited: true, ..record });
+        Ok(())
+    }
+
+    /// (2.1.2) Põe ou tira a sua reação numa mensagem da conversa.
+    pub fn toggle_reaction(&mut self, peer: Uuid, author: Uuid, id: u64, emoji: u8, now: NetTime) -> Result<(), &'static str> {
+        let mine = self.self_id;
+        let record = self.store.load(peer, usize::MAX).into_iter().find(|r| r.author == author && r.id == id).ok_or("Esta mensagem já não está na conversa.")?;
+        let add = !record.reactions.contains(&(mine, emoji));
+        if !self.send_update(peer, DirectUpdate::React { author, id, emoji, add }, now) {
+            return Err("Só dá para reagir quando a outra pessoa está online.");
+        }
+        let changed = reacted(record, mine, emoji, add);
+        if let Some(item) = self.outbox.get_mut(&(peer, id)).filter(|_| author == mine) {
+            item.record.reactions.clone_from(&changed.reactions);
+        }
+        self.save_change(peer, changed);
         Ok(())
     }
 
@@ -951,4 +972,13 @@ pub fn preview(record: &DirectRecord) -> String {
         (Some(_), true) => "📷 Imagem".into(),
         (Some(_), false) => format!("📷 {text}"),
     }
+}
+
+/// A mensagem com a reação de `who` posta ou tirada.
+fn reacted(mut record: DirectRecord, who: Uuid, emoji: u8, add: bool) -> DirectRecord {
+    record.reactions.retain(|one| *one != (who, emoji));
+    if add {
+        record.reactions.push((who, emoji));
+    }
+    record
 }

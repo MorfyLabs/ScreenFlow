@@ -239,6 +239,8 @@ pub struct ChatView {
     pub messages: Vec<Message>,
     pub composer: String,
     pub search: String,
+    /// (2.1.2) Conversa privada: a mensagem em que a busca parou.
+    pub search_at: String,
     /// A largura da coluna da direita (os membros ou o cartão da pessoa); 0 fechada. Quem decide é [`Columns`].
     pub people_width: f32,
     pub activity: Option<Activity>,

@@ -494,10 +494,29 @@ impl App {
         }
     }
 
+    /// (2.1.2) Busca na conversa privada: vai à mensagem mais nova que bate; Enter de novo, à anterior.
+    fn search_direct(&mut self) {
+        let chat = &mut self.model.direct_chat;
+        let query = chat.search.trim().to_lowercase();
+        if query.chars().count() < 2 {
+            chat.search_at.clear();
+            return;
+        }
+        let found: Vec<String> = chat.messages.iter().rev().filter(|m| m.body.to_lowercase().contains(&query)).map(|m| m.id.clone()).collect();
+        let next = found.iter().position(|id| *id == chat.search_at).map_or(0, |at| (at + 1) % found.len());
+        match found.get(next) {
+            Some(id) => {
+                chat.search_at.clone_from(id);
+                self.go_to(&id.clone());
+            }
+            None => self.toasts.push(ToastKind::Info, "Nada encontrado nesta conversa."),
+        }
+    }
+
     fn toggle_reaction(&mut self, id: &str, emoji: i32) {
         let Some((author, number)) = parse_message_id(id) else { return };
         let problem = if self.in_direct() {
-            Some("Reações só valem nas conversas dos canais.".to_owned())
+            self.direct.react(author, number, emoji).err().map(str::to_owned)
         } else {
             match self.rooms.active().room() {
                 Some(room) => room.toggle_reaction(author, number, emoji),
@@ -548,6 +567,10 @@ impl App {
         if own && !row.body.is_empty() {
             let (old, key) = (row.body.clone(), id.to_owned());
             menu.item("Editar a mensagem", "\u{E70F}", move |app, _| app.edit_message(key, old, direct));
+        }
+        if direct {
+            let react = key();
+            menu.item("Reagir…", "\u{E76E}", move |app, ctx| app.open_window(ReactionPicker::new(ctx, react)));
         }
         if direct && row.mine {
             menu.separator().danger("Excluir para os dois", "\u{E74D}", move |app, _| app.delete_direct(number));
@@ -744,6 +767,7 @@ impl App {
             ChatAction::MessageMenu(id) => self.message_menu(ctx, &id),
             ChatAction::Pins => self.model.chat.info = Some(social::pinned(self.rooms.active(), self.rooms.pins(), &Clock::local())),
             ChatAction::Threads => self.model.chat.info = Some(social::threads(self.rooms.active(), &Clock::local())),
+            ChatAction::Search if direct => self.search_direct(),
             ChatAction::Search => {
                 let found = social::search(self.rooms.active(), &Clock::local(), &self.model.chat.search);
                 if found.is_some() || self.model.chat.info.as_ref().is_some_and(|info| info.search) {
@@ -778,6 +802,7 @@ impl Window for ReactionPicker {
             .rooms
             .active()
             .rules()
+            .filter(|_| !app.in_direct())
             .map(|rules| rules.emojis.values().map(|e| (e.reaction_index(), crate::model::EmojiChoice { code: e.code(), blob: e.icon.id.clone() })).collect())
             .unwrap_or_default();
         let mut chosen = None;
