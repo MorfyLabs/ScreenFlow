@@ -39,4 +39,11 @@ Copy-Item (Join-Path $root "third_party/ffmpeg/*.txt") (Join-Path $Destination "
 foreach ($file in "ScreenFlow.exe", "ScreenFlow-Transcrever.exe", "rnnoise.dll", "onnxruntime.dll", "ffmpeg/avcodec-61.dll", "ffmpeg/avutil-59.dll", "ffmpeg/swscale-8.dll", "ffmpeg/swresample-5.dll") {
     if (-not (Test-Path (Join-Path $Destination $file))) { throw "Faltou $file no que vai para o instalador." }
 }
+# A lista que o "Reparar arquivos" do app confere (sha256 e caminho de cada arquivo instalado).
+$base = (Resolve-Path $Destination).Path.TrimEnd('\') + '\'
+$lines = Get-ChildItem $Destination -Recurse -File | ForEach-Object {
+    "{0}  {1}" -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower(), $_.FullName.Substring($base.Length).Replace('\', '/')
+}
+[IO.File]::WriteAllLines((Join-Path $base "arquivos.sha256"), [string[]]$lines)
+
 Get-ChildItem $Destination -Recurse -File | ForEach-Object { Write-Host ("{0,12}  {1}" -f $_.Length, $_.Name) }

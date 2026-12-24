@@ -32,6 +32,8 @@ pub enum UpdatesAction {
     OpenReleases,
     /// Os termos de uso no navegador.
     OpenTerms,
+    /// Conferir os arquivos do programa e trocar os que estiverem errados.
+    Repair,
 }
 
 /// O que a tela mostra.
@@ -67,6 +69,8 @@ fn status(view: &UpdatesView) -> (String, Color32) {
     let cyan = Color32::from_rgb(0x22, 0xD3, 0xEE);
     if let Some(error) = &state.error {
         (error.clone(), Color32::from_rgb(0xFF, 0xC2, 0x66))
+    } else if state.repairing {
+        ("Conferindo os arquivos. Se algum estiver errado, o instalador baixa de novo e o ScreenFlow reabre sozinho.".into(), cyan)
     } else if state.installing {
         (format!("Instalando a versão {version}. O ScreenFlow fecha e abre de novo sozinho."), cyan)
     } else if state.checking {
@@ -335,6 +339,27 @@ fn preferences(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, view: &Upd
         let last = if view.last_check.is_empty() { "Nunca" } else { &view.last_check };
         form::fact_row(ui, theme, "Última verificação", last, 10.0);
         form::fact_row(ui, theme, "Versão instalada", &view.version, 0.0);
+    });
+    form::card(ui, theme, form::STACK_GAP, |ui| {
+        form::paragraph(ui, "Reparar arquivos", font(16.0, Weight::SemiBold), solid(theme, "Text"), 20.0);
+        ui.add_space(8.0);
+        form::paragraph(
+            ui,
+            "Deu erro ou o app está estranho? Confere todos os arquivos do programa e troca os que estiverem faltando ou corrompidos. As suas configurações ficam como estão.",
+            font(13.5, Weight::Regular),
+            solid(theme, "TextMuted"),
+            20.0,
+        );
+        ui.add_space(10.0);
+        let label = if view.state.repairing { "Reparando…" } else { "Reparar arquivos" };
+        let (line, _) = ui.allocate_exact_size(vec2(ui.available_width(), 38.0), Sense::hover());
+        let rect = Rect::from_min_size(line.min, vec2(widgets::button_width(ui, label, 13.5, 16.0), 38.0));
+        let idle = !view.state.installing && !view.state.checking;
+        ui.add_enabled_ui(idle, |ui| {
+            if widgets::button(ui, theme, rect, label, 13.5).clicked() && idle {
+                actions.push(UpdatesAction::Repair);
+            }
+        });
     });
     form::card(ui, theme, form::STACK_GAP, |ui| {
         form::paragraph(ui, "Como funciona", font(16.0, Weight::SemiBold), solid(theme, "Text"), 20.0);

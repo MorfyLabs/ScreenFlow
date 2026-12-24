@@ -617,6 +617,9 @@ impl App {
                 }
             }
             // O instalador fecha o ScreenFlow e abre a versão nova no fim.
+            UpdateEvent::FilesOk(checked) => {
+                self.toasts.push(ToastKind::Success, format!("Nenhum problema: {checked} arquivos do programa conferidos."));
+            }
             UpdateEvent::Ready(path) => match self.platform.launch_installer(&path) {
                 Ok(()) => self.exit(ctx),
                 Err(error) => self.updates.failed_to_launch(&error),
@@ -667,6 +670,13 @@ impl App {
             }
             UpdatesAction::OpenReleases => self.open_link(screenflow_update::RELEASES_PAGE),
             UpdatesAction::OpenTerms => self.open_link(terms::TERMS_URL),
+            UpdatesAction::Repair => {
+                if let Some(folder) = std::env::current_exe().ok().and_then(|exe| exe.parent().map(Path::to_path_buf)) {
+                    // O reconhecimento de fala também: se faltar algum pedaço dele, baixa de novo.
+                    self.fetch_speech_in_background();
+                    self.updates.repair(folder);
+                }
+            }
         }
     }
 

@@ -103,6 +103,30 @@ impl Updater {
         Ok(release::is_newer(&release, self.current).then_some(release))
     }
 
+    /// (2.1.1) O release da própria versão em uso, para reinstalar. `None`: não há um com instalador.
+    pub fn installed_release(&self) -> Result<Option<ReleaseInfo>, UpdateError> {
+        let url = self.latest_url.replace("latest", &format!("tags/v{}", self.current.display()));
+        let mut response = self.get(&url).map_err(|e| match e {
+            GetError::Untrusted => failed(REDIRECTED),
+            GetError::Network(e) => failed(format!("Não deu para falar com o GitHub ({e}).")),
+        })?;
+        let status = response.status().as_u16();
+        if status == 404 {
+            return Ok(None);
+        }
+        if !(200..300).contains(&status) {
+            return Err(failed(format!("O GitHub respondeu com o código {status}.")));
+        }
+        let body = response
+            .body_mut()
+            .with_config()
+            .limit(16 * 1024 * 1024)
+            .read_to_string()
+            .map_err(|e| failed(format!("A resposta do GitHub não chegou inteira ({e}).")))?;
+        let release = release::parse(&body).map_err(|e| failed(e.to_string()))?;
+        Ok(release.filter(|r| r.installer_url.is_some()))
+    }
+
     /// Um GET que segue os redirecionamentos conferindo cada endereço: todos têm que ser HTTPS de um servidor do GitHub.
     /// (O C# confere só o endereço final; conferir cada passo é mais estrito e dá no mesmo para o GitHub.)
     fn get(&self, url: &str) -> Result<Response<ureq::Body>, GetError> {
