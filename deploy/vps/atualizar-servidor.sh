@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# Atualiza o screenflow-servidor desta VPS para a tag v2.0.3, com backup e volta automática.
+# Atualiza o screenflow-servidor desta VPS para a tag v2.1.2, com backup e volta automática.
 # Uso (como root): bash atualizar-servidor.sh
 # Não mexe em senha, portas, firewall, unit do systemd nem nos dados.
 set -Eeuo pipefail
 
 REPO_URL="${REPO_URL:-https://github.com/MorfyLabs/ScreenFlow.git}"
-TAG="v2.0.3"
-VERSION="2.0.3"
-COMMIT="622a0d6851c6d086357eb772ba2085c291534300"
+TAG="v2.1.2"
+VERSION="2.1.2"
+COMMIT="26e43dd8e90c6654254522e92d90ba7e3f495180"
 SERVICE="${SERVICE:-screenflow-servidor}"
 BACKUP_ROOT="${BACKUP_ROOT:-/var/backups/screenflow}"
 WAIT="${WAIT:-12}" # segundos observando o serviço novo (Restart=on-failure esconde queda repetida)
