@@ -145,12 +145,15 @@ impl RemoteViewer {
     }
 
     fn open_input(&self, message: &ControlInput) -> Option<Vec<RemoteInputEvent>> {
+        input_event::try_read(&self.open_bytes(message)?)
+    }
+
+    fn open_bytes(&self, message: &ControlInput) -> Option<Vec<u8>> {
         let sealed = b64::decode(&message.data)?;
         if message.sequence <= 0 {
             return None;
         }
-        let plain = self.input.try_open(message.sequence as u64, &sealed)?;
-        input_event::try_read(&plain)
+        self.input.try_open(message.sequence as u64, &sealed)
     }
 
     /// Manda um pacote de mídia (pelo socket do servidor, se for ele).
@@ -550,6 +553,14 @@ fn control_loop(inner: &Arc<Inner>, viewer: &Arc<RemoteViewer>, reader: &mut Rea
                 handle_remote_request(inner, viewer, message)
             }
             ControlMessage::ControlInput(input) if gate_open => handle_control_input(inner, viewer, &input),
+            ControlMessage::ControlClipboard(input) if gate_open => {
+                if let Some(control) = inner.remote_input()
+                    && !control.scope_of(viewer.id).is_none()
+                    && let Some(chunk) = viewer.open_bytes(&input)
+                {
+                    control.clipboard(viewer.id, &chunk, tick_ms(), viewer.member);
+                }
+            }
             ControlMessage::ControlRequest(ask) if gate_open && viewer.state() == ViewerState::Streaming => {
                 let Some(control) = inner.remote_input() else { continue };
                 if !lock(&viewer.limiter).try_take(tick_ms()) {

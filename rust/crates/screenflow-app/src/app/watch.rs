@@ -638,6 +638,9 @@ impl App {
                         ctx.request_repaint();
                     }
                 }
+                CaptureNote::PasteTooBig => {
+                    app.toasts.push(ToastKind::Warning, "Não deu para colar no outro PC: o que você copiou passa de 25 MB.");
+                }
                 CaptureNote::VideoClicked => {
                     ctx.memory_mut(|m| m.focused().inspect(|id| m.surrender_focus(*id)));
                 }

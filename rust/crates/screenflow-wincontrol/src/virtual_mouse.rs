@@ -12,7 +12,10 @@
 //!
 //! Tudo roda numa thread própria: ativar a janela de outro programa pode demorar, e quem recebe a rede não espera.
 
+use crate::clipboard;
 use crate::owner;
+use screenflow_control::clipboard::Clip;
+use screenflow_room::log;
 use crate::plan::{self, MAPVK_VK_TO_VSC_EX};
 use screenflow_control::event::{MOUSE_BUTTON_LEFT, MOUSE_BUTTON_MIDDLE, MOUSE_BUTTON_RIGHT, MOUSE_BUTTON_X1, RemoteInputEvent};
 use screenflow_control::host::VirtualMouse;
@@ -205,6 +208,17 @@ impl Mice {
         self.mice.entry(pointer).or_default().key(*e);
     }
 
+    /// Um de cada vez: o Windows só tem uma área de transferência.
+    pub fn paste(&mut self, pointer: Uuid, clip: Clip) {
+        if let Err(message) = clipboard::set(clip) {
+            log::warn(&format!("Controle remoto: não deu para colar ({message})."));
+            return;
+        }
+        self.mice.entry(pointer).or_default().press_paste();
+        // O programa lê a área de transferência ao tratar o Ctrl+V: um instante antes de outra pessoa colar.
+        std::thread::sleep(Duration::from_millis(150));
+    }
+
     pub fn apply(&mut self, pointer: Uuid, x: i32, y: i32, action: VirtualMouse) {
         let mouse = self.mice.entry(pointer).or_default();
         match action {
@@ -264,6 +278,15 @@ impl Mouse {
         }
         self.lone = None;
         self.type_keys(&[e]);
+    }
+
+    /// Ctrl+V na janela desta pessoa, esteja ela segurando o Ctrl ou já tenha soltado.
+    fn press_paste(&mut self) {
+        let key = |vk, down| RemoteInputEvent::key(vk, 0, down, false);
+        let held = std::mem::replace(&mut self.modifiers, vec![key(0x11, true)]);
+        self.type_keys(&[key(0x56, true), key(0x56, false)]);
+        // `wrapped` solta o Ctrl depois: o que ela ainda segura continua valendo para as próximas teclas.
+        self.modifiers = held;
     }
 
     fn down(&mut self, x: i32, y: i32, button: u8) {
@@ -437,6 +460,7 @@ impl Mouse {
 enum Job {
     Mouse(Uuid, i32, i32, VirtualMouse),
     Key(Uuid, RemoteInputEvent),
+    Paste(Uuid, Clip),
 }
 
 /// A thread que aplica os mouses e os teclados, na ordem em que chegam. Acaba quando isto é solto.
@@ -455,6 +479,7 @@ impl MiceThread {
                 match receive.recv_timeout(Duration::from_millis(100)) {
                     Ok(Job::Mouse(pointer, x, y, action)) => mice.apply(pointer, x, y, action),
                     Ok(Job::Key(pointer, e)) => mice.key(pointer, &e),
+                    Ok(Job::Paste(pointer, clip)) => mice.paste(pointer, clip),
                     Err(RecvTimeoutError::Timeout) => owner::give_back_when_idle(),
                     Err(RecvTimeoutError::Disconnected) => break,
                 }
@@ -469,5 +494,9 @@ impl MiceThread {
 
     pub fn key(&self, pointer: Uuid, e: RemoteInputEvent) {
         let _ = self.0.send(Job::Key(pointer, e));
+    }
+
+    pub fn paste(&self, pointer: Uuid, clip: Clip) {
+        let _ = self.0.send(Job::Paste(pointer, clip));
     }
 }

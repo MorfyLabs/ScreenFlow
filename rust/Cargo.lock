@@ -3471,6 +3471,7 @@ dependencies = [
 name = "screenflow-wincontrol"
 version = "0.1.0"
 dependencies = [
+ "image",
  "screenflow-control",
  "screenflow-media",
  "screenflow-room",

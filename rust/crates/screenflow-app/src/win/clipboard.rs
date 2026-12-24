@@ -1,10 +1,11 @@
 //! A área de transferência do Windows: imagens (o texto fica com o egui) e arquivos copiados no Explorador.
 
 use crate::desk::Pasted;
+use screenflow_control::clipboard::{Clip, MAX_BYTES, MAX_FILES};
 use std::path::PathBuf;
 use windows::Win32::Foundation::{GlobalFree, HANDLE, HGLOBAL};
 use windows::Win32::Graphics::Gdi::{BI_BITFIELDS, BI_RGB, BITMAPINFOHEADER, BITMAPV5HEADER, LCS_GM_IMAGES};
-use windows::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard, GetClipboardData, IsClipboardFormatAvailable, OpenClipboard, SetClipboardData};
+use windows::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard, GetClipboardData, GetClipboardSequenceNumber, IsClipboardFormatAvailable, OpenClipboard, SetClipboardData};
 use windows::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock};
 use windows::Win32::System::Ole::{CF_DIB, CF_DIBV5, CF_HDROP, CF_UNICODETEXT};
 use windows::Win32::UI::Shell::{DragQueryFileW, HDROP};
@@ -151,4 +152,74 @@ fn decode_dib(data: &[u8]) -> Option<image::RgbaImage> {
         out.pixels_mut().for_each(|p| p.0[3] = 255);
     }
     Some(out)
+}
+
+/// O número da cópia atual: muda a cada vez que algo é copiado neste PC.
+pub fn sequence() -> u32 {
+    unsafe { GetClipboardSequenceNumber() }
+}
+
+/// Passa do limite do que dá para colar no outro PC.
+pub struct TooBig;
+
+/// Os arquivos (pastas com o que têm dentro) para mandar. Erro: passa do limite.
+fn gather(paths: Vec<PathBuf>) -> Result<Vec<(String, Vec<u8>)>, TooBig> {
+    let mut files = Vec::new();
+    let mut total = 0;
+    let mut waiting: Vec<(PathBuf, String)> = paths.into_iter().rev().filter_map(|p| Some((p.clone(), p.file_name()?.to_string_lossy().into_owned()))).collect();
+    while let Some((path, name)) = waiting.pop() {
+        let Ok(info) = std::fs::symlink_metadata(&path) else { continue };
+        if info.is_dir() {
+            for entry in std::fs::read_dir(&path).map_err(|_| TooBig)?.flatten() {
+                waiting.push((entry.path(), format!("{name}/{}", entry.file_name().to_string_lossy())));
+                if waiting.len() + files.len() > MAX_FILES {
+                    return Err(TooBig);
+                }
+            }
+        } else if info.is_file() {
+            total += usize::try_from(info.len()).map_err(|_| TooBig)?;
+            if total > MAX_BYTES || files.len() >= MAX_FILES {
+                return Err(TooBig);
+            }
+            files.push((name, std::fs::read(&path).map_err(|_| TooBig)?));
+        }
+    }
+    Ok(files)
+}
+
+fn copied_text() -> Option<String> {
+    unsafe {
+        IsClipboardFormatAvailable(CF_UNICODETEXT.0.into()).ok()?;
+        let _open = Clipboard::open().ok()?;
+        let memory = HGLOBAL(GetClipboardData(CF_UNICODETEXT.0.into()).ok()?.0);
+        let size = GlobalSize(memory) / 2;
+        let source = GlobalLock(memory).cast::<u16>().cast_const();
+        if source.is_null() {
+            return None;
+        }
+        // SAFETY: o Windows diz o tamanho do bloco, que fica preso até o GlobalUnlock.
+        let units = std::slice::from_raw_parts(source, size);
+        let text = String::from_utf16_lossy(&units[..units.iter().position(|&u| u == 0).unwrap_or(size)]);
+        let _ = GlobalUnlock(memory);
+        Some(text)
+    }
+}
+
+/// O que colar no PC controlado. `Ok(None)`: nada copiado. Erro: grande demais.
+pub fn copied() -> Result<Option<Clip>, TooBig> {
+    let clip = match copied_text() {
+        Some(text) if !text.is_empty() => Some(Clip::Text(text)),
+        _ => match read() {
+            Some(Pasted::Files(paths)) => Some(gather(paths)?).filter(|files| !files.is_empty()).map(Clip::Files),
+            Some(Pasted::Image(image)) => {
+                let mut png = std::io::Cursor::new(Vec::new());
+                image.write_to(&mut png, image::ImageFormat::Png).ok().map(|()| Clip::Png(png.into_inner()))
+            }
+            None => None,
+        },
+    };
+    match clip {
+        Some(clip) if clip.size() > MAX_BYTES => Err(TooBig),
+        clip => Ok(clip),
+    }
 }

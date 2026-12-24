@@ -2655,3 +2655,13 @@ tela, câmera e áudio	screen, camera and audio
 tela e câmera	screen and camera
 tela e áudio	screen and audio
 câmera e áudio	camera and audio
+Menu do controle	Control menu
+parar de controlar	stop controlling
+Atalhos do controle remoto	Remote control shortcuts
+Valem enquanto você controla outro PC.	They work while you control another PC.
+Abrir o menu	Open the menu
+Parar de controlar	Stop controlling
+Modo de jogo do mouse	Mouse game mode
+Aperte as teclas…	Press the keys…
+Use Ctrl ou Alt com uma letra, número ou Home/End, ou uma tecla F sozinha. Esc cancela.	Use Ctrl or Alt with a letter, number or Home/End, or an F key alone. Esc cancels.
+Não deu para colar no outro PC: o que você copiou passa de 25 MB.	Could not paste on the other PC: what you copied is over 25 MB.

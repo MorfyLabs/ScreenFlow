@@ -3,23 +3,24 @@
 //! Os ganchos rodam numa thread própria: na thread da janela, ocupada desenhando o vídeo, o mouse do PC inteiro travaria, e
 //! o Windows desliga sem aviso um gancho que demora para responder.
 
+use super::clipboard;
 use super::pads::Pad;
 use crate::platform::{CaptureNote, Spot};
 use screenflow_control::area::ScreenRect;
 use screenflow_control::event::{MAX_EVENTS_PER_PACKET, RemoteInputEvent};
 use screenflow_control::gate::RemoteControlScope;
+use screenflow_control::shortcut;
 use screenflow_control::mapping::{GamepadSampler, InputQueue, video_point};
 use screenflow_room::log;
 use screenflow_session::viewer::ViewerSession;
 use std::cell::RefCell;
-use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU8, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, mpsc};
 use std::thread::JoinHandle;
 use std::time::Duration;
 use windows::Win32::Foundation::{LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::{GetCurrentProcessId, GetCurrentThreadId};
-use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_CONTROL, VK_G, VK_HOME, VK_M, VK_MENU};
 use windows::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, GetCursorPos, GetForegroundWindow, GetMessageW, GetWindowThreadProcessId, KBDLLHOOKSTRUCT, LLKHF_EXTENDED, LLKHF_INJECTED, LLMHF_INJECTED,
     MSG, MSLLHOOKSTRUCT, PostThreadMessageW, SetCursorPos, SetWindowsHookExW, UnhookWindowsHookEx, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_KEYDOWN, WM_KEYUP,
@@ -32,21 +33,49 @@ const PACE: Duration = Duration::from_millis(8);
 /// Só com o controle de jogo e nada para ler, não precisa acordar tanto.
 const IDLE: Duration = Duration::from_millis(250);
 
+/// Um conjunto pequeno de teclas.
+#[derive(Default)]
+struct Keys([AtomicU64; 4]);
+
+impl Keys {
+    fn bit(&self, key: u16) -> (&AtomicU64, u64) {
+        (&self.0[usize::from(key >> 6 & 3)], 1 << (key & 63))
+    }
+    fn add(&self, key: u16) {
+        let (word, bit) = self.bit(key);
+        word.fetch_or(bit, Ordering::SeqCst);
+    }
+    fn contains(&self, key: u16) -> bool {
+        let (word, bit) = self.bit(key);
+        word.load(Ordering::SeqCst) & bit != 0
+    }
+    fn swap_remove(&self, key: u16) -> bool {
+        let (word, bit) = self.bit(key);
+        word.fetch_and(!bit, Ordering::SeqCst) & bit != 0
+    }
+    fn clear(&self) {
+        self.0.iter().for_each(|word| word.store(0, Ordering::SeqCst));
+    }
+}
+
 struct Shared {
     session: Arc<ViewerSession>,
     notify: Arc<dyn Fn(CaptureNote) + Send + Sync>,
     /// A janela do player e onde ele está nela.
     spot: Mutex<Option<(isize, Spot)>>,
-    queue: Mutex<InputQueue>,
+    queue: Arc<Mutex<InputQueue>>,
     /// O último movimento ainda não mandado (negativo: nenhum).
     pending_move: AtomicI64,
     buttons: [AtomicBool; 5],
     stop: AtomicBool,
-    /// O M do Ctrl+Alt+M está apertado (segurar a tecla repete a descida).
-    menu_key: AtomicBool,
+    /// Os Ctrl, Alt e Shift apertados (um bit por tecla, de 0xA0 a 0xA5).
+    held: AtomicU8,
+    /// As teclas de atalho apertadas (segurar repete a descida).
+    swallowed: Keys,
+    /// A cópia deste PC que já foi levada (ou ficou velha): o número que o Windows dá a cada cópia.
+    pasted: AtomicU32,
     /// (2.0.3) Modo de jogo: onde o ponteiro ficou parado. Enquanto existe, só o quanto o mouse andou vai para o host.
     anchor: Mutex<Option<(i32, i32)>>,
-    game_key: AtomicBool,
 }
 
 thread_local! {
@@ -61,11 +90,6 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 fn foreground() -> isize {
     let window = unsafe { GetForegroundWindow() };
     window.0 as isize
-}
-
-fn is_down(key: u16) -> bool {
-    let state = unsafe { GetAsyncKeyState(i32::from(key)) };
-    state < 0
 }
 
 fn cursor() -> Option<(i32, i32)> {
@@ -113,51 +137,102 @@ impl Shared {
 
     /// Uma tecla. Devolve se ela não deve chegar a este PC.
     fn key(&self, message: u32, data: &KBDLLHOOKSTRUCT) -> bool {
-        let Some(spot) = self.front() else { return false };
         if data.flags.contains(LLKHF_INJECTED) {
             return false;
         }
+        let Some(spot) = self.front() else {
+            // Fora do player: nada fica marcado como apertado.
+            self.held.store(0, Ordering::SeqCst);
+            self.swallowed.clear();
+            return false;
+        };
         let down = matches!(message, WM_KEYDOWN | WM_SYSKEYDOWN);
         if !down && !matches!(message, WM_KEYUP | WM_SYSKEYUP) {
             return false;
         }
         let key = data.vkCode as u16;
-        // Ctrl+Alt+Home: a saída. Nunca vai para o host.
-        if down && key == VK_HOME.0 && is_down(VK_CONTROL.0) && is_down(VK_MENU.0) {
+        // O Ctrl e o Alt que vão para o host são segurados aqui e o Windows não os vê apertados: a conta é nossa.
+        if (0xA0..=0xA5).contains(&key) {
+            let bit = 1u8 << (key - 0xA0);
+            if down { self.held.fetch_or(bit, Ordering::SeqCst) } else { self.held.fetch_and(!bit, Ordering::SeqCst) };
+        }
+        let held = self.held.load(Ordering::SeqCst);
+        let modifiers = [(0b11, shortcut::SHIFT), (0b1100, shortcut::CTRL), (0b11_0000, shortcut::ALT)]
+            .iter()
+            .filter(|(keys, _)| held & keys != 0)
+            .fold(0, |all, (_, bit)| all | bit);
+        let keys = shortcut::current();
+        // O soltar de um atalho também não vai para o host.
+        if !down && self.swallowed.swap_remove(key) {
+            return true;
+        }
+        if down && self.swallowed.contains(key) {
+            return true;
+        }
+        if down && keys.exit.matches(key, modifiers) {
+            self.swallowed.add(key);
             (self.notify)(CaptureNote::Exit);
             return true;
         }
-        // Ctrl+Alt+M: o menu flutuante do player. Também não vai para o host.
-        if key == VK_M.0 && !down && self.menu_key.swap(false, Ordering::SeqCst) {
+        if down && keys.menu.matches(key, modifiers) {
+            self.swallowed.add(key);
+            // O menu precisa do ponteiro.
+            self.set_game_mode(false);
+            (self.notify)(CaptureNote::Menu);
             return true;
         }
-        if key == VK_M.0 && down && is_down(VK_CONTROL.0) && is_down(VK_MENU.0) {
-            if !self.menu_key.swap(true, Ordering::SeqCst) {
-                // O menu precisa do ponteiro.
-                self.set_game_mode(false);
-                (self.notify)(CaptureNote::Menu);
-            }
-            return true;
-        }
-        // Ctrl+Alt+G: o modo de jogo. Também não vai para o host.
-        if key == VK_G.0 && !down && self.game_key.swap(false, Ordering::SeqCst) {
-            return true;
-        }
-        if key == VK_G.0 && down && is_down(VK_CONTROL.0) && is_down(VK_MENU.0) {
-            if !self.game_key.swap(true, Ordering::SeqCst) {
-                let on = lock(&self.anchor).is_none() && spot.mouse_to_host;
-                self.set_game_mode(on);
-            }
+        if down && keys.game.matches(key, modifiers) {
+            self.swallowed.add(key);
+            let on = lock(&self.anchor).is_none() && spot.mouse_to_host;
+            self.set_game_mode(on);
             return true;
         }
         // Sem o teclado liberado, ou com o foco no chat da chamada, a tecla fica neste PC.
         if !self.session.control_scope().has(RemoteControlScope::KEYBOARD) || !spot.keys_to_host {
             return false;
         }
+        if down && modifiers == shortcut::CTRL {
+            // Copiou no PC de quem transmite: o Ctrl+V de agora em diante cola o de lá.
+            if key == u16::from(b'C') || key == u16::from(b'X') {
+                self.pasted.store(clipboard::sequence(), Ordering::SeqCst);
+            }
+            // Copiou algo neste PC: o Ctrl+V leva para lá e cola.
+            if key == u16::from(b'V') && self.session.paste_available() && self.pasted.swap(clipboard::sequence(), Ordering::SeqCst) != clipboard::sequence() {
+                self.swallowed.add(key);
+                self.paste(data.scanCode as u16);
+                return true;
+            }
+        }
         if (1..256).contains(&data.vkCode) {
             self.push(RemoteInputEvent::key(key, data.scanCode as u16, down, data.flags.contains(LLKHF_EXTENDED)));
         }
         true
+    }
+
+    /// Fora da thread do gancho: ler e mandar demora.
+    fn paste(&self, scan: u16) {
+        let (session, notify) = (self.session.clone(), self.notify.clone());
+        let queue = self.queue.clone();
+        let work = move || {
+            let sent = match clipboard::copied() {
+                Ok(Some(clip)) => session.send_clipboard(&clip),
+                Ok(None) => false,
+                Err(clipboard::TooBig) => {
+                    notify(CaptureNote::PasteTooBig);
+                    return;
+                }
+            };
+            if !sent {
+                // Nada para levar daqui: é o Ctrl+V de sempre.
+                let mut queue = lock(&queue);
+                for down in [true, false] {
+                    queue.push(RemoteInputEvent::key(u16::from(b'V'), scan, down, false));
+                }
+            }
+        };
+        if let Err(error) = std::thread::Builder::new().name("ScreenFlow colar".into()).spawn(work) {
+            log::warn(&format!("Controle remoto: {error}"));
+        }
     }
 
     /// O mouse. Devolve se o clique não deve chegar a este PC.
@@ -347,13 +422,14 @@ impl Capture {
             session,
             notify,
             spot: Mutex::default(),
-            queue: Mutex::default(),
+            queue: Arc::default(),
             pending_move: AtomicI64::new(-1),
             buttons: Default::default(),
             stop: AtomicBool::new(false),
-            menu_key: AtomicBool::new(false),
+            held: AtomicU8::new(0),
+            swallowed: Keys::default(),
+            pasted: AtomicU32::new(0),
             anchor: Mutex::default(),
-            game_key: AtomicBool::new(false),
         });
         let hook_id = Arc::new(AtomicU32::new(0));
         let named = |name: &str| std::thread::Builder::new().name(name.into());

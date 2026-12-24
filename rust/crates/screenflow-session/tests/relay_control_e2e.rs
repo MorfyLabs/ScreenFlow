@@ -18,16 +18,22 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use support::{event_log, screen_target, software_h264, FakeBackend};
 use uuid::Uuid;
+use screenflow_control::clipboard::Clip;
 
 const LOCALHOST: Ipv4Addr = Ipv4Addr::LOCALHOST;
 const PASSWORD: &str = "senha-de-teste";
 
 #[derive(Clone, Default)]
-struct Injector(Arc<Mutex<Vec<RemoteInputEvent>>>);
+struct Injector(Arc<Mutex<Vec<RemoteInputEvent>>>, Arc<Mutex<Vec<Clip>>>);
 
 impl InputInjector for Injector {
     fn inject(&self, e: &RemoteInputEvent) -> Result<(), String> {
         self.0.lock().unwrap().push(*e);
+        Ok(())
+    }
+
+    fn paste(&self, _pointer: Uuid, clip: Clip) -> Result<(), String> {
+        self.1.lock().unwrap().push(clip);
         Ok(())
     }
 }
@@ -284,6 +290,14 @@ fn keyboard_mouse_and_gamepad_reach_the_host_only_as_granted() {
     let pad = GamepadState { buttons: 0x1000, left_x: 20000, right_trigger: 200, ..GamepadState::NEUTRAL };
     friend.send_control_input(&[RemoteInputEvent::key(W, 0x11, true, false), RemoteInputEvent::gamepad(pad)]);
     wait_until("a tecla e o controle", || host.injector.keys(true) == 1 && host.pads.0.lock().unwrap().contains(&pad));
+
+    // Colar: um arquivo grande atravessa o servidor inteiro, sem derrubar o canal; quem não tem o teclado não cola.
+    let file: Vec<u8> = (0..700_000u32).map(|i| (i % 251) as u8).collect();
+    let clip = Clip::Files(vec![("foto.png".into(), file)]);
+    wait_until("o colar disponível", || friend.paste_available());
+    assert!(!stranger.send_clipboard(&clip));
+    assert!(friend.send_clipboard(&clip));
+    wait_until("o arquivo chegar", || host.injector.1.lock().unwrap().as_slice() == std::slice::from_ref(&clip));
 
     // O jogo vibra o controle virtual: chega em quem está com o controle na mão, e só nele.
     host.pads.1.lock().unwrap()[0](200, 60);

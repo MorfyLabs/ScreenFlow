@@ -148,6 +148,13 @@ pub(crate) fn on_tunnel(inner: &Arc<Inner>, conn: &Arc<Conn>, tunnel: Tunnel) {
                         key: Some(key),
                     }));
                 }
+                ControlMessage::ControlClipboard(input) => {
+                    if !control.scope_of(id).is_none()
+                        && let Some(chunk) = b64::decode(&input.data)
+                    {
+                        control.clipboard(id, &chunk, super::tick_ms(), member);
+                    }
+                }
                 ControlMessage::ControlInput(input) => {
                     if control.scope_of(id).is_none() {
                         return;

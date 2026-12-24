@@ -4,7 +4,7 @@
 use crate::i18n::ResponseTr as _;
 use crate::i18n::PainterTr as _;
 use super::popups::{Apps, Quality};
-use super::{HIDE_AFTER, HINT_STAYS, MENU_STAYS, Place, Player, PlayerAction, Popup};
+use super::{HIDE_AFTER, MENU_STAYS, Place, Player, PlayerAction, Popup};
 use crate::theme::Theme;
 use crate::ui::fonts::{Weight, font, icon};
 use crate::ui::form;
@@ -73,17 +73,20 @@ fn switch(ui: &Ui, theme: &Theme, rect: Rect, name: &str, on: bool, scale: f32, 
     response.clicked()
 }
 
-/// Fica no canto, quase transparente, enquanto controla: como abrir o menu e como sair. Só desenho: não pega cliques.
-fn control_reminder(ui: &Ui, rect: Rect) {
-    if rect.width() < 320.0 || rect.height() < 180.0 {
-        return;
-    }
-    let text = "Ctrl+Alt+M menu · Ctrl+Alt+Home sair";
-    let f = font(11.0, Weight::Regular);
-    let size = vec2(widgets::text_width(ui, text, f.clone()) + 18.0, 22.0);
-    let card = Rect::from_min_size(rect.max - size - vec2(10.0, 10.0), size);
-    ui.painter().rect_filled(card, 11.0, color(0x470B1224));
-    ui.painter().label(card.center(), Align2::CENTER_CENTER, text, f, color(0x8CFFFFFF));
+/// (2.1.2) O botãozinho vermelho de quem está controlando: abre e fecha o menu. Devolve onde ficou e se foi clicado.
+fn control_dot(ui: &Ui, rect: Rect) -> (Rect, bool) {
+    let area = Rect::from_min_size(rect.min + vec2(6.0, 6.0), vec2(20.0, 20.0));
+    let shortcuts = screenflow_control::shortcut::current();
+    let response = widgets::hit(ui, area).hint(format!(
+        "{}: {} · {}: {}",
+        crate::i18n::tr("Menu do controle"),
+        shortcuts.menu.text(),
+        crate::i18n::tr("parar de controlar"),
+        shortcuts.exit.text()
+    ));
+    let radius = if response.hovered() { 8.0 } else { 6.5 };
+    ui.painter().circle(area.center(), radius, color(0xFFE5484D), Stroke::new(1.5, color(0xB3FFFFFF)));
+    (area, response.clicked())
 }
 
 /// "−10" e "+10".
@@ -109,12 +112,16 @@ impl Player {
         }
         // Controlando o PC do host, nada flutua por cima da imagem até a pessoa pedir.
         let mut asked = false;
+        let mut menu_dot = None;
         if self.controlling && self.connected() {
             self.game_mode &= !self.pc_scope().is_none();
             if self.game_mode {
                 ui.ctx().set_cursor_icon(CursorIcon::None);
             }
-            let since = *self.control_since.get_or_insert(time);
+            let (dot, clicked) = control_dot(ui, rect);
+            if clicked {
+                self.toggle_control_menu();
+            }
             let near = pointer.is_some_and(|p| over && p.y >= rect.max.y - 140.0);
             if self.control_menu {
                 let seen = self.menu_seen.get_or_insert(time);
@@ -125,23 +132,13 @@ impl Player {
             }
             if !self.control_menu {
                 self.popup = Popup::None;
-                control_reminder(ui, rect);
-                if time - since < HINT_STAYS {
-                    let text = if self.session.relative_mouse_available() && self.pc_scope().has(RemoteControlScope::MOUSE) {
-                        "Ctrl+Alt+G modo de jogo · Ctrl+Alt+M menu · Ctrl+Alt+Home sair"
-                    } else {
-                        "Ctrl+Alt+M mostra o menu · Ctrl+Alt+Home para sair"
-                    };
-                    let size = vec2(widgets::text_width(ui, text, font(12.0, Weight::Regular)) + 24.0, 28.0);
-                    let card = Rect::from_center_size(pos2(rect.center().x, rect.min.y + 26.0), size);
-                    ui.painter().rect_filled(card, 14.0, color(0x8C0B1224));
-                    ui.painter().label(card.center(), egui::Align2::CENTER_CENTER, text, font(12.0, Weight::Regular), egui::Color32::WHITE);
-                    ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(HINT_STAYS - (time - since)));
-                } else if place.fullscreen && over {
+                self.own_areas.push(dot);
+                if place.fullscreen && over && !pointer.is_some_and(|p| dot.expand(40.0).contains(p)) {
                     ui.ctx().set_cursor_icon(CursorIcon::None);
                 }
                 return;
             }
+            menu_dot = Some(dot);
             asked = true;
             ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(MENU_STAYS));
         } else {
@@ -149,7 +146,6 @@ impl Player {
             self.control_menu = false;
             (self.pc_mouse_off, self.pc_keys_off) = (false, false);
             self.menu_seen = None;
-            self.control_since = None;
         }
 
         if self.minimized && !asked {
@@ -235,6 +231,7 @@ impl Player {
         }
         if shown {
             self.own_areas.push(bar);
+        self.own_areas.extend(menu_dot);
         }
         let mut child = ui.new_child(UiBuilder::new().id_salt("barra").max_rect(bar));
         let ui = &mut child;

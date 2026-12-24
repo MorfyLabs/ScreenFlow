@@ -221,6 +221,10 @@ pub struct AppSettings {
     pub shared_pointer: bool,
     /// A tela em inglês. Desligado, português.
     pub english: bool,
+    /// (2.1.2) Os atalhos de quem controla outro PC (vazio: o padrão).
+    pub control_menu_shortcut: String,
+    pub control_exit_shortcut: String,
+    pub control_game_shortcut: String,
     /// A versão dos termos de uso que a pessoa aceitou (0: nenhuma).
     pub accepted_terms: i32,
     pub max_viewers: i32,
@@ -398,6 +402,9 @@ impl AppSettings {
             run_as_admin: true,
             shared_pointer: false,
             english: false,
+            control_menu_shortcut: String::new(),
+            control_exit_shortcut: String::new(),
+            control_game_shortcut: String::new(),
             accepted_terms: 0,
             max_viewers: 20,
             viewer_controls: true,
@@ -794,6 +801,9 @@ impl AppSettings {
             "RunAsAdmin" => self.run_as_admin = boolean(v)?,
             "SharedPointer" => self.shared_pointer = boolean(v)?,
             "English" => self.english = boolean(v)?,
+            "ControlMenuShortcut" => self.control_menu_shortcut = string(v)?.unwrap_or_default(),
+            "ControlExitShortcut" => self.control_exit_shortcut = string(v)?.unwrap_or_default(),
+            "ControlGameShortcut" => self.control_game_shortcut = string(v)?.unwrap_or_default(),
             "AcceptedTerms" => self.accepted_terms = int(v)?,
             "MaxViewers" => self.max_viewers = int(v)?,
             "ViewerControls" => self.viewer_controls = boolean(v)?,
@@ -983,6 +993,15 @@ impl AppSettings {
         }
         if self.english {
             w.bool("English", true);
+        }
+        for (name, value) in [
+            ("ControlMenuShortcut", &self.control_menu_shortcut),
+            ("ControlExitShortcut", &self.control_exit_shortcut),
+            ("ControlGameShortcut", &self.control_game_shortcut),
+        ] {
+            if !value.is_empty() {
+                w.text(name, Some(value));
+            }
         }
         w.raw("MaxViewers", &self.max_viewers.to_string());
         w.bool("ViewerControls", self.viewer_controls);
