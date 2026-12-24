@@ -638,6 +638,9 @@ impl App {
                         ctx.request_repaint();
                     }
                 }
+                CaptureNote::Pasting => {
+                    app.toasts.push(ToastKind::Info, "Enviando para o outro PC… vai colar quando chegar.");
+                }
                 CaptureNote::PasteTooBig => {
                     app.toasts.push(ToastKind::Warning, "Não deu para colar no outro PC: o que você copiou passa de 25 MB.");
                 }

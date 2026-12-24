@@ -32,6 +32,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
 const PACE: Duration = Duration::from_millis(8);
 /// Só com o controle de jogo e nada para ler, não precisa acordar tanto.
 const IDLE: Duration = Duration::from_millis(250);
+/// Daqui para cima o colar demora o bastante para avisar.
+const SLOW_PASTE: usize = 1024 * 1024;
+const VK_LCONTROL: u16 = 0xA2;
 
 /// Um conjunto pequeno de teclas.
 #[derive(Default)]
@@ -69,11 +72,13 @@ struct Shared {
     buttons: [AtomicBool; 5],
     stop: AtomicBool,
     /// Os Ctrl, Alt e Shift apertados (um bit por tecla, de 0xA0 a 0xA5).
-    held: AtomicU8,
+    held: Arc<AtomicU8>,
     /// As teclas de atalho apertadas (segurar repete a descida).
     swallowed: Keys,
     /// A cópia deste PC que já foi levada (ou ficou velha): o número que o Windows dá a cada cópia.
     pasted: AtomicU32,
+    /// Um colar está indo: outro Ctrl+V agora colaria a cópia velha de lá.
+    pasting: Arc<AtomicBool>,
     /// (2.0.3) Modo de jogo: onde o ponteiro ficou parado. Enquanto existe, só o quanto o mouse andou vai para o host.
     anchor: Mutex<Option<(i32, i32)>>,
 }
@@ -191,6 +196,11 @@ impl Shared {
         if !self.session.control_scope().has(RemoteControlScope::KEYBOARD) || !spot.keys_to_host {
             return false;
         }
+        // Enquanto o colar vai, o V não passa.
+        if down && modifiers == shortcut::CTRL && key == u16::from(b'V') && self.pasting.load(Ordering::SeqCst) {
+            self.swallowed.add(key);
+            return true;
+        }
         if down && modifiers == shortcut::CTRL {
             // Copiou no PC de quem transmite: o Ctrl+V de agora em diante cola o de lá.
             if key == u16::from(b'C') || key == u16::from(b'X') {
@@ -212,25 +222,36 @@ impl Shared {
     /// Fora da thread do gancho: ler e mandar demora.
     fn paste(&self, scan: u16) {
         let (session, notify) = (self.session.clone(), self.notify.clone());
-        let queue = self.queue.clone();
+        let (queue, pasting, held) = (self.queue.clone(), self.pasting.clone(), self.held.clone());
+        pasting.store(true, Ordering::SeqCst);
         let work = move || {
-            let sent = match clipboard::copied() {
-                Ok(Some(clip)) => session.send_clipboard(&clip),
-                Ok(None) => false,
-                Err(clipboard::TooBig) => {
-                    notify(CaptureNote::PasteTooBig);
-                    return;
+            match clipboard::copied() {
+                Ok(clip) => {
+                    let big = clip.as_ref().is_some_and(|clip| clip.size() > SLOW_PASTE);
+                    if big {
+                        notify(CaptureNote::Pasting);
+                    }
+                    if !clip.is_some_and(|clip| session.send_clipboard(&clip)) {
+                        // Nada foi daqui: é o Ctrl+V de sempre, com o Ctrl mesmo que a pessoa já o tenha soltado.
+                        let ctrl = held.load(Ordering::SeqCst) & 0b1100 == 0;
+                        let v = u16::from(b'V');
+                        let mut queue = lock(&queue);
+                        if ctrl {
+                            queue.push(RemoteInputEvent::key(VK_LCONTROL, 0x1D, true, false));
+                        }
+                        queue.push(RemoteInputEvent::key(v, scan, true, false));
+                        queue.push(RemoteInputEvent::key(v, scan, false, false));
+                        if ctrl {
+                            queue.push(RemoteInputEvent::key(VK_LCONTROL, 0x1D, false, false));
+                        }
+                    }
                 }
-            };
-            if !sent {
-                // Nada para levar daqui: é o Ctrl+V de sempre.
-                let mut queue = lock(&queue);
-                for down in [true, false] {
-                    queue.push(RemoteInputEvent::key(u16::from(b'V'), scan, down, false));
-                }
+                Err(clipboard::TooBig) => notify(CaptureNote::PasteTooBig),
             }
+            pasting.store(false, Ordering::SeqCst);
         };
         if let Err(error) = std::thread::Builder::new().name("ScreenFlow colar".into()).spawn(work) {
+            self.pasting.store(false, Ordering::SeqCst);
             log::warn(&format!("Controle remoto: {error}"));
         }
     }
@@ -426,9 +447,10 @@ impl Capture {
             pending_move: AtomicI64::new(-1),
             buttons: Default::default(),
             stop: AtomicBool::new(false),
-            held: AtomicU8::new(0),
+            held: Arc::default(),
             swallowed: Keys::default(),
             pasted: AtomicU32::new(0),
+            pasting: Arc::default(),
             anchor: Mutex::default(),
         });
         let hook_id = Arc::new(AtomicU32::new(0));

@@ -375,3 +375,53 @@ fn cutting_and_panic_key_stop_the_control_and_a_new_request_works() {
     impostor.stop();
     host.session.stop();
 }
+
+/// O colar pela conexão direta, sem servidor: os pedaços são bem maiores que um pacote de teclas.
+#[test]
+fn a_paste_crosses_a_direct_connection() {
+    if !support::ffmpeg_ready() {
+        return;
+    }
+    let mut options = HostOptions::new("PC de quem transmite", LOCALHOST.into(), screen_target(320, 192), vec![software_h264()]);
+    options.broadcast_address = LOCALHOST.into();
+    options.media_port = 0;
+    options.control_port = 0;
+    options.discovery_port = 0;
+    options.fps = 30;
+    options.bitrate_kbps = 2000;
+    options.preferred_codec = Some(VideoCodec::H264);
+    options.audio_enabled = false;
+    let (sink, events) = event_log();
+    let host = HostSession::new(options, Arc::new(FakeBackend::default()), sink, Some(Arc::new(SpaceSigner::create())), None);
+    let (injector, pads) = (Injector::default(), Pads::default());
+    host.set_remote_input(Some(Arc::new(RemoteControlHost::new(Box::new(injector.clone()), Box::new(pads), None, None))));
+    host.start().expect("host iniciado");
+
+    let mut options = ViewerOptions::new("127.0.0.1", "Ana");
+    options.control_port = i32::from(host.listening_addresses()[0].port());
+    options.decoders = vec![VideoCodec::H264];
+    options.audio_output = false;
+    options.signer = Some(Arc::new(SpaceSigner::create()));
+    let viewer = ViewerSession::new(options, ViewerHooks::default());
+    viewer.start();
+    wait_until("o controle disponível", || viewer.control_available());
+    viewer.request_control(RemoteControlScope::POINTER_OR_KEYS);
+    let asked = || {
+        events.lock().unwrap().iter().find_map(|e| match e {
+            HostEvent::ControlRequested(r) => Some(r.viewer_id),
+            _ => None,
+        })
+    };
+    wait_until("o pedido", || asked().is_some());
+    host.grant_control(asked().unwrap(), RemoteControlScope::POINTER_OR_KEYS, None).unwrap();
+    wait_until("o colar disponível", || viewer.paste_available());
+
+    let clip = Clip::Text("colado de outro PC ".repeat(5000));
+    assert!(viewer.send_clipboard(&clip));
+    // As teclas continuam valendo depois: o colar não atrapalha a numeração.
+    assert!(viewer.send_control_input(&[RemoteInputEvent::key(0x57, 0x11, true, false)]));
+    wait_until("o texto chegar", || injector.1.lock().unwrap().as_slice() == std::slice::from_ref(&clip) && injector.keys(true) == 1);
+
+    viewer.stop();
+    host.stop();
+}

@@ -58,6 +58,8 @@ pub enum CaptureNote {
     Menu,
     /// (2.1.2) O que foi copiado aqui é grande demais para colar no outro PC.
     PasteTooBig,
+    /// (2.1.2) Um colar grande está indo para o outro PC.
+    Pasting,
     /// Clicaram no vídeo com o foco em outro lugar.
     VideoClicked,
     /// (2.0.3) Ligou ou desligou o modo de jogo (Ctrl+Alt+G).

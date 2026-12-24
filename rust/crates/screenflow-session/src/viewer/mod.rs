@@ -688,7 +688,8 @@ impl ViewerSession {
         }
         let Some(blob) = clip.encode() else { return false };
         let relayed = self.inner.relay_available();
-        let (size, pace) = if relayed { (3000, 7) } else { (32 * 1024, 4) };
+        // Cerca de 0,4 MB/s pelo servidor e 1,6 MB/s direto: sobra caminho para o mouse, o teclado e o vídeo.
+        let (size, pace) = if relayed { (3000, 7) } else { (16 * 1024, 10) };
         let id = self.inner.paste_id.fetch_add(1, Ordering::SeqCst);
         for chunk in screenflow_control::clipboard::chunks(id, &blob, size) {
             if !self.control_scope().has(RemoteControlScope::KEYBOARD) {

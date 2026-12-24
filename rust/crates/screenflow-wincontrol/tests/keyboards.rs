@@ -2,6 +2,7 @@
 //! Ctrl de uma não vale para a outra.
 #![cfg(windows)]
 
+use screenflow_control::clipboard::Clip;
 use screenflow_control::event::RemoteInputEvent;
 use screenflow_control::host::VirtualMouse;
 use screenflow_wincontrol::virtual_mouse::Mice;
@@ -73,4 +74,9 @@ fn two_people_type_in_two_places() {
     let mut typed = [0u16; 64];
     let length = unsafe { GetWindowTextW(left, &mut typed) };
     assert_eq!(String::from_utf16_lossy(&typed[..usize::try_from(length).unwrap_or(0)]).chars().last().map(|c| c.is_lowercase()), Some(true), "o Shift da outra não valeu");
+
+    // (2.1.2) O que a Bia copiou no PC dela é colado no campo dela, sem ela segurar nada aqui.
+    mice.paste(bia, Clip::Text(" colado".into()));
+    pause();
+    assert_eq!((text(left).as_str(), text(right).as_str()), ("oia", "tu colado"));
 }

@@ -3,6 +3,7 @@
 
 use super::{grant_message, lock, ApprovalRequest, HostEvent, Inner, RemoteRequest, ViewerInfo, ViewerState};
 use crate::{tick_ms, DISPLAY_VERSION};
+use screenflow_security::input_sealer::{MAX_CLIPBOARD_BYTES, MAX_PACKET_BYTES};
 use screenflow_control::event::{self as input_event, RemoteInputEvent};
 use screenflow_control::gate::RemoteControlScope;
 use screenflow_control::requests::RemoteControlRequest;
@@ -145,15 +146,15 @@ impl RemoteViewer {
     }
 
     fn open_input(&self, message: &ControlInput) -> Option<Vec<RemoteInputEvent>> {
-        input_event::try_read(&self.open_bytes(message)?)
+        input_event::try_read(&self.open_bytes(message, MAX_PACKET_BYTES)?)
     }
 
-    fn open_bytes(&self, message: &ControlInput) -> Option<Vec<u8>> {
+    fn open_bytes(&self, message: &ControlInput, maximum: usize) -> Option<Vec<u8>> {
         let sealed = b64::decode(&message.data)?;
         if message.sequence <= 0 {
             return None;
         }
-        self.input.try_open(message.sequence as u64, &sealed)
+        self.input.try_open_up_to(message.sequence as u64, &sealed, maximum)
     }
 
     /// Manda um pacote de mídia (pelo socket do servidor, se for ele).
@@ -556,7 +557,7 @@ fn control_loop(inner: &Arc<Inner>, viewer: &Arc<RemoteViewer>, reader: &mut Rea
             ControlMessage::ControlClipboard(input) if gate_open => {
                 if let Some(control) = inner.remote_input()
                     && !control.scope_of(viewer.id).is_none()
-                    && let Some(chunk) = viewer.open_bytes(&input)
+                    && let Some(chunk) = viewer.open_bytes(&input, MAX_CLIPBOARD_BYTES)
                 {
                     control.clipboard(viewer.id, &chunk, tick_ms(), viewer.member);
                 }

@@ -1092,7 +1092,10 @@ fn control_shortcuts_card(ui: &mut Ui, theme: &Theme, view: &mut SettingsView) {
             if form::caption_with_button(ui, theme, what, &label, None, 10.0).clicked() {
                 view.capturing_shortcut = (!waiting).then_some(index);
             } else if waiting && let Some(chosen) = &pressed {
-                if let Some(chosen) = chosen {
+                // Um atalho já usado por outra ação não entra.
+                if let Some(chosen) = chosen
+                    && ![now.menu, now.exit, now.game].iter().enumerate().any(|(other, used)| other != index && used == chosen)
+                {
                     *saved = chosen.text();
                 }
                 view.capturing_shortcut = None;
