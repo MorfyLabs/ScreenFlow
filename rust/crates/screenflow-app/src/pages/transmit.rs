@@ -1146,6 +1146,8 @@ pub struct ControlView {
     pub history: Vec<String>,
     /// Quem controla sem perguntar: chave e nome.
     pub trusted: Vec<(String, String)>,
+    /// Cada pessoa com o seu mouse, sem o ponteiro de quem transmite.
+    pub own_mice: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1160,6 +1162,7 @@ pub enum ControlAction {
     Cut(Uuid),
     CutAll,
     InstallDriver,
+    OwnMice(bool),
 }
 
 pub const DURATIONS: [(&str, i64); 5] =
@@ -1181,6 +1184,18 @@ pub fn show_control(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, view:
         if view.rows.is_empty() {
             form::paragraph(ui, view.empty, font(14.0, Weight::Regular), solid(theme, "TextMuted"), 21.0);
             ui.add_space(14.0);
+        }
+        {
+            let label = "Cada pessoa usa um mouse só dela (o seu ponteiro não se mexe)";
+            let (line, _) = ui.allocate_exact_size(vec2(ui.available_width(), 24.0), Sense::hover());
+            let rect = Rect::from_min_size(line.min, vec2(28.0 + widgets::text_width(ui, label, font(13.0, Weight::Regular)), 24.0));
+            if widgets::hit(ui, rect).clicked() {
+                actions.push(ControlAction::OwnMice(!view.own_mice));
+            }
+            check_box(ui, theme, gradients, Rect::from_min_size(rect.min + vec2(0.0, 2.0), vec2(20.0, 20.0)), view.own_mice);
+            widgets::text(ui, pos2(line.min.x + 28.0, line.center().y), Align2::LEFT_CENTER, label, font(13.0, Weight::Regular), solid(theme, "Text"));
+            form::paragraph(ui, "Jogos, a barra de tarefas e o menu Iniciar só atendem o mouse de verdade: para mexer neles, desmarque.", font(12.0, Weight::Regular), solid(theme, "TextSubtle"), 17.0);
+            ui.add_space(8.0);
         }
         for row in &mut view.rows {
             inset(ui, theme, vec2(16.0, 14.0), 10.0, |ui| {

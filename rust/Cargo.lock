@@ -3474,6 +3474,7 @@ dependencies = [
  "screenflow-control",
  "screenflow-media",
  "screenflow-room",
+ "uuid",
  "vigem-client",
  "windows",
 ]

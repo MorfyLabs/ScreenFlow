@@ -16,7 +16,7 @@ use crate::gate::{RemoteControlScope, RemoteInputGate};
 use crate::palette;
 use screenflow_room::log;
 use std::collections::HashSet;
-use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::Instant;
 use uuid::Uuid;
@@ -30,6 +30,26 @@ pub trait InputInjector: Send + Sync {
     fn cursor_position(&self) -> Result<Option<(u16, u16)>, String> {
         Ok(None)
     }
+
+    /// (2.1.1) Sabe clicar sem levar o ponteiro real: cada pessoa fica com um mouse só dela.
+    fn separate_mice(&self) -> bool {
+        false
+    }
+
+    /// (2.1.1) O mouse à parte de `pointer`, em `at` (a mesma escala de [`Self::cursor_position`]). Só é chamado com
+    /// [`Self::separate_mice`] verdadeiro.
+    fn virtual_mouse(&self, _pointer: Uuid, _at: (u16, u16), _action: VirtualMouse) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+/// O que o mouse à parte de uma pessoa faz. Botões como no [`RemoteInputEvent`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VirtualMouse {
+    /// Andou com algum botão apertado (arrastar).
+    Move,
+    Button { button: u8, down: bool },
+    Wheel { delta: i16, horizontal: bool },
 }
 
 /// Um controle virtual de Xbox 360 no PC do host. Sai do Windows quando é solto (`Drop`).
@@ -131,6 +151,8 @@ struct Entry {
     relative: bool,
     pointer_x: u16,
     pointer_y: u16,
+    /// (2.1.1) Os botões apertados no mouse à parte dela (um bit por botão). Não disputa com os das outras pessoas.
+    virtual_held: u32,
 }
 
 impl Entry {
@@ -149,6 +171,7 @@ impl Entry {
             relative: false,
             pointer_x: 0,
             pointer_y: 0,
+            virtual_held: 0,
         }
     }
 
@@ -242,6 +265,8 @@ struct Ctx<'a> {
     version: &'a AtomicI64,
     clock: &'a (dyn Fn() -> i64 + Send + Sync),
     rumble: &'a Arc<Mutex<Option<RumbleListener>>>,
+    /// Cada pessoa com o seu mouse, sem o ponteiro real.
+    separate: bool,
 }
 
 impl Ctx<'_> {
@@ -251,6 +276,12 @@ impl Ctx<'_> {
 
     fn inject(&self, e: &RemoteInputEvent) {
         if let Err(message) = self.injector.inject(e) {
+            log::warn(&format!("Controle remoto: {message}"));
+        }
+    }
+
+    fn virtual_mouse(&self, entry: &Entry, action: VirtualMouse) {
+        if let Err(message) = self.injector.virtual_mouse(entry.id, (entry.pointer_x, entry.pointer_y), action) {
             log::warn(&format!("Controle remoto: {message}"));
         }
     }
@@ -278,6 +309,7 @@ impl State {
         for e in entry.gate.release_all() {
             self.execute(ctx, entry, &e);
         }
+        Self::release_virtual(ctx, entry);
     }
 
     /// Termina a posse do mouse: solta os botões e devolve o ponteiro real ao lugar de antes.
@@ -412,7 +444,70 @@ impl State {
         }
     }
 
+    /// O mouse à parte: nada aqui mexe no ponteiro real nem tira a vez de ninguém.
+    fn execute_separate(&mut self, ctx: &Ctx, entry: &mut Entry, e: &RemoteInputEvent) -> bool {
+        // No modo de jogo (movimento relativo) não há como separar: os jogos só leem o mouse de verdade.
+        if entry.relative && e.kind != RemoteInputKind::MouseMove {
+            return false;
+        }
+        match e.kind {
+            RemoteInputKind::MouseMove => {
+                let point = match ctx.area {
+                    Some(area) => match area().and_then(|a| a.map(e.x, e.y)) {
+                        Some(point) => point,
+                        None => return true,
+                    },
+                    None => (e.x, e.y),
+                };
+                (entry.pointer_x, entry.pointer_y) = point;
+                entry.has_pointer = true;
+                entry.relative = false;
+                ctx.bump();
+                if entry.virtual_held != 0 {
+                    ctx.virtual_mouse(entry, VirtualMouse::Move);
+                }
+            }
+            RemoteInputKind::MouseButton => {
+                let bit = 1u32 << (e.button & 31);
+                if e.down {
+                    if !entry.has_pointer || ctx.no_area_now() {
+                        return true;
+                    }
+                    entry.virtual_held |= bit;
+                } else {
+                    // Apertado antes de ligar os mouses separados: segue pelo caminho do ponteiro real.
+                    if entry.virtual_held & bit == 0 {
+                        return false;
+                    }
+                    entry.virtual_held &= !bit;
+                }
+                ctx.virtual_mouse(entry, VirtualMouse::Button { button: e.button, down: e.down });
+                ctx.bump();
+            }
+            RemoteInputKind::Wheel => {
+                if entry.has_pointer && !ctx.no_area_now() {
+                    ctx.virtual_mouse(entry, VirtualMouse::Wheel { delta: e.delta, horizontal: e.horizontal });
+                }
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    /// Solta os botões apertados no mouse à parte desta pessoa.
+    fn release_virtual(ctx: &Ctx, entry: &mut Entry) {
+        for button in 0..32u8 {
+            if entry.virtual_held & (1 << button) != 0 {
+                entry.virtual_held &= !(1 << button);
+                ctx.virtual_mouse(entry, VirtualMouse::Button { button, down: false });
+            }
+        }
+    }
+
     fn execute_core(&mut self, ctx: &Ctx, entry: &mut Entry, e: &RemoteInputEvent) -> Result<(), String> {
+        if ctx.separate && self.execute_separate(ctx, entry, e) {
+            return Ok(());
+        }
         match e.kind {
             RemoteInputKind::Gamepad => {
                 let mut state = e.pad;
@@ -447,6 +542,7 @@ impl State {
                 }
             }
             RemoteInputKind::MouseDelta => {
+                Self::release_virtual(ctx, entry);
                 if ctx.no_area_now() || self.holder.is_some_and(|busy| busy != entry.id && !self.take_stale_hold(ctx, busy)) {
                     return Ok(());
                 }
@@ -535,6 +631,7 @@ pub struct RemoteControlHost {
     pick: Mutex<Box<dyn FnMut(usize) -> usize + Send>>,
     state: Mutex<State>,
     pointer_version: AtomicI64,
+    separate_mice: AtomicBool,
     changed: Mutex<Option<Listener>>,
     rumble: Arc<Mutex<Option<RumbleListener>>>,
 }
@@ -564,6 +661,7 @@ impl RemoteControlHost {
                 next_pad_create: 0,
             }),
             pointer_version: AtomicI64::new(0),
+            separate_mice: AtomicBool::new(true),
             changed: Mutex::new(None),
             rumble: Arc::default(),
         }
@@ -603,7 +701,27 @@ impl RemoteControlHost {
     }
 
     fn ctx(&self) -> Ctx<'_> {
-        Ctx { injector: &*self.injector, pads: &*self.pads, area: self.area.as_ref(), version: &self.pointer_version, clock: &*self.clock, rumble: &self.rumble }
+        Ctx { injector: &*self.injector, pads: &*self.pads, area: self.area.as_ref(), version: &self.pointer_version, clock: &*self.clock, rumble: &self.rumble, separate: self.separate_mice.load(Ordering::SeqCst) && self.injector.separate_mice() }
+    }
+
+    /// (2.1.1) Cada pessoa com o seu mouse (o padrão, quando o injetor sabe) ou o jeito antigo, pelo ponteiro real.
+    pub fn set_separate_mice(&self, on: bool) {
+        if self.separate_mice.load(Ordering::SeqCst) == on {
+            return;
+        }
+        let ctx = self.ctx();
+        let mut state = self.lock();
+        // Antes de trocar, ninguém fica com botão apertado, nem de um jeito nem do outro.
+        for id in state.entries.ids() {
+            if let Some(mut entry) = state.entries.take(id) {
+                entry.gate.release_buttons();
+                State::release_virtual(&ctx, &mut entry);
+                state.entries.put_back(entry);
+            }
+        }
+        state.end_hold(&ctx);
+        self.separate_mice.store(on, Ordering::SeqCst);
+        ctx.bump();
     }
 
     pub fn gamepad_driver_available(&self) -> bool {
@@ -637,7 +755,7 @@ impl RemoteControlHost {
             .entries
             .values()
             .filter(|e| e.has_pointer && e.gate.scope().has(RemoteControlScope::MOUSE))
-            .map(|e| RemotePointer { viewer_id: e.id, name: e.name.clone(), color: e.color, x: e.pointer_x, y: e.pointer_y, holding: state.holder == Some(e.id) })
+            .map(|e| RemotePointer { viewer_id: e.id, name: e.name.clone(), color: e.color, x: e.pointer_x, y: e.pointer_y, holding: state.holder == Some(e.id) || e.virtual_held != 0 })
             .collect()
     }
 
@@ -862,6 +980,17 @@ impl RemoteControlHost {
         let expired: Vec<ControlGrantInfo> = {
             let mut state = self.lock();
             let expired = state.entries.values().filter(|e| e.expires_at_ms.is_some_and(|until| now_ms >= until)).map(Entry::info).collect();
+            // (Segurança) Botão do mouse à parte parado há tempo demais (conexão caiu no meio do arraste): solta.
+            for id in state.entries.ids() {
+                if let Some(mut entry) = state.entries.take(id) {
+                    if entry.virtual_held != 0 && now_ms.wrapping_sub(entry.last_input_ms) >= STALE_HOLD_MS {
+                        entry.gate.release_buttons();
+                        State::release_virtual(&ctx, &mut entry);
+                        ctx.bump();
+                    }
+                    state.entries.put_back(entry);
+                }
+            }
             if let Some(holder) = state.holder {
                 state.now = now_ms;
                 let changed = if !state.entries.contains(holder) {

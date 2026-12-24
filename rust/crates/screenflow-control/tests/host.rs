@@ -5,7 +5,7 @@ use screenflow_control::area::{RemoteInputArea, ScreenRect};
 use screenflow_control::event::{GamepadState, RemoteInputEvent, RemoteInputKind};
 use screenflow_control::gate::RemoteControlScope;
 use screenflow_control::host::{
-    GrantOutcome, InputInjector, MAX_HOLD_MS, MAX_VIRTUAL_PADS, PAD_CREATE_SPACING_MS, RemoteControlHost, VirtualPad, VirtualPadFactory,
+    GrantOutcome, InputInjector, MAX_HOLD_MS, MAX_VIRTUAL_PADS, PAD_CREATE_SPACING_MS, RemoteControlHost, STALE_HOLD_MS, VirtualMouse, VirtualPad, VirtualPadFactory,
 };
 use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -181,4 +181,89 @@ fn relative_movement_stays_inside_what_is_shared() {
     host.apply(id(1), &[RemoteInputEvent::mouse_move(30_000, 30_000), RemoteInputEvent::mouse_button(0, true)], 50, None);
     let log = take();
     assert!(log.first().is_some_and(|e| e.kind == RemoteInputKind::MouseMove), "{log:?}");
+}
+
+/// Um injetor que sabe clicar sem o ponteiro real: guarda o que cada mouse fez.
+#[derive(Clone, Default)]
+struct Separate {
+    real: Arc<Mutex<Vec<RemoteInputEvent>>>,
+    mice: Arc<Mutex<Vec<(Uuid, (u16, u16), VirtualMouse)>>>,
+}
+
+impl InputInjector for Separate {
+    fn inject(&self, e: &RemoteInputEvent) -> Result<(), String> {
+        self.real.lock().unwrap().push(*e);
+        Ok(())
+    }
+
+    fn separate_mice(&self) -> bool {
+        true
+    }
+
+    fn virtual_mouse(&self, pointer: Uuid, at: (u16, u16), action: VirtualMouse) -> Result<(), String> {
+        self.mice.lock().unwrap().push((pointer, at, action));
+        Ok(())
+    }
+}
+
+/// (2.1.1) Duas pessoas clicam e arrastam ao mesmo tempo, cada uma no seu lugar, sem o ponteiro real.
+#[test]
+fn each_person_has_a_mouse_of_their_own() {
+    let injector = Separate::default();
+    let host = RemoteControlHost::new(Box::new(injector.clone()), Box::new(Pads::default()), None, None);
+    host.grant(id(1), "Ana", RemoteControlScope::MOUSE, None, None);
+    host.grant(id(2), "Bia", RemoteControlScope::MOUSE, None, None);
+    let take = || std::mem::take(&mut *injector.mice.lock().unwrap());
+    let down = VirtualMouse::Button { button: 0, down: true };
+    let up = VirtualMouse::Button { button: 0, down: false };
+
+    host.apply(id(1), &[RemoteInputEvent::mouse_move(1000, 1000), RemoteInputEvent::mouse_button(0, true)], 10, None);
+    host.apply(id(2), &[RemoteInputEvent::mouse_move(60_000, 2000), RemoteInputEvent::mouse_button(0, true)], 20, None);
+    assert_eq!(take(), [(id(1), (1000, 1000), down), (id(2), (60_000, 2000), down)]);
+    assert!(host.pointers().iter().all(|p| p.holding));
+
+    // Arrastando: cada um leva o seu.
+    host.apply(id(1), &[RemoteInputEvent::mouse_move(1500, 1000), RemoteInputEvent::mouse_button(0, false)], 30, None);
+    host.apply(id(2), &[RemoteInputEvent::wheel(120, false), RemoteInputEvent::mouse_button(0, false)], 40, None);
+    assert_eq!(
+        take(),
+        [
+            (id(1), (1500, 1000), VirtualMouse::Move),
+            (id(1), (1500, 1000), up),
+            (id(2), (60_000, 2000), VirtualMouse::Wheel { delta: 120, horizontal: false }),
+            (id(2), (60_000, 2000), up),
+        ]
+    );
+    assert!(injector.real.lock().unwrap().is_empty(), "o ponteiro real não é tocado");
+}
+
+/// (2.1.1) O botão de um mouse à parte é solto ao cortar, ao trocar de jeito e quando a pessoa some.
+#[test]
+fn a_separate_mouse_never_leaves_a_button_stuck() {
+    let injector = Separate::default();
+    let host = RemoteControlHost::new(Box::new(injector.clone()), Box::new(Pads::default()), None, None);
+    let up = |button| VirtualMouse::Button { button, down: false };
+    let press = |who, now| {
+        host.grant(who, "Ana", RemoteControlScope::MOUSE, None, None);
+        host.apply(who, &[RemoteInputEvent::mouse_move(1000, 1000), RemoteInputEvent::mouse_button(0, true)], now, None);
+        injector.mice.lock().unwrap().clear();
+    };
+    let last = || injector.mice.lock().unwrap().last().map(|(who, _, action)| (*who, *action));
+
+    press(id(1), 10);
+    host.revoke(id(1), true);
+    assert_eq!(last(), Some((id(1), up(0))));
+
+    press(id(2), 20);
+    host.tick(20 + STALE_HOLD_MS);
+    assert_eq!(last(), Some((id(2), up(0))));
+
+    press(id(3), 30);
+    host.set_separate_mice(false);
+    assert_eq!(last(), Some((id(3), up(0))));
+
+    // Desligado: volta a ser o ponteiro real.
+    host.apply(id(3), &[RemoteInputEvent::mouse_move(2000, 2000), RemoteInputEvent::mouse_button(1, true)], 40, None);
+    assert!(injector.mice.lock().unwrap().len() == 1);
+    assert!(injector.real.lock().unwrap().iter().any(|e| e.kind == RemoteInputKind::MouseButton && e.down));
 }
