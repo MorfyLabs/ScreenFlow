@@ -1,6 +1,7 @@
 //! O app fora da janela: o ícone perto do relógio e o menu dele, fechar para a bandeja, os atalhos globais, a presença
 //! (Ausente sozinho, o programa em tela cheia) e a moldura no tom do tema.
 
+use screenflow_media::voice_mix::VoiceCue;
 use super::{App, Command};
 use crate::desk::{DeskEvent, HotkeyAction, Hotkeys, NativeNotice, Tray, TrayCommand, TrayRow};
 use crate::pages::settings::Nav;
@@ -319,14 +320,23 @@ impl App {
 
     // ───────────────────────── Atalhos globais ─────────────────────────
 
+    /// O barulhinho do microfone e do fone quando você não está em chamada.
+    pub(super) fn mic_cue(&self) {
+        if !self.rooms.in_voice() && self.store.current.voice_sounds {
+            self.sounds.play_cue(if self.rooms.microphone_off() { VoiceCue::Mute } else { VoiceCue::Unmute });
+        }
+    }
+
     fn hotkey(&mut self, ctx: &Context, action: HotkeyAction) {
         let text = match action {
             HotkeyAction::ToggleMute => {
                 self.rooms.toggle_microphone(&mut self.store);
+                self.mic_cue();
                 if self.rooms.microphone_off() { "Microfone desligado." } else { "Microfone ligado." }
             }
             HotkeyAction::ToggleDeafen => {
                 self.rooms.set_deafened(&mut self.store, !self.rooms.deafened());
+                self.mic_cue();
                 if self.rooms.deafened() { "Som desligado (você também fica mudo)." } else { "Som ligado." }
             }
             HotkeyAction::ToggleDoNotDisturb => {

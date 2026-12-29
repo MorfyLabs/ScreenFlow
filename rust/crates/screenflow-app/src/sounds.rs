@@ -3,7 +3,7 @@
 //! segurar o dispositivo o dia inteiro.
 
 use screenflow_media::clip::ClipReader;
-use screenflow_media::voice_mix::{soft_tones, Note};
+use screenflow_media::voice_mix::{cue_samples, soft_tones, Note, VoiceCue};
 use screenflow_room::log;
 use screenflow_room::notifications::NotificationKind;
 use screenflow_session::stream_audio::{OutputOpener, PlaybackSource, SpeakerOutput};
@@ -107,6 +107,13 @@ impl SoundPlayer {
     }
 
     /// Toca um trecho; quem chamou fica com ele para pausar, pular e saber onde está.
+    /// Os sons de microfone e fone fora da chamada (nela quem toca é a própria voz).
+    pub fn play_cue(&self, cue: VoiceCue) {
+        if let Some(clip) = ClipReader::new(cue_samples(cue), 2, SAMPLE_RATE as i32, 1.0, Duration::ZERO) {
+            self.play_clip(Arc::new(clip));
+        }
+    }
+
     pub fn play_clip(&self, clip: Arc<ClipReader>) {
         if let Some(orders) = &self.orders {
             let _ = orders.send(Order::Play(clip));

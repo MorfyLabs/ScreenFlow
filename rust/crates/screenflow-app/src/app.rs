@@ -967,8 +967,14 @@ impl App {
                 self.store.current.chat_members_width = columns.members;
                 self.save("a largura das colunas");
             }
-            Action::ToggleMute => self.rooms.toggle_microphone(&mut self.store),
-            Action::ToggleDeafen => self.rooms.set_deafened(&mut self.store, !self.rooms.deafened()),
+            Action::ToggleMute => {
+                self.rooms.toggle_microphone(&mut self.store);
+                self.mic_cue();
+            }
+            Action::ToggleDeafen => {
+                self.rooms.set_deafened(&mut self.store, !self.rooms.deafened());
+                self.mic_cue();
+            }
             Action::MicMenu => self.device_menu(ctx, true),
             Action::SoundMenu => self.device_menu(ctx, false),
             Action::StopLive => self.stop_broadcast(ctx),
