@@ -4,7 +4,7 @@
 use super::App;
 use super::asks::Ask;
 use crate::model::{Center, Page};
-use crate::pages::call::Stream;
+use crate::pages::call::{Part, Stream};
 use crate::pages::player::{CameraPlace, Feed, Opening, Place, Player, PlayerAction, thousands};
 use crate::pages::settings::Nav;
 use crate::pages::watch::{Now, SessionCard, StateLine, WatchAction};
@@ -36,7 +36,8 @@ use std::time::{Duration, Instant};
 use uuid::Uuid;
 
 /// Quantas transmissões cabem na tela ao mesmo tempo.
-const MAX_GRID: usize = 6;
+// A tela mais as câmeras do teatro, com folga para quem entra quando fala.
+const MAX_GRID: usize = 10;
 /// De quanto em quanto tempo a lista de quem está ao vivo é conferida com a tela "Assistir" aberta.
 const SESSIONS_EVERY: Duration = Duration::from_secs(1);
 /// Quanto esperar as conexões se despedirem ao fechar o programa.
@@ -158,16 +159,32 @@ impl Watching {
 
     /// As transmissões que aparecem na chamada (as da janela separada ficam fora).
     pub(super) fn streams(&self) -> Vec<Stream> {
-        self.players.iter().filter(|w| !w.window).map(|w| Stream { key: w.player.key.clone(), person: w.player.person.map(|id| id.to_string()) }).collect()
+        self.players
+            .iter()
+            .filter(|w| !w.window)
+            .map(|w| Stream {
+                key: w.player.key.clone(),
+                person: w.player.person.map(|id| id.to_string()),
+                screen: w.player.is_screen(),
+                camera: w.player.camera_visible(),
+            })
+            .collect()
     }
 
     /// Desenha uma das transmissões da chamada (a do número em [`Self::streams`]).
-    pub(super) fn draw(&mut self, ui: &mut egui::Ui, index: usize, rect: Rect, focus: Option<&str>, actions: &mut Vec<(u64, PlayerAction)>) {
+    pub(super) fn draw(&mut self, ui: &mut egui::Ui, index: usize, rect: Rect, part: Part, focus: Option<&str>, actions: &mut Vec<(u64, PlayerAction)>) {
         let count = self.players.iter().filter(|w| !w.window).count();
         let Some(watched) = self.players.iter_mut().filter(|w| !w.window).nth(index) else { return };
         // Quem está sendo controlado recebe o teclado mesmo com outras transmissões abertas ao lado.
         let keys = count == 1 || watched.player.controlling || focus == Some(&watched.player.key);
-        let place = Place { embedded: true, fullscreen: false, keys };
+        if part == Part::Camera {
+            return watched.player.camera_tile(ui, &self.theme, rect);
+        }
+        let (detached_camera, reserved) = match part {
+            Part::Screen(reserved) => (true, reserved),
+            _ => (false, None),
+        };
+        let place = Place { embedded: true, fullscreen: false, keys, detached_camera, reserved };
         let done = watched.player.show(ui, &self.theme, &mut self.gradients, rect, place);
         actions.extend(done.into_iter().map(|action| (watched.id, action)));
     }
@@ -787,7 +804,7 @@ impl App {
             self.watching.fullscreen = None;
             return false;
         };
-        let place = Place { embedded: false, fullscreen: true, keys: self.asks.is_empty() };
+        let place = Place { embedded: false, fullscreen: true, keys: self.asks.is_empty(), ..Default::default() };
         for action in watched.player.show(ui, theme, gradients, ctx.content_rect(), place) {
             self.player_action(ctx, id, action);
         }
@@ -811,7 +828,7 @@ impl App {
             let (id, fullscreen) = (watched.id, watched.window_fullscreen);
             ctx.show_viewport_immediate(viewport(id), builder, |ui, _| {
                 let ctx = ui.ctx().clone();
-                let place = Place { embedded: false, fullscreen, keys: true };
+                let place = Place { embedded: false, fullscreen, keys: true, ..Default::default() };
                 let actions = watched.player.show(ui, theme, gradients, ctx.content_rect(), place);
                 asked.extend(actions.into_iter().map(|action| (id, action)));
                 if ctx.input(|i| i.viewport().close_requested()) {

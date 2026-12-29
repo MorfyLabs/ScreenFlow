@@ -108,6 +108,15 @@ impl Shell {
             let title = Rect::from_min_size(full.min, vec2(full.width(), tokens::CAPTION_HEIGHT));
             self.title_bar(ui, title, model);
             let body = Rect::from_min_max(pos2(full.min.x, title.max.y), full.max);
+            // Modo teatro: sem as colunas, a chamada usa a janela toda abaixo da barra de título.
+            if model.call.theater && model.center() == Center::Call {
+                let (theme, gradients) = (&self.theme, &mut self.gradients);
+                ui.scope_builder(UiBuilder::new().max_rect(body), |ui| {
+                    ui.set_clip_rect(body);
+                    center(ui, theme, gradients, model);
+                });
+                return;
+            }
             let rail = Rect::from_min_size(body.min, vec2(RAIL_WIDTH, body.height()));
             self.rail(ui, rail, model);
             let rest = Rect::from_min_max(pos2(rail.max.x, body.min.y), body.max);

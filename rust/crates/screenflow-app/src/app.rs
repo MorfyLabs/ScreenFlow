@@ -449,7 +449,7 @@ impl App {
             }
             Center::Call => {
                 let (streams, focus) = (watching.streams(), model.call.focus.clone());
-                let mut draw = |ui: &mut egui::Ui, index: usize, rect: Rect| watching.draw(ui, index, rect, focus.as_deref(), &mut player);
+                let mut draw = |ui: &mut egui::Ui, index: usize, rect: Rect, part| watching.draw(ui, index, rect, part, focus.as_deref(), &mut player);
                 call = crate::pages::call::show(ui, theme, gradients, model, &me, &streams, &mut draw);
             }
             Center::Watch => watch = crate::pages::watch::show(ui, theme, gradients, &mut model.watch),
