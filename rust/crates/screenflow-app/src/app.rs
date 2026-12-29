@@ -293,6 +293,7 @@ impl App {
             microphone: setup.platform.microphone(),
             wake: wake.clone(),
         };
+        default_server::prefer_official_server(&setup.data, &store);
         let rooms = RoomService::new(room, &mut store);
         let jobs = jobs::Jobs::new(wake.clone());
         let (files, voices) = if setup.network == Network::Off {

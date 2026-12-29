@@ -425,7 +425,8 @@ impl RoomService {
         room.set_poll_signer(Some(self.signer.clone()));
         room.preload(messages.iter().cloned());
         room.start();
-        for (address, port) in peers.iter().filter_map(|peer| split_peer(peer)) {
+        let direct = space_adapter_is_direct(&self.spaces[index]);
+        for (address, port) in peers.iter().filter_map(|peer| split_peer(peer)).filter(|_| direct) {
             room.add_manual_peer(address, port);
         }
         let server = &mut self.spaces[index];
@@ -576,6 +577,7 @@ impl RoomService {
         options.microphone = kit.microphone.clone();
         if let Some((space, adapter)) = space {
             options.space = Some(space);
+            options.relay_only = adapter.as_deref() == Some(local_networks::RELAY_ONLY);
             options.broadcast_targets = Arc::new(move || local_networks::space_broadcasts(adapter.as_deref()));
         }
         if kit.network == Network::Loopback {
@@ -1329,6 +1331,10 @@ fn hide_live(local: &mut RoomLocalState) {
     local.live_addresses.clear();
     local.live_preview = None;
     local.members_only = false;
+}
+
+fn space_adapter_is_direct(server: &Server) -> bool {
+    server.space().is_none_or(|space| space.info.adapter.as_deref() != Some(local_networks::RELAY_ONLY))
 }
 
 /// A rede de um servidor inclui o Tailscale: a automática, todas ou a placa dele.

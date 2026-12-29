@@ -156,7 +156,7 @@ impl Space {
     }
 
     pub fn look_at_adapters(&mut self) -> bool {
-        let up = !local_networks::space_adapters(self.info.adapter.as_deref()).is_empty();
+        let up = self.info.adapter.as_deref() == Some(local_networks::RELAY_ONLY) || !local_networks::space_adapters(self.info.adapter.as_deref()).is_empty();
         std::mem::replace(&mut self.adapters_up, up) != up
     }
 

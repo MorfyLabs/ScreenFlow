@@ -72,7 +72,11 @@ impl App {
         self.open_picker(ctx, StreamMode::Screen);
         if let Some(picker) = &mut self.transmit.picker {
             picker.view.password = Some(self.store.current.pin.clone().unwrap_or_default());
+            picker.view.camera_with = Some(self.store.current.camera_with_screen);
             self.transmit.public_next = true;
+        }
+        if self.store.current.camera_with_screen {
+            self.load_cameras();
         }
     }
 
@@ -219,6 +223,9 @@ impl App {
             let password = password.trim();
             settings.pin = (!password.is_empty()).then(|| password.to_owned());
             self.transmit.pin_from(&settings.pin);
+        }
+        if let Some(with) = view.camera_with {
+            settings.camera_with_screen = with;
         }
         match view.mode {
             StreamMode::AudioOnly => settings.party_app = sound.only_app,

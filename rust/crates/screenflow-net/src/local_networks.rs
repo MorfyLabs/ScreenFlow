@@ -141,6 +141,9 @@ pub fn kind_of(adapter: &AdapterAddress) -> NetworkKind {
     classify(Some(&adapter.adapter), None, IpAddr::V4(adapter.address))
 }
 
+/// A "placa" de um servidor que só fala pelo servidor ScreenFlow: nenhuma rede deste PC.
+pub const RELAY_ONLY: &str = "screenflow";
+
 /// As placas por onde um servidor por rede fala: nada = o Tailscale e o Radmin VPN (o Tailscale primeiro), "*" = todas,
 /// senão a placa com esse nome.
 pub fn space_adapters(adapter: Option<&str>) -> Vec<AdapterAddress> {

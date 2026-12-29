@@ -26,6 +26,24 @@ pub(super) fn reset_hidden_options(store: &mut SettingsStore) {
     current.preferred_network = defaults.preferred_network;
 }
 
+/// Uma vez: no servidor oficial, os servidores que estavam no automático passam a falar só por ele.
+pub(super) fn prefer_official_server(data: &std::path::Path, store: &SettingsStore) {
+    let done = data.join("rede-so-servidor.txt");
+    if done.exists() || !is_official(store) {
+        return;
+    }
+    let mut list = screenflow_room::space_store::SpaceStore::open(data.join("servers.json"));
+    let automatic: Vec<_> = list.spaces().iter().filter(|space| space.adapter.is_none()).map(|space| space.id).collect();
+    for id in automatic {
+        if let Some(space) = list.find_mut(id) {
+            space.adapter = Some(screenflow_net::local_networks::RELAY_ONLY.to_owned());
+        }
+    }
+    if list.spaces().is_empty() || list.save() {
+        let _ = std::fs::write(done, "1");
+    }
+}
+
 /// Num PC novo e em quem está "sem servidor": quem usa um servidor próprio fica como está.
 pub(super) fn connect_new_install(store: &mut SettingsStore) {
     apply(store, &plain(ADDRESS), &plain(PASSWORD));

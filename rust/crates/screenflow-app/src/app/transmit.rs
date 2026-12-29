@@ -538,12 +538,13 @@ impl App {
                 };
                 monitor = self.transmit.monitor_of(&target);
                 if self.store.current.camera_with_screen {
-                    let Some(camera) = self.camera().cloned() else {
-                        return self.transmit_error("Nenhuma câmera encontrada para mandar junto. Conecte uma webcam e clique em atualizar, ou desligue “Mandar a câmera junto”.");
-                    };
-                    self.store.current.camera_id = Some(camera.id.clone());
-                    // A câmera vai num quadrinho: 720p a 30 FPS sobra (e pesa pouco no upload).
-                    overlay = Some(CameraOverlay { device_id: camera.id, name: camera.name, width: 1280, height: 720, fps: 30 });
+                    if let Some(camera) = self.camera().cloned() {
+                        self.store.current.camera_id = Some(camera.id.clone());
+                        // A câmera vai num quadrinho: 720p a 30 FPS sobra (e pesa pouco no upload).
+                        overlay = Some(CameraOverlay { device_id: camera.id, name: camera.name, width: 1280, height: 720, fps: 30 });
+                    } else {
+                        self.toasts.push(crate::ui::toast::ToastKind::Warning, "Nenhuma câmera encontrada: transmitindo só a tela.");
+                    }
                 }
                 target
             }
@@ -591,10 +592,15 @@ impl App {
         options.area = (mode == StreamMode::Screen).then(|| settings.capture_area_now());
         options.server = publish;
         // Atende também nas outras redes deste PC: quem assiste conecta pela que tiver.
+        // Servidor marcado como "só pelo servidor ScreenFlow": nenhuma outra rede deste PC atende.
+        let relay_only = scope.as_ref().is_some_and(|scope| {
+            self.rooms.server(Some(scope.id)).and_then(|server| server.space()).is_some_and(|space| space.info.adapter.as_deref() == Some(local_networks::RELAY_ONLY))
+        });
         options.extra_bind_addresses = self
             .transmit
             .networks
             .iter()
+            .filter(|_| !relay_only)
             // A rede local só quando a transmissão é só para membros: aí ninguém de fora entra.
             .filter(|n| n.address != adapter.address && (matches!(n.kind, NetworkKind::Radmin | NetworkKind::Tailscale) || (scope.is_some() && n.kind == NetworkKind::Local)))
             .map(|n| IpAddr::V4(n.address))
@@ -647,7 +653,7 @@ impl App {
                         log::error(&format!("Falha ao iniciar transmissão: {error}"));
                         session.stop();
                         Err(if error.kind() == std::io::ErrorKind::AddrInUse {
-                            format!("As portas {ports} já estão em uso. Feche outra cópia do ScreenFlow ou mude as portas em Configurações.")
+                            format!("As portas {ports} já estão em uso. Feche outra cópia do ScreenFlow (veja perto do relógio) e tente de novo.")
                         } else {
                             error.to_string()
                         })
@@ -936,7 +942,7 @@ impl App {
         }
         self.sync_media();
         self.sync_control_grants();
-        self.sync_badge();
+        self.sync_badge(self.in_background(ctx));
         self.sync_live_preview();
         ctx.request_repaint_after(Duration::from_millis(500));
     }

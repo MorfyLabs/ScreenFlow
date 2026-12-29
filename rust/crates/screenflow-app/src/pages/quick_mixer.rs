@@ -23,6 +23,8 @@ pub enum QuickMixerAction {
 /// O estado do mixer rápido.
 #[derive(Clone, Debug, Default)]
 pub struct QuickMixer {
+    /// O botão que abriu.
+    button: Option<Rect>,
     pub open: bool,
     /// O canto de cima à esquerda do cartão.
     pub at: Pos2,
@@ -35,6 +37,7 @@ impl QuickMixer {
     /// Abre (ou fecha) à direita do botão, com os volumes de agora.
     pub fn toggle(&mut self, ctx: &egui::Context, button: Rect, current: &AudioMixerSettings) {
         self.open = !self.open;
+        self.button = Some(button);
         self.at = pos2(button.max.x + 14.0 + 14.0, button.min.y - 150.0 + 4.0);
         self.mixer = current.clone();
         self.opened_pass = ctx.cumulative_pass_nr();
@@ -76,7 +79,9 @@ pub fn show(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, panel: &mut Q
         });
     });
     let pass = ui.ctx().cumulative_pass_nr();
-    let clicked_outside = ui.input(|i| i.pointer.any_click()) && !area.response.contains_pointer() && pass != panel.opened_pass;
+    // O próprio botão não conta como fora: é ele que fecha (senão fechava aqui e reabria em seguida).
+    let on_button = ui.input(|i| i.pointer.interact_pos()).is_some_and(|at| panel.button.is_some_and(|b| b.contains(at)));
+    let clicked_outside = ui.input(|i| i.pointer.any_click()) && !on_button && !area.response.contains_pointer() && pass != panel.opened_pass;
     if clicked_outside || ui.input(|i| i.key_pressed(egui::Key::Escape)) || actions.contains(&QuickMixerAction::More) {
         panel.open = false;
     }

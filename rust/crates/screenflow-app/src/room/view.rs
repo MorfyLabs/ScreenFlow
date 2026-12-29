@@ -32,7 +32,7 @@ pub fn fill(rooms: &RoomService, settings: &AppSettings, clock: &Clock, model: &
         rooms.spaces().iter().map(|space| rail_server(space, space.id() == server.id())).collect()
     };
     channels(server, &mut model.server);
-    model.voice = voice_dock(rooms).map(|dock| VoiceDock { noise: settings.voice_noise_suppression, ..dock });
+    model.voice = voice_dock(rooms).map(|dock| VoiceDock { noise: settings.voice_noise_suppression, camera_live: dock.camera_live || (dock.screen_live && settings.camera_with_screen), ..dock });
     model.call.channel = call_channel(rooms);
     model.call.stage = stage(rooms);
     conversation(rooms, settings, clock, &mut model.chat);
@@ -66,7 +66,7 @@ fn label_of(server: &Server) -> String {
 fn rail_server(server: &Server, selected: bool) -> RailServer {
     let (connection, unread, in_voice) = (server.connection(), server.unread(), server.in_voice());
     let space = server.space();
-    let chosen = space.is_some_and(|space| space.info.adapter.as_deref().is_some_and(|name| name != "*"));
+    let chosen = space.is_some_and(|space| space.info.adapter.as_deref().is_some_and(|name| name != "*" && name != screenflow_net::local_networks::RELAY_ONLY));
     let status = rows::connection_text(connection, server.online_count(), chosen);
     RailServer {
         id: rail_id(server),

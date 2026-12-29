@@ -203,6 +203,8 @@ pub struct RoomOptions {
     pub hub: Option<Arc<crate::hub::RoomHub>>,
     /// (1.5.0) Um servidor por rede do Radmin (nada: a sala da rede ou a de um servidor ScreenFlow).
     pub space: Option<SpaceOptions>,
+    /// Nada direto de outro PC vale: só o que vem pelo servidor ScreenFlow.
+    pub relay_only: bool,
     /// O endereço é de uma rede deste PC (só para esses a sala chama quem os outros do servidor contaram).
     pub is_local_network: Arc<dyn Fn(IpAddr) -> bool + Send + Sync>,
 }
@@ -223,6 +225,7 @@ impl RoomOptions {
             microphone: None,
             hub: None,
             space: None,
+            relay_only: false,
             is_local_network: Arc::new(space::is_local_network),
         }
     }
@@ -1232,7 +1235,7 @@ impl Inner {
     fn handle(self: &Arc<Self>, data: &[u8], from: SocketAddr) {
         let server = self.server_end_point();
         // Pela sala do servidor, só vale o que vem do servidor (o resto é a sala direta da rede, que fica de lado).
-        if server.is_some_and(|server| server != from) {
+        if server.is_some_and(|server| server != from) || (self.options.relay_only && server != Some(from)) {
             return;
         }
         if data[0] == b'{' {

@@ -49,6 +49,9 @@ pub fn network_secret(network: &str, password: &str) -> Result<Secret, String> {
 
 /// "RADMIN", "TAILSCALE" ou "REDE LOCAL": por onde um servidor passa.
 pub fn network_label(adapter: Option<&str>) -> &'static str {
+    if adapter == Some(local_networks::RELAY_ONLY) {
+        return "SCREENFLOW";
+    }
     let Some(name) = adapter.filter(|name| *name != "*") else {
         let first = local_networks::space_adapters(None).first().map(local_networks::kind_of);
         return if first == Some(NetworkKind::Tailscale) { "TAILSCALE" } else { "RADMIN" };

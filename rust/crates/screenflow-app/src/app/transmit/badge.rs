@@ -27,14 +27,20 @@ pub(super) struct Overlay {
 }
 
 impl App {
-    pub(super) fn sync_badge(&mut self) {
+    pub(super) fn sync_badge(&mut self, away: bool) {
         let Some(live) = &mut self.transmit.live else { return };
         let now = Instant::now();
+        if !away {
+            // Com o ScreenFlow na frente, o "AO VIVO" flutuante sai na hora.
+            live.badge.window = None;
+            live.badge.next = None;
+            return;
+        }
         if live.badge.next.is_some_and(|next| now < next) {
             return;
         }
         live.badge.next = Some(now + EVERY);
-        if live.mode != StreamMode::Screen || !self.store.current.live_overlay {
+        if live.mode != StreamMode::Screen || !self.store.current.live_overlay || !away {
             live.badge.window = None;
             return;
         }
