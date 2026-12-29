@@ -967,6 +967,8 @@ impl App {
             }
             Action::ToggleMute => self.rooms.toggle_microphone(&mut self.store),
             Action::ToggleDeafen => self.rooms.set_deafened(&mut self.store, !self.rooms.deafened()),
+            Action::MicMenu => self.device_menu(ctx, true),
+            Action::SoundMenu => self.device_menu(ctx, false),
             Action::Channel(action) => self.channel_action(ctx, action),
             Action::Dock(action) => self.dock_action(ctx, action),
             Action::ServerMenu(id) => self.server_menu(ctx, id.parse().ok()),

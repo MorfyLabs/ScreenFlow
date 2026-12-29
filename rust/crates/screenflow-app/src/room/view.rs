@@ -32,7 +32,7 @@ pub fn fill(rooms: &RoomService, settings: &AppSettings, clock: &Clock, model: &
         rooms.spaces().iter().map(|space| rail_server(space, space.id() == server.id())).collect()
     };
     channels(server, &mut model.server);
-    model.voice = voice_dock(rooms);
+    model.voice = voice_dock(rooms).map(|dock| VoiceDock { noise: settings.voice_noise_suppression, ..dock });
     model.call.channel = call_channel(rooms);
     model.call.stage = stage(rooms);
     conversation(rooms, settings, clock, &mut model.chat);

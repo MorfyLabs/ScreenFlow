@@ -847,6 +847,8 @@ pub struct VoiceDock {
     pub camera_live: bool,
     pub party_live: bool,
     pub can_remote: bool,
+    /// A supressão de ruído do microfone está ligada.
+    pub noise: bool,
 }
 
 /// O estado de uma amizade (`FriendState`).

@@ -139,6 +139,16 @@ impl App {
     pub(super) fn dock_action(&mut self, ctx: &Context, action: DockAction) {
         match action {
             DockAction::Leave => self.leave_voice(ctx),
+            DockAction::Mixer => {
+                if let Some(button) = self.shell.mixer_button {
+                    self.model.quick_mixer.toggle(ctx, button, &self.store.current.mixer);
+                }
+            }
+            DockAction::Noise => {
+                self.store.current.voice_noise_suppression ^= true;
+                self.save("a supressão de ruído");
+                self.rooms.settings_saved(&self.store.current);
+            }
             DockAction::OpenCall => self.open_call(ctx),
             DockAction::Remote => self.toggle_control(ctx),
             DockAction::Screen => self.quick_broadcast(ctx, StreamMode::Screen),

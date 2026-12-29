@@ -77,6 +77,34 @@ impl App {
         self.open_window(MemberVolume { card: Popover::at_pointer(ctx, 286.0, 12.0), id, name, volume });
     }
 
+    /// As setinhas do seu cartão: o microfone ou a saída de som.
+    pub(super) fn device_menu(&mut self, ctx: &Context, microphone: bool) {
+        let devices = if microphone { self.platform.microphones() } else { self.platform.speakers() };
+        let current = if microphone { self.store.current.microphone_id.clone() } else { self.store.current.speaker_id.clone() };
+        let mut menu = MenuRows::default();
+        menu.title(if microphone { "Microfone" } else { "Saída de som" });
+        let windows = std::iter::once((None, "Padrão do Windows".to_owned()));
+        for (id, name) in windows.chain(devices.into_iter().map(|device| (Some(device.id), device.name))) {
+            menu.choice(current == id, name, "", move |app, _| {
+                let settings = &mut app.store.current;
+                *(if microphone { &mut settings.microphone_id } else { &mut settings.speaker_id }) = id;
+                app.save("o aparelho de som");
+                app.rooms.settings_saved(&app.store.current);
+            });
+        }
+        menu.separator();
+        if microphone {
+            menu.item("Configurações da voz", "", |app, _| app.open_settings(Nav::Voice));
+        } else {
+            menu.item("Mixer: voz, transmissões e sons", "", |app, ctx| {
+                if let Some(button) = app.shell.mixer_button {
+                    app.model.quick_mixer.toggle(ctx, button, &app.store.current.mixer);
+                }
+            });
+        }
+        self.open_menu(ctx, menu);
+    }
+
     /// Nada desta pessoa chega mais até você.
     fn block(&mut self, id: Uuid, name: &str) {
         self.rooms.set_blocked(&mut self.store, id, true);

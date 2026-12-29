@@ -28,6 +28,9 @@ pub enum ChannelAction {
 /// O que foi pedido no painel da voz.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DockAction {
+    /// O mixer rápido e a supressão de ruído.
+    Mixer,
+    Noise,
     Leave,
     OpenCall,
     Screen,
@@ -162,7 +165,7 @@ pub fn show(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect, s
                 widgets::text(ui, pos2(x + 8.0, row.center().y), Align2::CENTER_CENTER, channel.glyph(), icon(15.0), solid(theme, glyph_key));
                 let name_x = x + 16.0 + 8.0;
                 widgets::raw_trimmed(ui, pos2(name_x, row.center().y - 9.0), &channel.name, font(14.0, weight), solid(theme, name_key), right - name_x);
-                if response.clicked() && !channel.current {
+                if response.clicked() {
                     actions.push(ChannelAction::JoinVoice(channel.id.clone()));
                 }
                 if response.secondary_clicked() {
@@ -271,11 +274,17 @@ fn voice_member(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, left: f32
 }
 
 /// O painel "Voz conectada": o sinal, o canal, sair, e os botões de tela, câmera, festa e controle remoto.
-pub fn voice_dock(ui: &mut Ui, theme: &Theme, rect: Rect, dock: &VoiceDock, actions: &mut Vec<DockAction>) {
+/// Devolve onde ficou o botão do mixer.
+pub fn voice_dock(ui: &mut Ui, theme: &Theme, rect: Rect, dock: &VoiceDock, actions: &mut Vec<DockAction>) -> Rect {
     let top = Rect::from_min_size(rect.min, vec2(rect.width(), 34.0));
     let leave = Rect::from_min_size(pos2(top.max.x - 30.0, top.center().y - 15.0), vec2(30.0, 30.0));
     if widgets::icon_button(ui, theme, leave, glyph::LEAVE_CALL, 14.0, "Sair da voz").clicked() {
         actions.push(DockAction::Leave);
+    }
+    let noise = leave.translate(vec2(-32.0, 0.0));
+    let (noise_tip, noise_ink) = if dock.noise { ("Supressão de ruído ligada", Some(solid(theme, "AccentText"))) } else { ("Supressão de ruído desligada", None) };
+    if widgets::icon_button_ink(ui, theme, noise, "\u{E9D9}", 14.0, noise_tip, noise_ink).clicked() {
+        actions.push(DockAction::Noise);
     }
     // O sinal: até 80 ms três barras verdes, até 160 ms duas amarelas, acima uma vermelha; sem medida, cinza.
     let (bars, brush, label) = screenflow_room::call::signal_level(dock.ping);
@@ -296,7 +305,7 @@ pub fn voice_dock(ui: &mut Ui, theme: &Theme, rect: Rect, dock: &VoiceDock, acti
     widgets::text(ui, pos2(signal.center().x, canvas.y + 12.0 + 2.0), Align2::CENTER_TOP, &ping_text, font(9.5, Weight::SemiBold), solid(theme, brush));
 
     let text_x = signal.max.x + 6.0;
-    let text_rect = Rect::from_min_max(pos2(text_x, top.min.y), pos2(leave.min.x, top.max.y));
+    let text_rect = Rect::from_min_max(pos2(text_x, top.min.y), pos2(noise.min.x, top.max.y));
     let open = widgets::hit(ui, text_rect).hint("Abrir a chamada");
     let title = if dock.connecting { "Conectando…" } else { "Voz conectada" };
     widgets::text(ui, pos2(text_x, top.center().y - 16.0), Align2::LEFT_TOP, title, font(12.5, Weight::Bold), solid(theme, "AccentText"));
@@ -317,15 +326,18 @@ pub fn voice_dock(ui: &mut Ui, theme: &Theme, rect: Rect, dock: &VoiceDock, acti
         "Ligar a câmera"
     };
     let party_tip = if dock.party_live { "Parar a festa de música" } else { "Começar uma festa de música" };
-    let remote_tip = if dock.can_remote { "Pedir, usar ou largar o controle remoto" } else { "Controle remoto: assista a uma tela de alguém que libere o controle" };
     let buttons = [
         (glyph::SCREEN, dock.screen_live, true, screen_tip, DockAction::Screen),
         (glyph::CAMERA, dock.camera_live, true, camera_tip, DockAction::Camera),
         (glyph::MUSIC, dock.party_live, true, party_tip, DockAction::Party),
-        (glyph::GAMEPAD, false, dock.can_remote, remote_tip, DockAction::Remote),
+        (glyph::MIXER, false, true, "Mixer: voz, transmissões e sons do app", DockAction::Mixer),
     ];
+    let mut mixer = Rect::NOTHING;
     for (i, (g, on, enabled, tip, action)) in buttons.into_iter().enumerate() {
         let b = Rect::from_min_size(pos2(row.min.x + cell * i as f32 + 3.0, row.min.y), vec2(cell - 6.0, 32.0));
+        if action == DockAction::Mixer {
+            mixer = b;
+        }
         let response = widgets::hit(ui, b).hint(tip);
         let hovered = response.hovered() && enabled;
         let fill = if on {
@@ -349,4 +361,5 @@ pub fn voice_dock(ui: &mut Ui, theme: &Theme, rect: Rect, dock: &VoiceDock, acti
             actions.push(action);
         }
     }
+    mixer
 }
