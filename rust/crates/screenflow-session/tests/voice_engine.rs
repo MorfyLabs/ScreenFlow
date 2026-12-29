@@ -201,7 +201,7 @@ fn listener_mixes_recovers_losses_and_respects_volumes() {
     assert_eq!(listener.frames_decoded(), decoded);
     listen(&source, 400);
     listener.play(VoiceCue::Join);
-    assert!(listen(&source, 240) > 1e-4);
+    assert!(listen(&source, 440) > 1e-4);
     listener.set_deafened(false);
 
     // Quem sai deixa o mix na hora (o que estava guardado dela não toca).

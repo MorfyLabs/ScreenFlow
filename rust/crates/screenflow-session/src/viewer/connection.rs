@@ -394,10 +394,9 @@ impl Active {
                 MediaPacketType::AudioPair => {
                     if self.inner.receive_audio.load(Ordering::SeqCst)
                         && let Some(audio) = lock(&self.inner.audio).as_mut()
+                        && let Some(payload) = &audio_payload
                     {
-                        if let Some(payload) = &audio_payload {
-                            audio.play_pair(header.frame_id, payload);
-                        }
+                        audio.play_pair(header.frame_id, payload);
                     }
                 }
                 MediaPacketType::Probe => {

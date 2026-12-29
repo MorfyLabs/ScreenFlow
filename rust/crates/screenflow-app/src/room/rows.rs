@@ -270,7 +270,7 @@ pub fn network_members(me: MemberRow, people: &[Person]) -> Vec<MemberGroup> {
     if hidden(&me) {
         let mut others: Vec<MemberRow> = people.iter().map(member_row).collect();
         others.sort_by(|a, b| culture::compare_ignore_case(&a.name, &b.name));
-        let online = group(&format!("ONLINE"), others);
+        let online = group("ONLINE", others);
         return vec![online, group("OFFLINE", vec![MemberRow { offline: true, ..me }])];
     }
     let mut others: Vec<MemberRow> = people.iter().map(member_row).collect();
