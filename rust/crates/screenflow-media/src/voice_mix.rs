@@ -27,10 +27,15 @@ pub enum VoiceCue {
     Leave,
     Mute,
     Unmute,
+    /// Alguém da chamada começou a transmitir.
+    Live,
 }
 
 /// Uma nota: a frequência, quando começa e quanto dura (ms).
 pub type Note = (f64, usize, usize);
+
+/// Todos os avisos tocam um pouco mais graves do que as notas escritas.
+const PITCH: f64 = 0.75;
 
 /// Um tom redondo, que nasce macio e some como um sininho. Mono, 48 kHz; as notas podem se sobrepor.
 pub fn soft_tones(notes: &[Note], amplitude: f64) -> Vec<f32> {
@@ -38,6 +43,7 @@ pub fn soft_tones(notes: &[Note], amplitude: f64) -> Vec<f32> {
     let total = notes.iter().map(|&(_, start, ms)| start + ms).max().unwrap_or(0) * rate / 1000;
     let mut out = vec![0f32; total];
     for &(hz, start, ms) in notes {
+        let hz = hz * PITCH;
         let (first, count) = (start * rate / 1000, ms * rate / 1000);
         for i in 0..count {
             let s = i as f64 / rate as f64;
@@ -52,15 +58,16 @@ pub fn soft_tones(notes: &[Note], amplitude: f64) -> Vec<f32> {
     out
 }
 
-/// O aviso inteiro: duas notas suaves, estéreo intercalado, 48 kHz.
+/// O aviso inteiro: notas suaves, estéreo intercalado, 48 kHz.
 pub fn cue_samples(cue: VoiceCue) -> Vec<f32> {
-    let (notes, amplitude): ([Note; 2], f64) = match cue {
-        VoiceCue::Join => ([(587.33, 0, 240), (880.00, 80, 340)], 0.12),
-        VoiceCue::Leave => ([(880.00, 0, 220), (587.33, 80, 340)], 0.11),
-        VoiceCue::Mute => ([(440.00, 0, 140), (329.63, 55, 220)], 0.12),
-        VoiceCue::Unmute => ([(329.63, 0, 140), (440.00, 55, 220)], 0.12),
+    let (notes, amplitude): (&[Note], f64) = match cue {
+        VoiceCue::Join => (&[(587.33, 0, 240), (880.00, 80, 340)], 0.12),
+        VoiceCue::Leave => (&[(880.00, 0, 220), (587.33, 80, 340)], 0.11),
+        VoiceCue::Mute => (&[(440.00, 0, 140), (329.63, 55, 220)], 0.12),
+        VoiceCue::Unmute => (&[(329.63, 0, 140), (440.00, 55, 220)], 0.12),
+        VoiceCue::Live => (&[(392.00, 0, 240), (587.33, 90, 260), (783.99, 180, 400)], 0.12),
     };
-    soft_tones(&notes, amplitude).into_iter().flat_map(|value| [value, value]).collect()
+    soft_tones(notes, amplitude).into_iter().flat_map(|value| [value, value]).collect()
 }
 
 /// Uma entrada do mix: a voz de uma pessoa (nunca acaba: falta vira silêncio) ou um aviso (acaba quando toca todo).
@@ -247,7 +254,7 @@ mod tests {
 
     #[test]
     fn cues_are_two_short_notes_and_leave_the_mix_when_done() {
-        for (cue, ms) in [(VoiceCue::Join, 420), (VoiceCue::Leave, 420), (VoiceCue::Mute, 275), (VoiceCue::Unmute, 275)] {
+        for (cue, ms) in [(VoiceCue::Join, 420), (VoiceCue::Leave, 420), (VoiceCue::Mute, 275), (VoiceCue::Unmute, 275), (VoiceCue::Live, 580)] {
             let samples = cue_samples(cue);
             assert_eq!(samples.len(), ms * 48 * 2, "{cue:?}");
             assert!(samples.chunks(2).all(|p| p[0] == p[1]));

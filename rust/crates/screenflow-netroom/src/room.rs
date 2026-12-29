@@ -492,8 +492,14 @@ impl NetworkRoom {
         if state.local == local {
             return;
         }
+        let went_live = local.live && !state.local.live;
         state.local = local;
+        drop(state);
         self.inner.announce_soon.store(true, Ordering::SeqCst);
+        // O mesmo aviso de quem está na chamada, para você saber que entrou ao vivo.
+        if went_live {
+            self.inner.play_cue(screenflow_media::voice_mix::VoiceCue::Live);
+        }
     }
 
     pub fn announce_now(&self) {

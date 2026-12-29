@@ -510,6 +510,8 @@ impl Inner {
             if state.in_voice {
                 events.voice.push(VoiceAction::Cue(if is_here { VoiceCue::Join } else { VoiceCue::Leave }));
             }
+        } else if is_here && state.in_voice && presence.live() && previous.is_some_and(|p| !p.live()) {
+            events.voice.push(VoiceAction::Cue(VoiceCue::Live));
         }
     }
 
