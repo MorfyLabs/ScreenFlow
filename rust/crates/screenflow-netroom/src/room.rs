@@ -996,6 +996,10 @@ impl Inner {
             if local.live_via_server {
                 flags |= PresenceFlags::VIA_SERVER;
             }
+            // Sem esta marca quem assiste não monta a chave do servidor, e o programa pede uma senha que não existe.
+            if local.members_only {
+                flags |= PresenceFlags::MEMBERS_ONLY;
+            }
         }
         if local.watching {
             flags |= PresenceFlags::WATCHING;
