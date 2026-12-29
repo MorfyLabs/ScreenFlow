@@ -270,10 +270,14 @@ impl Shell {
         rail_divider(ui, theme, center_x, y);
         y += 2.0 + 6.0;
 
+        let mut over = None;
         for server in &model.servers {
             let item = Rect::from_min_size(pos2(rect.min.x, y), vec2(rect.width(), 56.0));
-            let response = ui.interact(item, ui.scope_id().with(("servidor", &server.id)), Sense::click()).hint(&server.hint);
+            let response = ui.interact(item, ui.scope_id().with(("servidor", &server.id)), Sense::click());
             let hovered = response.hovered();
+            if hovered {
+                over = Some((Rect::from_center_size(pos2(center_x, item.center().y), vec2(46.0, 46.0)), server));
+            }
             // No Início, a marca fica na logo.
             let selected = server.selected && !model.showing_direct;
             marker(ui, theme, item, selected, hovered, server.unread > 0);
@@ -345,6 +349,9 @@ impl Shell {
                 rail_divider(ui, theme, center_x, y + 4.0);
                 y += 4.0 + 2.0 + 6.0;
             }
+        }
+        if let Some((tile, server)) = over {
+            crate::ui::server_card::show(ui.ctx(), &self.theme, &mut self.gradients, tile, server);
         }
         y += 2.0;
         rail_divider(ui, theme, center_x, y);

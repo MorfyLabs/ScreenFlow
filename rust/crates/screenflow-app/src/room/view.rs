@@ -81,6 +81,14 @@ fn rail_server(server: &Server, selected: bool) -> RailServer {
         in_voice,
         connection,
         hint: rows::rail_hint(server.title(), &status, in_voice, unread),
+        calls: server
+            .voice_channels()
+            .iter()
+            .filter(|row| !row.members.is_empty())
+            .map(|row| (server.display_name(&row.channel), row.members.iter().map(|member| member.row("")).collect()))
+            .collect(),
+        live: server.people().iter().filter(|person| person.live || person.party).map(|person| (person.id.to_string(), person.name.clone(), rows::palette(person.id))).collect(),
+        online: server.online_count(),
     }
 }
 

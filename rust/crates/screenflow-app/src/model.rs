@@ -40,6 +40,11 @@ pub struct RailServer {
     pub in_voice: bool,
     pub connection: Connection,
     pub hint: String,
+    /// Os canais de voz com gente: o nome e quem está.
+    pub calls: Vec<(String, Vec<VoiceMember>)>,
+    /// Quem está transmitindo: id, nome e cor.
+    pub live: Vec<(String, String, usize)>,
+    pub online: usize,
 }
 
 impl RailServer {
