@@ -232,6 +232,7 @@ impl App {
         let startup = setup.startup;
         // Antes do pedido do instalador: o que a pessoa escolher nele vale mais.
         default_server::connect_new_install(&mut store);
+        default_server::reset_hidden_options(&mut store);
         // O idioma escolhido no instalador (o arquivo é apagado depois de lido).
         let language = setup.data.join("idioma.txt");
         if let Ok(chosen) = std::fs::read_to_string(&language) {
@@ -725,6 +726,7 @@ impl App {
         let machine = self.machine.clone();
         let view = &mut self.model.settings;
         view.open_with(&self.store.current, nav, &machine);
+        view.official_server = default_server::is_official(&self.store);
         view.start_with_windows = self.platform.starts_with_windows();
         view.microphones = self.platform.microphones();
         view.speakers = self.platform.speakers();

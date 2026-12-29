@@ -79,6 +79,8 @@ pub struct HostOptions {
     pub control_port: u16,
     pub discovery_port: u16,
     pub pin: Option<String>,
+    /// Cifra os quadros de ponta a ponta (as transmissões de um servidor).
+    pub seal: Option<screenflow_security::frame_seal::FrameSeal>,
     pub approve_each_viewer: bool,
     pub max_viewers: i32,
     pub target: CaptureTarget,
@@ -121,6 +123,7 @@ impl HostOptions {
             control_port: 47801,
             discovery_port: 47802,
             pin: None,
+            seal: None,
             approve_each_viewer: false,
             max_viewers: 10,
             target,

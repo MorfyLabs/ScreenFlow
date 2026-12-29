@@ -346,6 +346,14 @@ impl App {
         options.via_server = request.via_server();
         options.alternate_hosts = live.iter().flat_map(|live| &live.addresses).map(ToString::to_string).filter(|a| *a != request.host).collect();
         options.server_access = live.as_ref().and_then(|live| live.access.clone());
+        if options.server_access.is_none() {
+            options.server_access = request.person.and_then(|person| self.rooms.live_access(person));
+        }
+        // Vendo a própria tela, a chave é a da transmissão no ar.
+        options.seal = match request.is_self() {
+            true => self.transmit.seal(),
+            false => options.server_access.as_deref().map(screenflow_security::frame_seal::FrameSeal::new),
+        };
         if options.server_access.is_some() {
             let (signer, me) = (self.rooms.signer(), self.rooms.self_id());
             options.member_proof = Some(Arc::new(move |transcript| Some(create_member_proof(&signer, me, transcript))));
@@ -437,7 +445,24 @@ impl App {
         };
         let keys = self.store.current.trusted_host_keys.iter().flatten();
         let known = keys.filter_map(|(key, stored)| Some((key.clone(), signer::decode_public_key(stored.as_ref()?.key.as_deref())?))).collect();
+        let post = self.jobs.post();
+        let streamer = request.label().to_owned();
+        let password_provider = move |wrong: bool| {
+            let (sender, receiver) = channel();
+            let streamer = streamer.clone();
+            post.send(move |app, ctx| {
+                app.show_window(ctx);
+                if app.watching.get(id).is_none() {
+                    return;
+                }
+                app.ask_for(id, pin_dialog(&streamer, wrong, false), move |_, _, answer| {
+                    let _ = sender.send(answer);
+                });
+            });
+            receiver.recv().ok().flatten()
+        };
         ViewerHooks {
+            password_provider: Some(Arc::new(password_provider)),
             events: Some(Arc::new(move |event| sink.push(event))),
             pin_provider: Some(Arc::new(pin_provider)),
             host_identity: Some(Arc::new(host_identity)),

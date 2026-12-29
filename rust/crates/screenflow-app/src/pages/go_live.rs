@@ -38,6 +38,8 @@ pub struct GoLiveView {
     /// A lista das câmeras já chegou e tem alguma.
     pub has_camera: bool,
     pub problem: Option<&'static str>,
+    /// A senha para assistir (nada: o campo não aparece).
+    pub password: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -92,6 +94,10 @@ pub fn show(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, view: &mut Go
             let right = Rect::from_min_size(pos2(left.max.x + 10.0, row.min.y), vec2(120.0, 42.0));
             if let Some(i) = form::combo_at(ui, theme, right, "ao-vivo-fps", view.frame_rates.selected, &view.frame_rates.options) {
                 view.frame_rates.selected = i;
+            }
+            if let Some(password) = &mut view.password {
+                section(ui, theme, "Senha para assistir (opcional, 8 letras ou mais é melhor)", 18.0);
+                form::text_field(ui, theme, password, "Sem senha", 0.0);
             }
         }
         StreamMode::Camera => {

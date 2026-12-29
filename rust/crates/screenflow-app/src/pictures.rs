@@ -22,6 +22,13 @@ const MAX_LOCAL_SIDE: u32 = 20_000;
 const MAX_DECODE_PIXELS: u64 = 24_000_000;
 /// Pessoas cuja foto é lembrada.
 const MAX_FACES: usize = 512;
+/// Dias que a foto de quem não aparece fica guardada.
+const FACE_DAYS: u64 = 30;
+
+/// Hoje, em dias desde 1970.
+pub fn today() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() / 86_400)
+}
 
 /// O que o seletor de arquivos mostra.
 pub const PATTERNS: &str = "*.jpg;*.jpeg;*.jfif;*.png;*.bmp;*.gif;*.webp;*.tif;*.tiff";
@@ -168,13 +175,31 @@ fn jpeg(image: &RgbImage, quality: u8) -> Result<Vec<u8>, String> {
 pub struct Faces {
     path: PathBuf,
     known: HashMap<Uuid, String>,
+    /// O último dia (desde 1970) em que cada uma apareceu.
+    seen: HashMap<Uuid, u64>,
 }
 
 impl Faces {
     pub fn open(path: PathBuf) -> Self {
         let text = std::fs::read_to_string(&path).unwrap_or_default();
         let known = text.lines().filter_map(|line| line.split_once(' ')).filter_map(|(id, photo)| Some((Uuid::parse_str(id).ok()?, photo.to_owned()))).take(MAX_FACES).collect();
-        Self { path, known }
+        let dates = std::fs::read_to_string(path.with_file_name("fotos-vistas.txt")).unwrap_or_default();
+        let seen = dates.lines().filter_map(|line| line.split_once(' ')).filter_map(|(id, day)| Some((Uuid::parse_str(id).ok()?, day.parse().ok()?))).collect();
+        Self { path, known, seen }
+    }
+
+    /// Esquece a foto de quem não aparece há mais de [`FACE_DAYS`] dias. Devolve os arquivos que sobraram sem dono.
+    pub fn expire(&mut self, today: u64) -> Vec<String> {
+        let old: Vec<Uuid> = self.known.keys().copied().filter(|id| today.saturating_sub(*self.seen.entry(*id).or_insert(today)) > FACE_DAYS).collect();
+        let gone: Vec<String> = old.iter().filter_map(|id| self.known.remove(id)).collect();
+        self.seen.retain(|id, _| self.known.contains_key(id));
+        self.save();
+        gone.into_iter().filter(|photo| !self.known.values().any(|kept| kept == photo)).collect()
+    }
+
+    /// A pessoa apareceu hoje. Devolve se o dia guardado mudou.
+    pub fn saw(&mut self, person: Uuid, today: u64) -> bool {
+        self.known.contains_key(&person) && self.seen.insert(person, today) != Some(today)
     }
 
     pub fn iter(&self) -> impl Iterator<Item = (Uuid, &str)> {
@@ -203,5 +228,31 @@ impl Faces {
         if let Err(error) = std::fs::write(&self.path, text) {
             log::warn(&format!("Não deu para guardar de quem é cada foto: {error}"));
         }
+        let dates: String = self.seen.iter().map(|(id, day)| format!("{} {day}\n", id.simple())).collect();
+        if let Err(error) = std::fs::write(self.path.with_file_name("fotos-vistas.txt"), dates) {
+            log::warn(&format!("Não deu para guardar quando cada pessoa apareceu: {error}"));
+        }
+    }
+}
+
+#[cfg(test)]
+mod face_tests {
+    use super::*;
+
+    #[test]
+    fn a_photo_stays_thirty_days_after_the_person_was_last_seen() {
+        let folder = std::env::temp_dir().join(format!("fotos-{}", Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let person = Uuid::new_v4();
+        let mut faces = Faces::open(folder.join("fotos.txt"));
+        assert!(faces.remember(person, Some("abc")));
+        assert!(faces.saw(person, 100));
+        faces.save();
+        let mut again = Faces::open(folder.join("fotos.txt"));
+        assert!(again.expire(130).is_empty());
+        assert_eq!(again.iter().count(), 1);
+        assert_eq!(again.expire(131), vec!["abc".to_owned()]);
+        assert_eq!(again.iter().count(), 0);
+        std::fs::remove_dir_all(folder).unwrap();
     }
 }

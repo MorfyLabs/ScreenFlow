@@ -267,11 +267,22 @@ pub fn member_row(person: &Person) -> MemberRow {
 
 /// A coluna dos membros da sala da rede: um grupo só, você primeiro e os outros em ordem de nome.
 pub fn network_members(me: MemberRow, people: &[Person]) -> Vec<MemberGroup> {
+    if hidden(&me) {
+        let mut others: Vec<MemberRow> = people.iter().map(member_row).collect();
+        others.sort_by(|a, b| culture::compare_ignore_case(&a.name, &b.name));
+        let online = group(&format!("ONLINE"), others);
+        return vec![online, group("OFFLINE", vec![MemberRow { offline: true, ..me }])];
+    }
     let mut others: Vec<MemberRow> = people.iter().map(member_row).collect();
     others.sort_by(|a, b| culture::compare_ignore_case(&a.name, &b.name));
     let mut members = vec![me];
     members.append(&mut others);
     vec![MemberGroup { title: format!("ONLINE — {}", members.len()), members }]
+}
+
+/// Você escolheu aparecer offline e não está se mostrando (nem na voz, nem ao vivo).
+fn hidden(me: &MemberRow) -> bool {
+    me.status == Status::Invisible && !me.subtitle_accent && !me.subtitle.starts_with("Em voz")
 }
 
 /// Quantas pessoas offline aparecem.
@@ -291,8 +302,15 @@ pub fn role_of(rules: &SpaceGovernanceState, id: Uuid) -> Option<(NameColor, Str
 pub fn space_members(me: MemberRow, people: &[Person], rules: &SpaceGovernanceState, known: &[SpaceKnownMember], now: i64) -> Vec<MemberGroup> {
     let mine: Option<Uuid> = me.id.parse().ok();
     let mut groups: Vec<(i32, String, Vec<MemberRow>)> = Vec::new();
-    let everyone = mine.map(|id| (id, me)).into_iter().chain(people.iter().map(|person| (person.id, member_row(person))));
-    let mut here = HashSet::new();
+    let mut unseen = None;
+    let me = if hidden(&me) {
+        unseen = Some(MemberRow { offline: true, ..me });
+        None
+    } else {
+        Some(me)
+    };
+    let everyone = mine.zip(me).into_iter().chain(people.iter().map(|person| (person.id, member_row(person))));
+    let mut here: HashSet<Uuid> = mine.filter(|_| unseen.is_some()).into_iter().collect();
     for (id, mut row) in everyone {
         here.insert(id);
         let roles = rules.roles_of(id);
@@ -315,7 +333,8 @@ pub fn space_members(me: MemberRow, people: &[Person], rules: &SpaceGovernanceSt
     let mut away: Vec<&SpaceKnownMember> = known.iter().filter(|m| !here.contains(&m.id) && !rules.is_excluded(m.id, now)).collect();
     away.sort_by_key(|member| std::cmp::Reverse(member.last_seen.to_unix_ms()));
     away.truncate(MAX_OFFLINE);
-    if !away.is_empty() {
+    if !away.is_empty() || unseen.is_some() {
+        let mine_row = unseen.into_iter();
         let rows = away.into_iter().map(|member| {
             let owner = rules.is_owner(member.id);
             MemberRow {
@@ -328,7 +347,7 @@ pub fn space_members(me: MemberRow, people: &[Person], rules: &SpaceGovernanceSt
                 ..Default::default()
             }
         });
-        groups.push(group("OFFLINE", rows.collect()));
+        groups.push(group("OFFLINE", mine_row.chain(rows).collect()));
     }
     groups
 }

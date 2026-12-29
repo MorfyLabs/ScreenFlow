@@ -143,6 +143,8 @@ pub(super) struct Transmit {
     returning: Returning,
     approvals: Vec<(Asking, Sender<bool>)>,
     picker: Option<go_live::Picker>,
+    /// A próxima transmissão é para o app todo, mesmo estando num servidor.
+    public_next: bool,
     control: control::Control,
     /// Só na memória: com ela, quem transmite vê a própria tela sem contar como quem assiste.
     self_view: String,
@@ -160,6 +162,7 @@ impl Transmit {
         Transmit {
             studio,
             view: TransmitView::default(),
+            public_next: false,
             shown: false,
             monitors: Vec::new(),
             sources: Vec::new(),
@@ -210,6 +213,10 @@ impl Transmit {
     pub(super) fn abandon(&mut self) -> bool {
         self.abandoned = self.starting;
         self.starting
+    }
+
+    pub(super) fn seal(&self) -> Option<screenflow_security::frame_seal::FrameSeal> {
+        self.live.as_ref().and_then(|live| live.session.options().seal.clone())
     }
 
     pub(super) fn is_live(&self) -> bool {
@@ -477,7 +484,10 @@ impl App {
             return self.transmit_error("Nenhuma rede ativa. Conecte o Radmin VPN ou o Tailscale e tente de novo.");
         };
         // Só para quem está num servidor: precisa estar conectado nele, e os cargos precisam deixar transmitir.
-        let scope = match self.store.current.transmit_server.map(|id| self.rooms.scopes().find(|server| server.id() == Some(id))) {
+        // Na voz de um servidor, a transmissão é dele, sem precisar escolher nada.
+        let in_server = self.rooms.voice_server().filter(|server| server.space().is_some()).and_then(|server| server.id());
+        let public = std::mem::take(&mut self.transmit.public_next);
+        let scope = match in_server.or(self.store.current.transmit_server).filter(|_| !public).map(|id| self.rooms.scopes().find(|server| server.id() == Some(id))) {
             None => None,
             Some(server) => match server.filter(|server| server.space().is_some_and(|space| space.info.connected)) {
                 None => {
@@ -493,8 +503,10 @@ impl App {
                 },
             },
         };
-        // A cópia pelo servidor ScreenFlow não confere quem é do servidor: com "só para membros", vai só direto.
-        let publish = match if scope.is_some() { Ok(None) } else { self.publish_target() } {
+        // Dentro de um servidor não há senha nem aprovação, e a cópia vai cifrada com a chave dele. Fora, o servidor
+        // ScreenFlow não confere a senha nem a aprovação de quem transmite: com uma delas, vai só direto.
+        let guarded = scope.is_none() && self.store.current.approve_each_viewer;
+        let publish = match if guarded { Ok(None) } else { self.publish_target() } {
             Ok(publish) => publish,
             Err(problem) => return self.transmit_error(problem),
         };
@@ -536,7 +548,7 @@ impl App {
                 target
             }
         };
-        if !is_valid_pin(self.store.current.pin.as_deref()) {
+        if scope.is_none() && !is_valid_pin(self.store.current.pin.as_deref()) {
             return self.transmit_error("O PIN precisa ter pelo menos 4 caracteres.");
         }
         self.save("as escolhas da transmissão");
@@ -600,7 +612,13 @@ impl App {
             all
         }));
         let only_for = scope.as_ref().map(|scope| scope.id);
+        // Aberta para o app todo com senha: a cópia pelo servidor vai cifrada com ela.
+        if scope.is_none() && options.server.is_some() {
+            options.seal = options.pin.as_deref().map(screenflow_security::frame_seal::FrameSeal::from_password);
+        }
         if let Some(Scope { access, check, .. }) = scope {
+            (options.pin, options.approve_each_viewer) = (None, false);
+            options.seal = options.server.is_some().then(|| screenflow_security::frame_seal::FrameSeal::new(&access));
             options.server_access = Some(access);
             options.member_gate = Some(Arc::new(move |member, key| check(member, key).err()));
         }

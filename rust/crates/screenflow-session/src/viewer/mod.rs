@@ -80,6 +80,8 @@ pub struct ViewerOptions {
     /// (1.6.0) O acesso do servidor, para as transmissões só para membros.
     pub server_access: Option<String>,
     pub member_proof: Option<MemberProofFn>,
+    /// A chave para abrir os quadros cifrados.
+    pub seal: Option<screenflow_security::frame_seal::FrameSeal>,
     /// (1.7.2) Quem transmite vendo a própria tela (o `self_view_token` da sessão de quem transmite do mesmo processo).
     pub self_view_token: Option<String>,
     pub speaker_id: Option<String>,
@@ -108,6 +110,7 @@ impl ViewerOptions {
             via_server: false,
             alternate_hosts: Vec::new(),
             server_access: None,
+            seal: None,
             member_proof: None,
             self_view_token: None,
             speaker_id: None,
@@ -194,6 +197,8 @@ pub type HostIdentityProvider = Arc<dyn Fn(&HostIdentityCheck) -> bool + Send + 
 pub struct ViewerHooks {
     pub events: Option<ViewerEventSink>,
     pub pin_provider: Option<PinProvider>,
+    /// A senha de uma transmissão cifrada que chega pelo servidor.
+    pub password_provider: Option<PinProvider>,
     pub host_identity: Option<HostIdentityProvider>,
     /// (Segurança) As chaves de host fixadas na primeira conexão (TOFU). Sem elas, nada é lembrado.
     pub host_keys: Option<Box<dyn HostKeyStore + Send>>,
@@ -207,6 +212,7 @@ pub struct ViewerHooks {
 struct Hooks {
     events: Option<ViewerEventSink>,
     pin_provider: Option<PinProvider>,
+    password_provider: Option<PinProvider>,
     host_identity: Option<HostIdentityProvider>,
     playback: Option<Arc<dyn PlaybackBackend>>,
 }
@@ -437,8 +443,8 @@ pub struct ViewerSession {
 
 impl ViewerSession {
     pub fn new(options: ViewerOptions, hooks: ViewerHooks) -> Self {
-        let ViewerHooks { events, pin_provider, host_identity, host_keys, expected_host_key: expected, playback } = hooks;
-        let hooks = Hooks { events, pin_provider, host_identity, playback };
+        let ViewerHooks { events, pin_provider, password_provider, host_identity, host_keys, expected_host_key: expected, playback } = hooks;
+        let hooks = Hooks { events, pin_provider, password_provider, host_identity, playback };
         let inner = Arc::new(Inner {
             pin: Mutex::new(options.pin.clone()),
             volume: Mutex::new(options.volume.clamp(0.0, 1.0)),
