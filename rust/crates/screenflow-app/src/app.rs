@@ -232,6 +232,7 @@ impl App {
         let startup = setup.startup;
         // Antes do pedido do instalador: o que a pessoa escolher nele vale mais.
         default_server::connect_new_install(&mut store);
+        default_server::reset_hidden_options(&mut store);
         // O idioma escolhido no instalador (o arquivo é apagado depois de lido).
         let language = setup.data.join("idioma.txt");
         if let Ok(chosen) = std::fs::read_to_string(&language) {
@@ -292,6 +293,7 @@ impl App {
             microphone: setup.platform.microphone(),
             wake: wake.clone(),
         };
+        default_server::prefer_official_server(&setup.data, &store);
         let rooms = RoomService::new(room, &mut store);
         let jobs = jobs::Jobs::new(wake.clone());
         let (files, voices) = if setup.network == Network::Off {
@@ -449,7 +451,7 @@ impl App {
             }
             Center::Call => {
                 let (streams, focus) = (watching.streams(), model.call.focus.clone());
-                let mut draw = |ui: &mut egui::Ui, index: usize, rect: Rect| watching.draw(ui, index, rect, focus.as_deref(), &mut player);
+                let mut draw = |ui: &mut egui::Ui, index: usize, rect: Rect, part| watching.draw(ui, index, rect, part, focus.as_deref(), &mut player);
                 call = crate::pages::call::show(ui, theme, gradients, model, &me, &streams, &mut draw);
             }
             Center::Watch => watch = crate::pages::watch::show(ui, theme, gradients, &mut model.watch),
@@ -479,6 +481,7 @@ impl App {
         self.model.notifications_unread = self.center.unread_count().max(0) as u32;
         self.show_notices(ui, &ctx);
         self.show_mixer(ui, &ctx);
+        self.show_device_menu(ui, &ctx);
         if self.model.stickers.open {
             // Com um menu ou uma pergunta por cima, clicar fora não fecha o painel.
             self.model.stickers.held = self.menu.is_some() || !self.asks.is_empty() || !self.windows.is_empty();
@@ -725,6 +728,7 @@ impl App {
         let machine = self.machine.clone();
         let view = &mut self.model.settings;
         view.open_with(&self.store.current, nav, &machine);
+        view.official_server = default_server::is_official(&self.store);
         view.start_with_windows = self.platform.starts_with_windows();
         view.microphones = self.platform.microphones();
         view.speakers = self.platform.speakers();
@@ -963,8 +967,17 @@ impl App {
                 self.store.current.chat_members_width = columns.members;
                 self.save("a largura das colunas");
             }
-            Action::ToggleMute => self.rooms.toggle_microphone(&mut self.store),
-            Action::ToggleDeafen => self.rooms.set_deafened(&mut self.store, !self.rooms.deafened()),
+            Action::ToggleMute => {
+                self.rooms.toggle_microphone(&mut self.store);
+                self.mic_cue();
+            }
+            Action::ToggleDeafen => {
+                self.rooms.set_deafened(&mut self.store, !self.rooms.deafened());
+                self.mic_cue();
+            }
+            Action::MicMenu => self.device_menu(ctx, true),
+            Action::SoundMenu => self.device_menu(ctx, false),
+            Action::StopLive => self.stop_broadcast(ctx),
             Action::Channel(action) => self.channel_action(ctx, action),
             Action::Dock(action) => self.dock_action(ctx, action),
             Action::ServerMenu(id) => self.server_menu(ctx, id.parse().ok()),

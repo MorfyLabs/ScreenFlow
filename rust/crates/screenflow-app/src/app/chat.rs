@@ -754,6 +754,7 @@ impl App {
             ChatAction::StopVoice => self.stop_recording(),
             ChatAction::DiscardVoice => self.discard_voice(direct),
             ChatAction::SendVoice => self.send_voice(direct),
+            ChatAction::StopLive => self.stop_broadcast(ctx),
             ChatAction::Voice(id, act) => self.voice_action(ctx, &id, act),
             ChatAction::Sticker(id, act) => self.chat_sticker_action(ctx, &id, act),
             ChatAction::RemoveSticker => {

@@ -3,6 +3,7 @@
 //! segurar o dispositivo o dia inteiro.
 
 use screenflow_media::clip::ClipReader;
+use screenflow_media::voice_mix::{cue_samples, soft_tones, Note, VoiceCue};
 use screenflow_room::log;
 use screenflow_room::notifications::NotificationKind;
 use screenflow_session::stream_audio::{OutputOpener, PlaybackSource, SpeakerOutput};
@@ -36,36 +37,29 @@ impl AppSound {
         }
     }
 
-    /// As notas: frequência (0 é silêncio) e duração em milissegundos.
-    fn notes(self) -> &'static [(f64, usize)] {
+    /// As notas (frequência, começo e duração em ms) e o volume.
+    fn notes(self) -> (&'static [Note], f64) {
+        const C5: f64 = 523.25;
+        const D5: f64 = 587.33;
+        const E5: f64 = 659.25;
+        const G4: f64 = 392.0;
+        const G5: f64 = 783.99;
+        const A5: f64 = 880.0;
+        const C6: f64 = 1046.5;
         match self {
-            AppSound::Message => &[(783.99, 55), (1174.66, 110)],
-            AppSound::DirectMessage => &[(659.25, 70), (987.77, 70), (1318.51, 130)],
-            AppSound::Alert => &[(523.25, 110), (659.25, 110), (783.99, 180)],
-            AppSound::Ringing => &[(880.0, 180), (0.0, 90), (880.0, 180), (0.0, 90), (659.25, 260)],
-            AppSound::CallEnded => &[(783.99, 110), (587.33, 110), (392.0, 220)],
-            AppSound::Done => &[(1046.50, 70), (1567.98, 140)],
+            AppSound::Message => (&[(G5, 0, 220), (C6, 70, 300)], 0.11),
+            AppSound::DirectMessage => (&[(E5, 0, 240), (G5, 75, 260), (C6, 150, 380)], 0.10),
+            AppSound::Alert => (&[(C5, 0, 320), (E5, 110, 320), (G5, 220, 480)], 0.11),
+            AppSound::Ringing => (&[(E5, 0, 420), (A5, 140, 420), (E5, 520, 420), (A5, 660, 560)], 0.11),
+            AppSound::CallEnded => (&[(G5, 0, 260), (D5, 110, 280), (G4, 220, 460)], 0.11),
+            AppSound::Done => (&[(C5, 0, 260), (G5, 80, 420)], 0.11),
         }
     }
 
     /// O som pronto: mono, 48 kHz.
     pub fn samples(self) -> Vec<f32> {
-        let mut out = Vec::new();
-        for (frequency, ms) in self.notes() {
-            let count = SAMPLE_RATE * ms / 1000;
-            let (attack, release) = (SAMPLE_RATE as f64 * 0.005, SAMPLE_RATE as f64 * 0.040);
-            for i in 0..count {
-                if *frequency == 0.0 {
-                    out.push(0.0);
-                    continue;
-                }
-                let t = std::f64::consts::TAU * frequency * i as f64 / SAMPLE_RATE as f64;
-                // Sobe em 5 ms e some nos últimos 40: sem estalo entre as notas.
-                let envelope = (i as f64 / attack).min(1.0) * ((count - i) as f64 / release).min(1.0);
-                out.push(((t.sin() + 0.2 * (2.0 * t).sin()) * 0.14 * envelope) as f32);
-            }
-        }
-        out
+        let (notes, amplitude) = self.notes();
+        soft_tones(notes, amplitude)
     }
 }
 
@@ -113,6 +107,13 @@ impl SoundPlayer {
     }
 
     /// Toca um trecho; quem chamou fica com ele para pausar, pular e saber onde está.
+    /// Os sons de microfone e fone fora da chamada (nela quem toca é a própria voz).
+    pub fn play_cue(&self, cue: VoiceCue) {
+        if let Some(clip) = ClipReader::new(cue_samples(cue), 2, SAMPLE_RATE as i32, 1.0, Duration::ZERO) {
+            self.play_clip(Arc::new(clip));
+        }
+    }
+
     pub fn play_clip(&self, clip: Arc<ClipReader>) {
         if let Some(orders) = &self.orders {
             let _ = orders.send(Order::Play(clip));

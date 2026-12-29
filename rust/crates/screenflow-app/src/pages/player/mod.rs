@@ -50,6 +50,10 @@ pub struct Place {
     pub fullscreen: bool,
     /// As teclas do player valem agora.
     pub keys: bool,
+    /// A câmera que vem junto da tela é desenhada à parte (modo teatro).
+    pub detached_camera: bool,
+    /// Uma área com botões de fora por cima do player: o mouse ali não vai para o PC controlado.
+    pub reserved: Option<Rect>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -591,6 +595,7 @@ impl Player {
         let mut actions = Vec::new();
         self.view = rect;
         self.own_areas.clear();
+        self.own_areas.extend(place.reserved);
         ui.scope_builder(UiBuilder::new().id_salt(("player", &self.key)).max_rect(rect), |ui| {
             ui.set_clip_rect(rect.intersect(ui.clip_rect()));
             let back = ui.interact(rect, ui.scope_id().with("imagem"), Sense::click());
@@ -606,7 +611,7 @@ impl Player {
                 self.picture(ui, rect);
             }
             if self.connected() {
-                if !self.is_party() {
+                if !self.is_party() && !place.detached_camera {
                     self.camera_picture(ui, theme, rect, &mut actions);
                 }
                 self.labels(ui, theme, rect, place);
@@ -697,7 +702,26 @@ impl Player {
         self.mode == StreamMode::Screen && self.config.as_ref().is_some_and(|c| c.video_enabled && c.camera_overlay)
     }
 
-    fn camera_visible(&self) -> bool {
+    pub fn is_screen(&self) -> bool {
+        self.config.is_some() && self.mode == StreamMode::Screen
+    }
+
+    /// A câmera que vem junto da tela num quadro só dela, cortada para preencher.
+    pub fn camera_tile(&self, ui: &mut Ui, theme: &Theme, rect: Rect) {
+        let Some(texture) = &self.camera else { return };
+        ui.ctx().request_repaint_after(CAMERA_STALE);
+        let size = texture.resolution_vec2();
+        let scale = (rect.width() / size.x).max(rect.height() / size.y);
+        let cut = vec2(rect.width() / (size.x * scale), rect.height() / (size.y * scale));
+        let uv = Rect::from_center_size(pos2(0.5, 0.5), cut);
+        ui.painter().rect_filled(rect, 10.0, solid(theme, "VideoBackground"));
+        ui.painter().image(texture.id(), rect.shrink(1.0), uv, Color32::WHITE);
+        let text = format!("{} · câmera", self.label);
+        let badge = Rect::from_min_size(pos2(rect.min.x + 8.0, rect.max.y - 30.0), vec2((rect.width() - 16.0).min(200.0), 22.0));
+        widgets::text_trimmed(ui, badge.min + vec2(4.0, 3.0), &text, font(12.0, Weight::SemiBold), Color32::WHITE, badge.width() - 8.0);
+    }
+
+    pub fn camera_visible(&self) -> bool {
         self.camera_expected() && !self.camera_hidden && self.camera.is_some() && self.camera_at.is_some_and(|at| at.elapsed() < CAMERA_STALE)
     }
 
@@ -965,7 +989,7 @@ mod tests {
             let input = RawInput { screen_rect: Some(area), time: Some(self.time), events, ..Default::default() };
             let (player, theme, gradients) = (&mut self.player, &self.theme, &mut self.gradients);
             let mut output = self.ctx.run_ui(input, |ui| {
-                player.show(ui, theme, gradients, area, Place { embedded: false, fullscreen: false, keys: true });
+                player.show(ui, theme, gradients, area, Place { embedded: false, fullscreen: false, keys: true, ..Default::default() });
             });
             output.textures_delta.clear();
         }

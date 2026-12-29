@@ -58,6 +58,7 @@ pub fn model() -> Model {
         stickers: Default::default(),
         notices: Default::default(),
         quick_mixer: Default::default(),
+        device_menu: Default::default(),
         columns: Default::default(),
     }
 }

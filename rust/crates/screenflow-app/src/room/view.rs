@@ -25,6 +25,7 @@ pub const NETWORK_ROOM: &str = "rede";
 pub fn fill(rooms: &RoomService, settings: &AppSettings, clock: &Clock, model: &mut Model) {
     let server = rooms.active();
     model.me = me(rooms, settings);
+    (model.me.live, model.chat.live) = (rooms.on_air().live, rooms.on_air().live);
     // A sala da rede só aparece enquanto não há nenhum servidor.
     model.servers = if rooms.spaces().is_empty() {
         vec![rail_server(server, true)]
@@ -32,7 +33,7 @@ pub fn fill(rooms: &RoomService, settings: &AppSettings, clock: &Clock, model: &
         rooms.spaces().iter().map(|space| rail_server(space, space.id() == server.id())).collect()
     };
     channels(server, &mut model.server);
-    model.voice = voice_dock(rooms);
+    model.voice = voice_dock(rooms).map(|dock| VoiceDock { noise: settings.voice_noise_suppression, camera_live: dock.camera_live || (dock.screen_live && settings.camera_with_screen), ..dock });
     model.call.channel = call_channel(rooms);
     model.call.stage = stage(rooms);
     conversation(rooms, settings, clock, &mut model.chat);
@@ -48,6 +49,7 @@ fn me(rooms: &RoomService, settings: &AppSettings) -> Me {
         status_text: if custom.is_empty() { rooms.status().label().into() } else { custom },
         muted: rooms.microphone_off(),
         deafened: rooms.deafened(),
+        live: false,
     }
 }
 
@@ -66,7 +68,7 @@ fn label_of(server: &Server) -> String {
 fn rail_server(server: &Server, selected: bool) -> RailServer {
     let (connection, unread, in_voice) = (server.connection(), server.unread(), server.in_voice());
     let space = server.space();
-    let chosen = space.is_some_and(|space| space.info.adapter.as_deref().is_some_and(|name| name != "*"));
+    let chosen = space.is_some_and(|space| space.info.adapter.as_deref().is_some_and(|name| name != "*" && name != screenflow_net::local_networks::RELAY_ONLY));
     let status = rows::connection_text(connection, server.online_count(), chosen);
     RailServer {
         id: rail_id(server),
@@ -79,6 +81,14 @@ fn rail_server(server: &Server, selected: bool) -> RailServer {
         in_voice,
         connection,
         hint: rows::rail_hint(server.title(), &status, in_voice, unread),
+        calls: server
+            .voice_channels()
+            .iter()
+            .filter(|row| !row.members.is_empty())
+            .map(|row| (server.display_name(&row.channel), row.members.iter().map(|member| member.row("")).collect()))
+            .collect(),
+        live: server.people().iter().filter(|person| person.live || person.party).map(|person| (person.id.to_string(), person.name.clone(), rows::palette(person.id))).collect(),
+        online: server.online_count(),
     }
 }
 

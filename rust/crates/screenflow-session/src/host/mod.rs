@@ -79,6 +79,8 @@ pub struct HostOptions {
     pub control_port: u16,
     pub discovery_port: u16,
     pub pin: Option<String>,
+    /// Cifra os quadros de ponta a ponta (as transmissões de um servidor).
+    pub seal: Option<screenflow_security::frame_seal::FrameSeal>,
     pub approve_each_viewer: bool,
     pub max_viewers: i32,
     pub target: CaptureTarget,
@@ -121,6 +123,7 @@ impl HostOptions {
             control_port: 47801,
             discovery_port: 47802,
             pin: None,
+            seal: None,
             approve_each_viewer: false,
             max_viewers: 10,
             target,
@@ -669,9 +672,10 @@ impl HostSession {
         // (1.6.0) Atendendo em mais de uma rede, a mídia sai por um socket em todas: o Windows escolhe a rede de cada um.
         let media_bind = if extras.is_empty() { options.bind_address } else { IpAddr::V4(Ipv4Addr::UNSPECIFIED) };
         // Tudo o que pode falhar vem antes de qualquer coisa ligada: um erro aqui não deixa nada pela metade.
-        let udp = Arc::new(screenflow_net::media_socket::create_udp(media_bind, options.media_port)?);
+        // Ao trocar de modo, a transmissão anterior pode levar um instante para soltar as portas: espera um pouco.
+        let udp = Arc::new(when_free(|| screenflow_net::media_socket::create_udp(media_bind, options.media_port))?);
         let media_port = udp.local_addr()?.port();
-        let listener = TcpListener::bind(SocketAddr::new(options.bind_address, options.control_port))?;
+        let listener = when_free(|| TcpListener::bind(SocketAddr::new(options.bind_address, options.control_port)))?;
         let main = listener.local_addr()?;
         let mut listening = vec![main];
         let mut listeners = vec![listener];
@@ -890,6 +894,17 @@ fn random_hex<const N: usize>() -> String {
 }
 
 /// Lê (e descarta) os "keepalive" de quem assiste, que abrem o firewall deles para o nosso tráfego.
+/// Tenta abrir uma porta por até 5 s enquanto ela estiver ocupada.
+fn when_free<T>(mut open: impl FnMut() -> std::io::Result<T>) -> std::io::Result<T> {
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        match open() {
+            Err(error) if error.kind() == std::io::ErrorKind::AddrInUse && std::time::Instant::now() < deadline => std::thread::sleep(Duration::from_millis(100)),
+            other => return other,
+        }
+    }
+}
+
 fn drain_udp(inner: &Inner, socket: &UdpSocket) {
     let _ = socket.set_read_timeout(Some(Duration::from_millis(250)));
     let mut buffer = [0u8; 2048];

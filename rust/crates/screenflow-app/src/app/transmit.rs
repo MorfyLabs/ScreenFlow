@@ -143,6 +143,8 @@ pub(super) struct Transmit {
     returning: Returning,
     approvals: Vec<(Asking, Sender<bool>)>,
     picker: Option<go_live::Picker>,
+    /// A próxima transmissão é para o app todo, mesmo estando num servidor.
+    public_next: bool,
     control: control::Control,
     /// Só na memória: com ela, quem transmite vê a própria tela sem contar como quem assiste.
     self_view: String,
@@ -160,6 +162,7 @@ impl Transmit {
         Transmit {
             studio,
             view: TransmitView::default(),
+            public_next: false,
             shown: false,
             monitors: Vec::new(),
             sources: Vec::new(),
@@ -210,6 +213,10 @@ impl Transmit {
     pub(super) fn abandon(&mut self) -> bool {
         self.abandoned = self.starting;
         self.starting
+    }
+
+    pub(super) fn seal(&self) -> Option<screenflow_security::frame_seal::FrameSeal> {
+        self.live.as_ref().and_then(|live| live.session.options().seal.clone())
     }
 
     pub(super) fn is_live(&self) -> bool {
@@ -477,7 +484,10 @@ impl App {
             return self.transmit_error("Nenhuma rede ativa. Conecte o Radmin VPN ou o Tailscale e tente de novo.");
         };
         // Só para quem está num servidor: precisa estar conectado nele, e os cargos precisam deixar transmitir.
-        let scope = match self.store.current.transmit_server.map(|id| self.rooms.scopes().find(|server| server.id() == Some(id))) {
+        // Na voz de um servidor, a transmissão é dele, sem precisar escolher nada.
+        let in_server = self.rooms.voice_server().filter(|server| server.space().is_some()).and_then(|server| server.id());
+        let public = std::mem::take(&mut self.transmit.public_next);
+        let scope = match in_server.or(self.store.current.transmit_server).filter(|_| !public).map(|id| self.rooms.scopes().find(|server| server.id() == Some(id))) {
             None => None,
             Some(server) => match server.filter(|server| server.space().is_some_and(|space| space.info.connected)) {
                 None => {
@@ -493,8 +503,10 @@ impl App {
                 },
             },
         };
-        // A cópia pelo servidor ScreenFlow não confere quem é do servidor: com "só para membros", vai só direto.
-        let publish = match if scope.is_some() { Ok(None) } else { self.publish_target() } {
+        // Dentro de um servidor não há senha nem aprovação, e a cópia vai cifrada com a chave dele. Fora, o servidor
+        // ScreenFlow não confere a senha nem a aprovação de quem transmite: com uma delas, vai só direto.
+        let guarded = scope.is_none() && self.store.current.approve_each_viewer;
+        let publish = match if guarded { Ok(None) } else { self.publish_target() } {
             Ok(publish) => publish,
             Err(problem) => return self.transmit_error(problem),
         };
@@ -526,17 +538,18 @@ impl App {
                 };
                 monitor = self.transmit.monitor_of(&target);
                 if self.store.current.camera_with_screen {
-                    let Some(camera) = self.camera().cloned() else {
-                        return self.transmit_error("Nenhuma câmera encontrada para mandar junto. Conecte uma webcam e clique em atualizar, ou desligue “Mandar a câmera junto”.");
-                    };
-                    self.store.current.camera_id = Some(camera.id.clone());
-                    // A câmera vai num quadrinho: 720p a 30 FPS sobra (e pesa pouco no upload).
-                    overlay = Some(CameraOverlay { device_id: camera.id, name: camera.name, width: 1280, height: 720, fps: 30 });
+                    if let Some(camera) = self.camera().cloned() {
+                        self.store.current.camera_id = Some(camera.id.clone());
+                        // A câmera vai num quadrinho: 720p a 30 FPS sobra (e pesa pouco no upload).
+                        overlay = Some(CameraOverlay { device_id: camera.id, name: camera.name, width: 1280, height: 720, fps: 30 });
+                    } else {
+                        self.toasts.push(crate::ui::toast::ToastKind::Warning, "Nenhuma câmera encontrada: transmitindo só a tela.");
+                    }
                 }
                 target
             }
         };
-        if !is_valid_pin(self.store.current.pin.as_deref()) {
+        if scope.is_none() && !is_valid_pin(self.store.current.pin.as_deref()) {
             return self.transmit_error("O PIN precisa ter pelo menos 4 caracteres.");
         }
         self.save("as escolhas da transmissão");
@@ -579,10 +592,15 @@ impl App {
         options.area = (mode == StreamMode::Screen).then(|| settings.capture_area_now());
         options.server = publish;
         // Atende também nas outras redes deste PC: quem assiste conecta pela que tiver.
+        // Servidor marcado como "só pelo servidor ScreenFlow": nenhuma outra rede deste PC atende.
+        let relay_only = scope.as_ref().is_some_and(|scope| {
+            self.rooms.server(Some(scope.id)).and_then(|server| server.space()).is_some_and(|space| space.info.adapter.as_deref() == Some(local_networks::RELAY_ONLY))
+        });
         options.extra_bind_addresses = self
             .transmit
             .networks
             .iter()
+            .filter(|_| !relay_only)
             // A rede local só quando a transmissão é só para membros: aí ninguém de fora entra.
             .filter(|n| n.address != adapter.address && (matches!(n.kind, NetworkKind::Radmin | NetworkKind::Tailscale) || (scope.is_some() && n.kind == NetworkKind::Local)))
             .map(|n| IpAddr::V4(n.address))
@@ -600,7 +618,13 @@ impl App {
             all
         }));
         let only_for = scope.as_ref().map(|scope| scope.id);
+        // Aberta para o app todo com senha: a cópia pelo servidor vai cifrada com ela.
+        if scope.is_none() && options.server.is_some() {
+            options.seal = options.pin.as_deref().map(screenflow_security::frame_seal::FrameSeal::from_password);
+        }
         if let Some(Scope { access, check, .. }) = scope {
+            (options.pin, options.approve_each_viewer) = (None, false);
+            options.seal = options.server.is_some().then(|| screenflow_security::frame_seal::FrameSeal::new(&access));
             options.server_access = Some(access);
             options.member_gate = Some(Arc::new(move |member, key| check(member, key).err()));
         }
@@ -629,7 +653,7 @@ impl App {
                         log::error(&format!("Falha ao iniciar transmissão: {error}"));
                         session.stop();
                         Err(if error.kind() == std::io::ErrorKind::AddrInUse {
-                            format!("As portas {ports} já estão em uso. Feche outra cópia do ScreenFlow ou mude as portas em Configurações.")
+                            format!("As portas {ports} já estão em uso. Feche outra cópia do ScreenFlow (veja perto do relógio) e tente de novo.")
                         } else {
                             error.to_string()
                         })
@@ -918,7 +942,7 @@ impl App {
         }
         self.sync_media();
         self.sync_control_grants();
-        self.sync_badge();
+        self.sync_badge(self.in_background(ctx));
         self.sync_live_preview();
         ctx.request_repaint_after(Duration::from_millis(500));
     }

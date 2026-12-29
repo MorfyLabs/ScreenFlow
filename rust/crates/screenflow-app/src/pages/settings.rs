@@ -226,6 +226,8 @@ pub struct SettingsView {
     pub draft: AppSettings,
     pub name: String,
     pub pin: String,
+    /// Já está no servidor oficial: o cartão do servidor não aparece.
+    pub official_server: bool,
     pub bitrate: String,
     pub saved_text: String,
     pub encoders: Vec<EncoderChoice>,
@@ -751,7 +753,9 @@ fn settings_page(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, images: 
         Tab::Server => {
             columns(ui, stacked, |ui, column| {
                 if column == 0 {
-                    server_card(ui, theme, gradients, view);
+                    if !view.official_server {
+                        server_card(ui, theme, gradients, view);
+                    }
                 } else {
                     server_status_card(ui, theme, view, actions);
                     network_app_card(ui, theme, gradients, (Tile::Violet, "\u{E968}", "Tailscale", "Junta os PCs numa rede só, até pela internet, sem abrir portas no roteador. Cada pessoa entra na própria conta."), &view.tailscale, true, actions);
@@ -762,8 +766,8 @@ fn settings_page(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, images: 
         Tab::Network => {
             columns(ui, stacked, |ui, column| {
                 if column == 0 {
-                    network_card(ui, theme, view, actions);
                 } else {
+                    network_card(ui, theme, view, actions);
                     diagnostics_card(ui, theme, view, actions);
                 }
             });
@@ -905,7 +909,6 @@ fn appearance_card(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, view: 
         form::caption(ui, theme, "O tema e a cor valem na hora e só neste PC: cada pessoa escolhe os seus.", 16.0);
         form::switch(ui, theme, gradients, &mut view.start_with_windows, "Abrir o ScreenFlow junto com o Windows quando ligar o PC (ele começa escondido na bandeja, perto do relógio)", 14.0);
         let d = &mut view.draft;
-        form::switch(ui, theme, gradients, &mut d.run_as_admin, "Abrir sempre como administrador: o controle remoto alcança também as janelas de administrador. O Windows pede permissão a cada abertura e arrastar arquivos para o chat deixa de funcionar (o botão de anexar continua). Vale na próxima vez que abrir", 14.0);
         form::switch(ui, theme, gradients, &mut d.minimize_to_tray, "Fechar (X) leva o ScreenFlow para a bandeja, perto do relógio (a transmissão, a voz e o chat continuam). Minimizar deixa na barra de tarefas", 14.0);
         form::switch(ui, theme, gradients, &mut d.show_window_when_session_ends, "Abrir o ScreenFlow de novo quando a transmissão acabar ou o player fechar (se ele estiver na bandeja)", 14.0);
         form::switch(ui, theme, gradients, &mut d.player_in_own_window, "Abrir as transmissões numa janela separada. Desligado, elas aparecem dentro da chamada, no quadro de quem transmite (o botão do player também abre numa janela)", 14.0);
@@ -951,7 +954,7 @@ fn auto_card(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, images: &mut
     ui.add_space(form::STACK_GAP);
 }
 
-fn video_card(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, view: &mut SettingsView) {
+fn video_card(ui: &mut Ui, theme: &Theme, _gradients: &mut Gradients, view: &mut SettingsView) {
     form::card(ui, theme, form::STACK_GAP, |ui| {
         form::card_header(ui, theme, Tile::Accent, "\u{E7F4}", "Transmissão de tela", "Valores iniciais; dá para mudar na hora de transmitir.");
         let d = &mut view.draft;
@@ -968,13 +971,6 @@ fn video_card(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, view: &mut 
         if let Some(i) = b {
             d.fps = FRAME_RATES[i];
         }
-        form::label(ui, theme, "Encoder");
-        let encoder_text: Vec<String> = view.encoders.iter().map(|e| e.label.clone()).collect();
-        let encoder_index = view.encoders.iter().position(|e| e.ffmpeg_name == d.preferred_encoder).unwrap_or(0);
-        if let Some(i) = form::combo(ui, theme, "encoder", encoder_index, &encoder_text) {
-            d.preferred_encoder = view.encoders[i].ffmpeg_name.clone();
-        }
-        ui.add_space(form::FIELD_GAP);
         // Bitrate (campo) e FEC (lista), lado a lado.
         let width = ui.available_width();
         let half = (width - 12.0) / 2.0;
@@ -986,7 +982,6 @@ fn video_card(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, view: &mut 
             d.fec_group_size = FEC_GROUPS[i];
         }
         ui.add_space(form::FIELD_GAP);
-        form::switch(ui, theme, gradients, &mut d.adaptive_quality, "Qualidade adaptativa: baixa a bitrate, depois o FPS e por último a resolução quando a rede não aguenta", form::FIELD_GAP);
     });
 }
 
@@ -1038,7 +1033,6 @@ fn player_card(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, view: &mut
     form::card(ui, theme, form::STACK_GAP, |ui| {
         form::card_header(ui, theme, Tile::Cyan, "\u{E768}", "Player", "Como as transmissões aparecem para você.");
         let d = &mut view.draft;
-        form::switch(ui, theme, gradients, &mut d.gpu_video_renderer, "Desenhar o vídeo direto na GPU (mais leve e com menos atraso)", 14.0);
         form::switch(ui, theme, gradients, &mut d.show_stats_overlay, "Mostrar as estatísticas no player (F3)", 14.0);
         form::switch(ui, theme, gradients, &mut d.system_media_controls, "Aparecer como player de mídia do Windows: no painel do volume, na tela de bloqueio e nas teclas de mídia", 6.0);
         form::caption(ui, theme, "Mostra a música da festa (ou a transmissão), com a capa, e responde aos botões de tocar, pausar e pular do teclado e do fone. Apps que mostram o que está tocando também veem o ScreenFlow. Vale na próxima vez que o player abrir.", 0.0);
@@ -1530,10 +1524,6 @@ fn server_card(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, view: &mut
             }
             ServerRole::None => {}
         }
-        if view.draft.server_role != ServerRole::None {
-            ui.add_space(18.0);
-            form::switch(ui, theme, gradients, &mut view.draft.transmit_via_server, "Quando eu transmitir, mandar também pelo servidor (uma cópia só, e quem está nele assiste por lá)", 0.0);
-        }
         ui.add_space(14.0);
         form::caption(ui, theme, "Vale quando você salvar.", 0.0);
     });
@@ -1644,36 +1634,8 @@ fn status_box_color(ui: &mut Ui, theme: &Theme, dot: Color32, text: &str) {
 
 fn network_card(ui: &mut Ui, theme: &Theme, view: &mut SettingsView, actions: &mut Vec<SettingsAction>) {
     form::card(ui, theme, form::STACK_GAP, |ui| {
-        form::card_header(ui, theme, Tile::Blue, "\u{E968}", "Rede e firewall", "Portas usadas pelo ScreenFlow na rede (Radmin VPN ou Tailscale).");
-        form::label(ui, theme, "Rede da call e da transmissão");
-        let labels: Vec<String> = preference::VALUES.iter().map(|v| preference::label(Some(v)).to_string()).collect();
-        let current = preference::clean(view.draft.preferred_network.as_deref());
-        let index = preference::VALUES.iter().position(|v| *v == current).unwrap_or(0);
-        if let Some(i) = form::combo(ui, theme, "rede", index, &labels) {
-            view.draft.preferred_network = Some(preference::VALUES[i].to_string());
-            let up: Vec<LocalNetworkAddress> = local_networks::list().into_iter().filter(|a| a.is_up).collect();
-            view.network_note = network_note(view.draft.preferred_network.as_deref(), &up);
-        }
-        ui.add_space(8.0);
-        form::caption(ui, theme, &view.network_note, 16.0);
-        // As quatro portas lado a lado (12 entre elas).
+        form::card_header(ui, theme, Tile::Blue, "\u{E968}", "Rede e firewall", "O firewall do Windows e o seu upload.");
         let width = ui.available_width();
-        let column = (width - 36.0) / 4.0;
-        let (row, _) = ui.allocate_exact_size(vec2(width, 23.0 + tokens::CONTROL_HEIGHT), Sense::hover());
-        let titles = ["Mídia (UDP)", "Controle (TCP)", "Descoberta (UDP)", "Arquivos (TCP)"];
-        for (i, title) in titles.iter().enumerate() {
-            let x = row.min.x + i as f32 * (column + 12.0);
-            widgets::text_trimmed(ui, pos2(x, row.min.y), title, font(13.0, Weight::SemiBold), solid(theme, "Text"), column);
-            let field = Rect::from_min_size(pos2(x, row.min.y + 23.0), vec2(column, tokens::CONTROL_HEIGHT));
-            let style = widgets::BoxStyle { placeholder: "", font: egui::FontId::monospace(14.0), padding: vec2(14.0, 0.0), password: false };
-            let response = widgets::text_box_styled(ui, theme, field, &mut view.ports[i], &style);
-            if i == 3 {
-                response.hint("Os arquivos do chat vão direto de um PC para o outro por esta porta.");
-            }
-            view.ports[i].retain(|c| c.is_ascii_digit());
-            view.ports[i].truncate(5);
-        }
-        ui.add_space(form::FIELD_GAP);
         let half = (width - 12.0) / 2.0;
         let (row, _) = ui.allocate_exact_size(vec2(width, 23.0 + tokens::CONTROL_HEIGHT), Sense::hover());
         form::labeled_field_at(ui, theme, Rect::from_min_size(row.min, vec2(half, row.height())), "Seu upload (Mbps)", &mut view.upload, "Desconhecido")

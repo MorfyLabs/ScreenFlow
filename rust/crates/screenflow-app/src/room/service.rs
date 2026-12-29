@@ -266,7 +266,8 @@ impl RoomService {
     pub fn new(setup: RoomSetup, store: &mut SettingsStore) -> Self {
         let self_id = self_id(&store.current);
         let (sender, events) = channel();
-        let faces = Faces::open(setup.data.join("fotos.txt"));
+        let mut faces = Faces::open(setup.data.join("fotos.txt"));
+        let expired = faces.expire(crate::pictures::today());
         let keep = store.current.avatar_id.clone().into_iter().chain(faces.iter().map(|(_, photo)| photo.to_owned())).collect();
         let pins = Pins::open(setup.data.join("pins.json"));
         let signer = open_signer(store);
@@ -278,6 +279,12 @@ impl RoomService {
             .collect();
         let last = store.current.last_server_id;
         let active = spaces.iter().find(|server| server.id() == last).or(spaces.first()).and_then(Server::id);
+        // As fotos vencidas saem do disco (menos a sua).
+        if let Ok(blobs) = RoomBlobStore::new(setup.data.join("imagens")) {
+            for photo in expired.iter().filter(|id| store.current.avatar_id.as_ref() != Some(*id)) {
+                blobs.delete(photo);
+            }
+        }
         let mut service = Self {
             self_id,
             system_mixer: false,
@@ -418,7 +425,8 @@ impl RoomService {
         room.set_poll_signer(Some(self.signer.clone()));
         room.preload(messages.iter().cloned());
         room.start();
-        for (address, port) in peers.iter().filter_map(|peer| split_peer(peer)) {
+        let direct = space_adapter_is_direct(&self.spaces[index]);
+        for (address, port) in peers.iter().filter_map(|peer| split_peer(peer)).filter(|_| direct) {
             room.add_manual_peer(address, port);
         }
         let server = &mut self.spaces[index];
@@ -569,6 +577,7 @@ impl RoomService {
         options.microphone = kit.microphone.clone();
         if let Some((space, adapter)) = space {
             options.space = Some(space);
+            options.relay_only = adapter.as_deref() == Some(local_networks::RELAY_ONLY);
             options.broadcast_targets = Arc::new(move || local_networks::space_broadcasts(adapter.as_deref()));
         }
         if kit.network == Network::Loopback {
@@ -721,6 +730,14 @@ impl RoomService {
             })
         };
         found(true).or_else(|| found(false))
+    }
+
+    /// O acesso do servidor de quem transmite só para membros (a chave que abre os quadros).
+    pub fn live_access(&self, person: Uuid) -> Option<String> {
+        self.servers().filter(|server| server.is_space()).find_map(|server| {
+            let only_members = server.room()?.peers().iter().any(|peer| peer.id == person && peer.presence.live() && peer.presence.members_only());
+            only_members.then(|| server.stream_access(person)).flatten()
+        })
     }
 
     /// A porta em que as salas estão (nada com a rede desligada).
@@ -884,6 +901,10 @@ impl RoomService {
     fn live_news(&mut self, serial: u64, live: Vec<Uuid>, news: &mut Vec<News>) {
         let now = Instant::now();
         for id in live {
+            // Só avisa de quem transmite dentro de um servidor em que você está.
+            if self.live_access(id).is_none() {
+                continue;
+            }
             let recent = self.live_noticed.get(&id).is_some_and(|last| now - *last < LIVE_NOTICE_EVERY);
             let person = self.by_serial(serial).and_then(|server| server.person(id)).filter(|p| p.live && !recent).cloned();
             if let Some(person) = person {
@@ -918,7 +939,7 @@ impl RoomService {
         let Some(room) = self.by_serial(serial).and_then(|server| server.room().cloned()) else { return };
         let Some(blobs) = &self.blobs else { return };
         let peers = room.peers();
-        let mut changed = false;
+        let (mut changed, mut seen) = (false, false);
         for peer in &peers {
             let preview = peer.presence.live_preview.as_ref().filter(|_| peer.presence.live()).map(|p| p.id.as_str());
             let known = self.previews.get(&peer.id).map(String::as_str);
@@ -933,13 +954,16 @@ impl RoomService {
             }
             let photo = peer.presence.avatar.as_ref();
             changed |= self.faces.remember(peer.id, photo.map(|p| p.id.as_str()));
+            seen |= self.faces.saw(peer.id, crate::pictures::today());
             if let Some(photo) = photo.filter(|p| !blobs.has(&p.id)) {
                 let sources: Vec<Uuid> = std::iter::once(peer.id).chain(peers.iter().map(|p| p.id).filter(|id| *id != peer.id)).collect();
                 room.fetch_blob(photo, &sources);
             }
         }
-        if changed {
+        if changed || seen {
             self.faces.save();
+        }
+        if changed {
             self.photos_changed = true;
         }
     }
@@ -1307,6 +1331,10 @@ fn hide_live(local: &mut RoomLocalState) {
     local.live_addresses.clear();
     local.live_preview = None;
     local.members_only = false;
+}
+
+fn space_adapter_is_direct(server: &Server) -> bool {
+    server.space().is_none_or(|space| space.info.adapter.as_deref() != Some(local_networks::RELAY_ONLY))
 }
 
 /// A rede de um servidor inclui o Tailscale: a automática, todas ou a placa dele.

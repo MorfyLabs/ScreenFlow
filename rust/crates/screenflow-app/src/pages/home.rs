@@ -25,6 +25,8 @@ pub enum HomeAction {
     End(String),
     Unblock(String),
     SendRequest(String),
+    /// Transmitir para o app todo.
+    Broadcast,
 }
 
 /// As linhas da lista, conforme a aba.
@@ -184,6 +186,16 @@ fn header(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, main: Rect, hom
             widgets::count_badge(ui, theme, gradients, anchor, &text, 18.0, None);
         }
         x = r.max.x;
+    }
+    if home.tab == HomeTab::Streams {
+        let width = widgets::button_width(ui, "Transmitir", 13.0, 16.0);
+        if x + width + 16.0 > main.max.x - 8.0 {
+            y += 36.0;
+        }
+        let r = Rect::from_min_size(pos2(main.max.x - 16.0 - width, y - 16.0), vec2(width, 32.0));
+        if widgets::primary_button(ui, theme, gradients, r, "Transmitir", 13.0).clicked() {
+            actions.push(HomeAction::Broadcast);
+        }
     }
     let height = y - main.min.y + 24.0;
     widgets::divider(ui, theme, Rect::from_min_size(pos2(main.min.x, main.min.y + height - 1.0), vec2(main.width(), 1.0)));

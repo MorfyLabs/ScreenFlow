@@ -27,7 +27,8 @@ fn ms() -> i64 {
 /// seguida para versões antigas) e põe na fila do ritmo de envio.
 fn send_frame(inner: &Inner, kind: MediaPacketType, id: u32, packet: &EncodedPacket, audience: &[Arc<RemoteViewer>], cache: &Mutex<RetransmitCache>) {
     let fec = inner.options().fec_group_size.clamp(0, 64) as usize;
-    let data = match packetizer::split(kind, id, &packet.data, packet.timestamp_us, packet.keyframe, packetizer::DEFAULT_PAYLOAD_SIZE, fec) {
+    let sealed = inner.options().seal.as_ref().map(|seal| seal.seal(&packet.data));
+    let data = match packetizer::split(kind, id, sealed.as_deref().unwrap_or(&packet.data), packet.timestamp_us, packet.keyframe, packetizer::DEFAULT_PAYLOAD_SIZE, fec) {
         Ok(data) => data,
         Err(error) => {
             log::warn(&format!("Frame {id} descartado ({} bytes): {error:?}", packet.data.len()));
@@ -522,6 +523,10 @@ fn on_audio_packet(inner: &Inner, packet: AudioPacket) {
             (MediaPacketType::AudioPair, payload)
         } else {
             (MediaPacketType::Audio, packet.data)
+        };
+        let payload = match &inner.options().seal {
+            Some(seal) => seal.seal(&payload),
+            None => payload,
         };
         MediaChunk {
             header: MediaHeader {

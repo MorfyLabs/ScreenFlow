@@ -79,6 +79,8 @@ pub enum StickerAct {
 /// O que foi pedido na conversa.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ChatAction {
+    /// O Parar do aviso de transmissão.
+    StopLive,
     /// Mandar este texto. Ele só sai da caixa de escrever depois que a mensagem foi aceita.
     Send(String),
     Attach,
@@ -758,12 +760,29 @@ fn people(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect, cha
             ui.spacing_mut().item_spacing = egui::Vec2::ZERO;
             let left = inner.min.x + 8.0;
             let width = inner.width() - 16.0;
-            ui.add_space(4.0);
+            // O topo alinhado com a barra da conversa.
+            let total: usize = chat.groups.iter().map(|group| group.members.len()).sum();
+            let (head, _) = ui.allocate_exact_size(vec2(inner.width(), 46.0), Sense::hover());
+            widgets::text(ui, pos2(left + 10.0, head.center().y), Align2::LEFT_CENTER, &format!("Membros — {total}"), font(13.5, Weight::Bold), solid(theme, "Text"));
+            widgets::divider(ui, theme, Rect::from_min_size(pos2(head.min.x, head.max.y - 1.0), vec2(head.width(), 1.0)));
+            if chat.live {
+                ui.add_space(12.0);
+                let (slot, _) = ui.allocate_exact_size(vec2(width, 40.0), Sense::hover());
+                let area = Rect::from_min_size(pos2(left, slot.min.y), vec2(width, 40.0));
+                if crate::ui::live_banner::show(ui, theme, gradients, area) {
+                    actions.push(ChatAction::StopLive);
+                }
+            }
             if let Some(activity) = &chat.activity {
                 group_title(ui, theme, left, "ATIVIDADE", 6.0);
                 activity_card(ui, theme, gradients, (left, width), activity, actions);
             }
-            for group in &chat.groups {
+            for (index, group) in chat.groups.iter().enumerate() {
+                if index > 0 {
+                    ui.add_space(14.0);
+                    let (line, _) = ui.allocate_exact_size(vec2(width, 1.0), Sense::hover());
+                    widgets::divider(ui, theme, Rect::from_min_size(pos2(left + 8.0, line.min.y), vec2(width - 16.0, 1.0)));
+                }
                 group_title(ui, theme, left, &group.title, 4.0);
                 for member in &group.members {
                     member_row(ui, theme, gradients, left, width, member, actions);
@@ -811,15 +830,15 @@ fn activity_card(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, (left, w
 }
 
 fn group_title(ui: &mut Ui, theme: &Theme, left: f32, title: &str, bottom: f32) {
-    ui.add_space(16.0);
+    ui.add_space(14.0);
     let (slot, _) = ui.allocate_exact_size(vec2(10.0, 14.0), Sense::hover());
     widgets::text(ui, pos2(left + 8.0, slot.min.y), Align2::LEFT_TOP, title, font(11.0, Weight::SemiBold), solid(theme, "TextSubtle"));
     ui.add_space(bottom);
 }
 
 fn member_row(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, left: f32, width: f32, member: &MemberRow, actions: &mut Vec<ChatAction>) {
-    let (slot, _) = ui.allocate_exact_size(vec2(width + 16.0, 42.0 + 1.0), Sense::hover());
-    let row = Rect::from_min_size(pos2(left, slot.min.y), vec2(width, 42.0));
+    let (slot, _) = ui.allocate_exact_size(vec2(width + 16.0, 52.0 + 2.0), Sense::hover());
+    let row = Rect::from_min_size(pos2(left, slot.min.y), vec2(width, 52.0));
     let response = widgets::hit(ui, row);
     let response = response.hint(match (member.offline, member.role.is_empty()) {
         (true, _) => "Offline",
@@ -832,35 +851,43 @@ fn member_row(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, left: f32, 
         ui.painter().rect_filled(row, 6.0, solid(theme, "SurfaceRaised"));
     }
     let painter = ui.painter().clone();
-    let face = Rect::from_min_size(pos2(row.min.x + 8.0, row.center().y - 16.0), vec2(32.0, 32.0));
+    let face = Rect::from_min_size(pos2(row.min.x + 8.0, row.center().y - 20.0), vec2(40.0, 40.0));
     let mut message_button = None;
     if hovered && member.can_message {
         message_button = Some(Rect::from_min_size(pos2(row.max.x - 8.0 - 28.0, row.center().y - 14.0), vec2(28.0, 28.0)));
     }
     let right = message_button.map_or(row.max.x - 8.0, |b| b.min.x - 4.0);
-    let x = face.max.x + 10.0;
-    let max_w = right - x;
+    let x = face.max.x + 12.0;
+    // "Ao vivo" vira uma etiqueta à direita.
+    let on_air = !member.offline && member.subtitle.starts_with("Ao vivo");
+    let max_w = right - x - if on_air && message_button.is_none() { 62.0 } else { 0.0 };
     let fade = |c: Color32| c.gamma_multiply(opacity);
     let photo = gradients.photo(&member.id);
-    avatar::paint(&painter, gradients, face, &Avatar { name: &member.name, palette: member.palette, photo, font_size: 12.5 });
+    avatar::paint(&painter, gradients, face, &Avatar { name: &member.name, palette: member.palette, photo, font_size: 15.0 });
     if !member.offline {
         avatar::status_dot(&painter, theme, face, member.status, "Background", 11.0, 2.5);
     }
     if member.offline {
         // Apagado: o fundo da coluna aparece por cima do avatar (a linha toda fica com 45%).
-        painter.circle_filled(face.center(), 16.0, solid(theme, "Background").gamma_multiply(1.0 - opacity));
+        painter.circle_filled(face.center(), 20.0, solid(theme, "Background").gamma_multiply(1.0 - opacity));
     }
     let name_ink = member.name_color.map_or_else(|| solid(theme, "Text"), |color| color.ink(theme));
     let has_subtitle = !member.subtitle.is_empty();
-    let name_y = if has_subtitle { row.center().y - 17.0 } else { row.center().y - 9.0 };
+    let name_y = if has_subtitle { row.center().y - 19.0 } else { row.center().y - 10.0 };
     let crown = if member.crown { 20.0 } else { 0.0 };
-    let name = widgets::raw_trimmed(ui, pos2(x, name_y), &member.name, font(14.0, Weight::SemiBold), fade(name_ink), max_w - crown);
+    let name = widgets::raw_trimmed(ui, pos2(x, name_y), &member.name, font(15.5, Weight::SemiBold), fade(name_ink), max_w - crown);
     if member.crown {
         widgets::text(ui, pos2(name.max.x + 5.0, name.center().y), Align2::LEFT_CENTER, "👑", font(12.0, Weight::Regular), fade(solid(theme, "Amber")));
     }
     if has_subtitle {
         let key = if member.subtitle_accent { "AccentText" } else { "TextSubtle" };
-        widgets::text_trimmed(ui, pos2(x, name_y + 18.0), &member.subtitle, font(11.5, Weight::Regular), fade(solid(theme, key)), max_w);
+        let subtitle = member.subtitle.strip_prefix("Ao vivo · ").unwrap_or(&member.subtitle);
+        widgets::text_trimmed(ui, pos2(x, name_y + 21.0), subtitle, font(12.5, Weight::Regular), fade(solid(theme, key)), max_w);
+    }
+    if on_air && message_button.is_none() {
+        let tag = Rect::from_min_size(pos2(row.max.x - 60.0, row.center().y - 9.0), vec2(54.0, 18.0));
+        ui.painter().rect_filled(tag, 5.0, solid(theme, "Danger"));
+        ui.painter().text(tag.center(), Align2::CENTER_CENTER, "AO VIVO", font(10.0, Weight::Bold), Color32::WHITE);
     }
     if let Some(button) = message_button
         && widgets::icon_button(ui, theme, button, g::MESSAGE, 12.0, "Mandar mensagem direta").clicked()

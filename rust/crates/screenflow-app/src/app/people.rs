@@ -27,6 +27,9 @@ use uuid::Uuid;
 const QUICK: [&str; 8] = ["🎮", "🎧", "💻", "📚", "🍕", "😴", "🔥", "🎬"];
 const IDLE: [(i32, &str); 6] = [(0, "Nunca"), (5, "5 minutos"), (10, "10 minutos"), (15, "15 minutos"), (30, "30 minutos"), (60, "1 hora")];
 
+use crate::pages::device_menu::{self, DeviceMenuAction};
+use crate::pages::settings::SettingsAction;
+
 impl App {
     // ───────────────────────── Pessoas ─────────────────────────
 
@@ -75,6 +78,55 @@ impl App {
         let Some(name) = self.rooms.person(id).map(|person| person.name.clone()) else { return };
         let volume = crate::room::server::peer_volume(&self.store.current, id);
         self.open_window(MemberVolume { card: Popover::at_pointer(ctx, 286.0, 12.0), id, name, volume });
+    }
+
+    /// As setinhas do seu cartão: o menu do microfone ou o da saída de som (clicar de novo fecha).
+    pub(super) fn device_menu(&mut self, ctx: &Context, microphone: bool) {
+        let button = if microphone { self.shell.mic_button } else { self.shell.sound_button };
+        let Some(button) = button else { return };
+        if !self.model.device_menu.toggle(ctx, button, microphone) {
+            return;
+        }
+        let devices = if microphone { self.platform.microphones() } else { self.platform.speakers() };
+        let settings = &self.store.current;
+        let menu = &mut self.model.device_menu;
+        menu.devices = devices;
+        menu.current = if microphone { settings.microphone_id.clone() } else { settings.speaker_id.clone() };
+        menu.noise = settings.voice_noise_suppression;
+        menu.volume = if microphone { settings.mic_gain_db } else { f64::from(settings.mixer.voip_percent) };
+    }
+
+    pub(super) fn show_device_menu(&mut self, ui: &mut egui::Ui, ctx: &Context) {
+        if !self.model.device_menu.open {
+            return;
+        }
+        let panel = &mut self.model.device_menu;
+        let microphone = panel.microphone;
+        for action in self.shell.overlay(ui, |ui, theme, gradients| device_menu::show(ui, theme, gradients, panel)) {
+            match action {
+                DeviceMenuAction::Device(id) if microphone => self.store.current.microphone_id = id,
+                DeviceMenuAction::Device(id) => self.store.current.speaker_id = id,
+                DeviceMenuAction::Noise(on) => self.store.current.voice_noise_suppression = on,
+                DeviceMenuAction::Volume(value) if microphone => self.store.current.mic_gain_db = value,
+                DeviceMenuAction::Volume(value) => {
+                    let mixer = screenflow_settings::settings::AudioMixerSettings { voip_percent: value as i32, voip_muted: false, ..self.store.current.mixer.clone() };
+                    self.settings_action(ctx, SettingsAction::Mixer(mixer));
+                    continue;
+                }
+                DeviceMenuAction::Mixer => {
+                    if let Some(button) = self.shell.mixer_button {
+                        self.model.quick_mixer.toggle(ctx, button, &self.store.current.mixer);
+                    }
+                    continue;
+                }
+                DeviceMenuAction::VoiceSettings => {
+                    self.open_settings(Nav::Voice);
+                    continue;
+                }
+            }
+            self.save("o som da voz");
+            self.rooms.settings_saved(&self.store.current);
+        }
     }
 
     /// Nada desta pessoa chega mais até você.

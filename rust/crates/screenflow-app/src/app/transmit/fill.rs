@@ -152,7 +152,7 @@ impl App {
         };
         v.server = (settings.server_role != ServerRole::None).then(|| {
             let text = if settings.transmit_via_server {
-                format!("Uma cópia só vai para o servidor {label}, e quem está nele assiste por lá (economiza o seu upload). Quem entra pelo servidor usa a senha dele, sem PIN nem aprovação.")
+                format!("Uma cópia só vai para o servidor {label}, e quem está nele assiste por lá (economiza o seu upload). Fora de um servidor seu, o PIN cifra a cópia; com aprovação, ela não é mandada.")
             } else {
                 format!("Desligado: só quem entra direto no seu IP assiste. Quem está no servidor {label} não vê esta transmissão.")
             };
@@ -165,7 +165,7 @@ impl App {
         v.audience_hint = match scope.map(|index| choices[index]) {
             None => "Aparece em Assistir para quem está na mesma rede (Radmin VPN, Tailscale) ou nos seus servidores.".into(),
             Some(server) if server.can(permission::STREAM) => format!(
-                "Só quem está em {} vê e consegue assistir (o ScreenFlow confere a chave do servidor e quem é a pessoa). Vai só direto, sem a cópia pelo servidor ScreenFlow.",
+                "Só quem está em {} vê e consegue assistir (o ScreenFlow confere a chave do servidor e quem é a pessoa). Sem PIN nem aprovação, e cifrada quando passa pelo servidor ScreenFlow.",
                 server.title()
             ),
             Some(server) => format!("Os cargos de {} não deixam você transmitir nele.", server.title()),

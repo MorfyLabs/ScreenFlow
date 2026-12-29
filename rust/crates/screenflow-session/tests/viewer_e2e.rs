@@ -96,6 +96,7 @@ fn viewer_with(
     let checks = Arc::new(Mutex::new(Vec::new()));
     let calls = Arc::new(AtomicUsize::new(0));
     let hooks = ViewerHooks {
+        password_provider: None,
         events: Some({
             let seen = seen.clone();
             Arc::new(move |event| {

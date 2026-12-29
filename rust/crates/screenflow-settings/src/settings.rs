@@ -294,6 +294,8 @@ pub struct AppSettings {
     pub server_password: Option<String>,
     pub transmit_via_server: bool,
     pub transmit_server: Option<Uuid>,
+    /// Onde ficam as câmeras no modo teatro: 0 direita, 1 esquerda, 2 embaixo, 3 em cima.
+    pub theater_layout: i32,
     pub hosted_server_name: Option<String>,
     pub hosted_server_password: Option<String>,
     pub direct_identity_key: Option<Vec<u8>>,
@@ -459,6 +461,7 @@ impl AppSettings {
             server_password: None,
             transmit_via_server: true,
             transmit_server: None,
+            theater_layout: 0,
             hosted_server_name: None,
             hosted_server_password: None,
             direct_identity_key: None,
@@ -863,6 +866,7 @@ impl AppSettings {
             "ServerAddress" => self.server_address = string(v)?,
             "TransmitViaServer" => self.transmit_via_server = boolean(v)?,
             "TransmitServer" => self.transmit_server = guid(v)?,
+            "TheaterLayout" => self.theater_layout = int(v)?,
             "HostedServerName" => self.hosted_server_name = string(v)?,
             "PinProtected" => unprotect_text(&string(v)?, &mut self.pin),
             "PrivateRoomCodeProtected" => unprotect_text(&string(v)?, &mut self.private_room_code),
@@ -1086,6 +1090,9 @@ impl AppSettings {
         w.text("ServerAddress", self.server_address.as_deref());
         w.bool("TransmitViaServer", self.transmit_via_server);
         w.text("TransmitServer", self.transmit_server.map(|g| g.hyphenated().to_string()).as_deref());
+        if self.theater_layout != 0 {
+            w.raw("TheaterLayout", &self.theater_layout.to_string());
+        }
         w.text("HostedServerName", self.hosted_server_name.as_deref());
         w.text("PinProtected", secret::protect(self.pin.as_deref()).as_deref());
         w.text("PrivateRoomCodeProtected", secret::protect(self.private_room_code.as_deref()).as_deref());

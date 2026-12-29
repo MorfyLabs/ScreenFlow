@@ -39,6 +39,35 @@ pub struct CallView {
     pub stage: Option<StageSelf>,
     /// O efeito da câmera está ligado.
     pub camera_effect: bool,
+    /// Modo teatro: a tela e as câmeras ocupam a janela toda do ScreenFlow.
+    pub theater: bool,
+    /// Onde ficam as câmeras no teatro.
+    pub layout: Layout,
+    /// As miniaturas dos layouts estão abertas.
+    pub layout_menu: bool,
+    /// Quando o mouse mexeu por último no teatro (os botões somem depois).
+    pub pointer_moved: f64,
+    /// As câmeras na coluna do teatro, na ordem em que aparecem.
+    pub slots: Vec<String>,
+    /// Quando cada câmera falou por último.
+    pub heard: std::collections::HashMap<String, f64>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Layout {
+    #[default]
+    Right,
+    Left,
+    Bottom,
+    Top,
+}
+
+impl Layout {
+    pub const ALL: [(Self, &str); 4] = [(Self::Right, "Direita"), (Self::Left, "Esquerda"), (Self::Bottom, "Embaixo"), (Self::Top, "Em cima")];
+
+    pub fn from_number(number: i32) -> Self {
+        usize::try_from(number).ok().and_then(|i| Self::ALL.get(i)).map_or(Self::Right, |(layout, _)| *layout)
+    }
 }
 
 /// Uma transmissão na chamada.
@@ -47,6 +76,19 @@ pub struct Stream {
     pub key: String,
     /// De quem é (o quadro da pessoa na voz sai, porque é este).
     pub person: Option<String>,
+    /// É uma tela compartilhada (pode ir para o meio do teatro).
+    pub screen: bool,
+    /// A câmera vem junto da tela, no quadrinho flutuante.
+    pub camera: bool,
+}
+
+/// O que desenhar de uma transmissão: no teatro a câmera que vem junto da tela vira um quadro à parte.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Part {
+    Whole,
+    /// Só a tela; a área dada é dos botões da chamada, por cima dela.
+    Screen(Option<Rect>),
+    Camera,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -67,6 +109,10 @@ pub enum CallAction {
     Effects,
     Send(String),
     Focus(Option<String>),
+    Theater(bool),
+    /// Abrir ou fechar as miniaturas.
+    LayoutMenu,
+    Layout(Layout),
 }
 
 enum Tile<'a> {
@@ -85,7 +131,7 @@ impl Tile<'_> {
 
 /// Desenha a chamada. `me` é o seu id, e `stream` desenha a transmissão daquele número na caixa.
 pub fn show(
-    ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, model: &mut Model, me: &str, streams: &[Stream], stream: &mut dyn FnMut(&mut Ui, usize, Rect),
+    ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, model: &mut Model, me: &str, streams: &[Stream], stream: &mut dyn FnMut(&mut Ui, usize, Rect, Part),
 ) -> Vec<CallAction> {
     let mut actions = Vec::new();
     let full = ui.max_rect();
@@ -95,6 +141,14 @@ pub fn show(
     let members: &[VoiceMember] = channel.map_or(&[], |channel| &channel.members);
     let mut tiles: Vec<Tile> = (0..streams.len()).map(Tile::Stream).collect();
     tiles.extend(members.iter().filter(|m| !streams.iter().any(|s| s.person.as_deref() == Some(&m.id))).map(Tile::Voice));
+
+    let has_screen = streams.iter().any(|s| s.screen) && stage_self.is_none();
+    // Sem nenhuma tela para pôr no meio, o teatro acaba sozinho.
+    model.call.theater &= has_screen;
+    if model.call.theater {
+        theater(ui, theme, model, streams, stream, &mut actions);
+        return actions;
+    }
 
     // O topo: o canal, quem está nele, e os botões do foco e do chat.
     let header = Rect::from_min_size(full.min, vec2(full.width(), HEADER));
@@ -142,8 +196,9 @@ pub fn show(
 
     let body = Rect::from_min_max(pos2(full.min.x, header.max.y), full.max);
     let (stage, chat) = if chat_open && body.width() > CHAT * 1.8 { body.split_left_right_at_x(body.max.x - CHAT) } else { (body, Rect::NOTHING) };
-    // Sem estar na voz não há nada a mostrar embaixo: a transmissão usa o espaço todo.
-    let dock = Rect::from_min_max(pos2(stage.min.x, stage.max.y - if model.call.in_voice { DOCK } else { 0.0 }), stage.max);
+    // Sem estar na voz nem ter tela para o teatro, não há nada a mostrar embaixo: a transmissão usa o espaço todo.
+    let has_dock = model.call.in_voice || has_screen;
+    let dock = Rect::from_min_max(pos2(stage.min.x, stage.max.y - if has_dock { DOCK } else { 0.0 }), stage.max);
     let pane = Rect::from_min_max(stage.min, pos2(stage.max.x, dock.min.y)).shrink(6.0);
 
     if tiles.is_empty() {
@@ -155,7 +210,7 @@ pub fn show(
             continue;
         }
         match tile {
-            Tile::Stream(index) => stream(ui, *index, rect),
+            Tile::Stream(index) => stream(ui, *index, rect, Part::Whole),
             Tile::Voice(member) => {
                 let big = picked.is_some_and(|i| tiles[i].key(streams) == member.id);
                 let look = Look { me: member.id == me, big, alone: tiles.len() < 2 };
@@ -169,9 +224,9 @@ pub fn show(
             }
         }
     }
-    if model.call.in_voice {
+    if has_dock {
         widgets::divider(ui, theme, Rect::from_min_size(dock.min, vec2(dock.width(), 1.0)));
-        let own = Own { muted: model.me.muted, deafened: model.me.deafened, stage: stage_self, effect: model.call.camera_effect };
+        let own = Own::new(model, stage_self, has_screen);
         buttons(ui, theme, dock, model.voice.as_ref(), &own, &mut actions);
     }
     if chat.width() > 0.0 {
@@ -180,6 +235,167 @@ pub fn show(
         side_chat(ui, theme, gradients, chat, model, &mut actions);
     }
     actions
+}
+
+/// Quanto tempo os botões do teatro ficam depois que o mouse para.
+const BUTTONS_STAY: f64 = 2.5;
+
+/// Quantas câmeras aparecem na coluna do teatro.
+const THEATER_CAMERAS: usize = 6;
+
+/// Escolhe quem fica na coluna: quem já está fica no lugar, e quem fala de fora entra no de quem está calado há mais
+/// tempo. `cameras` é (chave, está falando).
+fn rotate(slots: &mut Vec<String>, heard: &mut std::collections::HashMap<String, f64>, cameras: &[(String, bool)], now: f64) {
+    slots.retain(|slot| cameras.iter().any(|(key, _)| key == slot));
+    for (key, _) in cameras {
+        if slots.len() < THEATER_CAMERAS && !slots.contains(key) {
+            slots.push(key.clone());
+        }
+    }
+    for (key, _) in cameras.iter().filter(|(_, speaking)| *speaking) {
+        heard.insert(key.clone(), now);
+        if slots.contains(key) {
+            continue;
+        }
+        let at = |slot: &String| heard.get(slot).copied().unwrap_or(f64::MIN);
+        if let Some(quietest) = (0..slots.len()).filter(|i| at(&slots[*i]) < now).min_by(|a, b| at(&slots[*a]).total_cmp(&at(&slots[*b]))) {
+            slots[quietest] = key.clone();
+        }
+    }
+}
+
+/// Onde fica cada coisa no teatro: a tela no meio e `side` câmeras no lado que o layout manda. A tela tem o mesmo
+/// tamanho com qualquer número de câmeras.
+fn theater_places(area: Rect, side: usize, layout: Layout) -> (Rect, Vec<Rect>) {
+    let area = area.shrink(GAP);
+    if side == 0 {
+        return (area, Vec::new());
+    }
+    let n = side as f32;
+    let column = matches!(layout, Layout::Right | Layout::Left);
+    // A faixa reservada para as câmeras: a largura da coluna ou a altura da fileira.
+    let band = if column { (area.width() * 0.197).min(area.width() / 3.0) } else { (area.height() * 0.19).min(area.height() / 3.0) };
+    let height = if column {
+        (band * 9.0 / 16.0).min((area.height() - GAP * (n - 1.0)) / n)
+    } else {
+        band.min((area.width() - GAP * (n - 1.0)) / n * 9.0 / 16.0)
+    };
+    let size = vec2(height * 16.0 / 9.0, height);
+    let (screen, strip) = match layout {
+        Layout::Right => area.split_left_right_at_x(area.max.x - band),
+        Layout::Left => {
+            let (strip, screen) = area.split_left_right_at_x(area.min.x + band);
+            (screen, strip)
+        }
+        Layout::Bottom => area.split_top_bottom_at_y(area.max.y - band),
+        Layout::Top => {
+            let (strip, screen) = area.split_top_bottom_at_y(area.min.y + band);
+            (screen, strip)
+        }
+    };
+    let step = if column { vec2(0.0, size.y + GAP) } else { vec2(size.x + GAP, 0.0) };
+    let first = strip.center() - step * (n - 1.0) / 2.0;
+    let tiles = (0..side).map(|i| Rect::from_center_size(first + step * i as f32, size)).collect();
+    let mut screen = screen;
+    match layout {
+        Layout::Right => screen.max.x -= GAP,
+        Layout::Left => screen.min.x += GAP,
+        Layout::Bottom => screen.max.y -= GAP,
+        Layout::Top => screen.min.y += GAP,
+    }
+    (screen, tiles)
+}
+
+/// As miniaturas dos layouts, acima dos botões.
+fn layout_menu(ui: &Ui, theme: &Theme, above: Rect, current: Layout, actions: &mut Vec<CallAction>) -> Rect {
+    const CARD: egui::Vec2 = vec2(116.0, 92.0);
+    let panel = Rect::from_min_size(pos2(above.center().x - (CARD.x * 4.0 + GAP * 5.0) / 2.0, above.min.y - CARD.y - GAP * 3.0), vec2(CARD.x * 4.0 + GAP * 5.0, CARD.y + GAP * 2.0));
+    ui.painter().rect(panel, 14.0, solid(theme, "Surface"), Stroke::new(1.0, solid(theme, "Border")), StrokeKind::Inside);
+    for (i, (layout, label)) in Layout::ALL.into_iter().enumerate() {
+        let card = Rect::from_min_size(panel.min + vec2(GAP + (CARD.x + GAP) * i as f32, GAP), CARD);
+        let response = widgets::hit(ui, card);
+        let border = if layout == current { "Success" } else if response.hovered() { "BorderStrong" } else { "Border" };
+        ui.painter().rect(card, 10.0, solid(theme, "SurfaceRaised"), Stroke::new(2.0, solid(theme, border)), StrokeKind::Inside);
+        let mini = Rect::from_min_size(card.min + vec2(8.0, 8.0), vec2(100.0, 56.0));
+        ui.painter().rect_filled(mini, 3.0, solid(theme, "SurfaceSunken"));
+        let (screen, cameras) = theater_places(mini.expand(GAP - 2.0), 4, layout);
+        ui.painter().rect_filled(screen.intersect(mini), 2.0, solid(theme, "Accent"));
+        for camera in cameras {
+            ui.painter().rect_filled(camera.intersect(mini).shrink(0.5), 1.0, solid(theme, "TextSubtle"));
+        }
+        widgets::text(ui, pos2(card.center().x, card.max.y - 14.0), Align2::CENTER_CENTER, label, font(12.0, Weight::SemiBold), solid(theme, "Text"));
+        if response.clicked() {
+            actions.push(CallAction::Layout(layout));
+        }
+    }
+    panel
+}
+
+/// O modo teatro: só as transmissões, e os botões por cima da tela enquanto o mouse mexe.
+fn theater(ui: &mut Ui, theme: &Theme, model: &mut Model, streams: &[Stream], stream: &mut dyn FnMut(&mut Ui, usize, Rect, Part), actions: &mut Vec<CallAction>) {
+    let full = ui.max_rect();
+    let focus = model.call.focus.as_deref();
+    let main = streams.iter().position(|s| s.screen && Some(s.key.as_str()) == focus).or_else(|| streams.iter().position(|s| s.screen));
+    let Some(main) = main else { return };
+    let mut side: Vec<(usize, Part)> = Vec::new();
+    if streams[main].camera {
+        side.push((main, Part::Camera));
+    }
+    for (index, other) in streams.iter().enumerate().filter(|(index, _)| *index != main) {
+        side.push((index, if other.screen { Part::Screen(None) } else { Part::Whole }));
+        if other.camera {
+            side.push((index, Part::Camera));
+        }
+    }
+    // Quem está falando, pela voz de quem transmite.
+    let voice = model.call.channel.as_ref().or_else(|| model.server.voice.iter().find(|channel| channel.current));
+    let speaking = |index: usize| {
+        let person = streams[index].person.as_deref();
+        voice.is_some_and(|channel| channel.members.iter().any(|m| m.speaking && Some(m.id.as_str()) == person))
+    };
+    let name = |(index, part): (usize, Part)| format!("{}{}", streams[index].key, if part == Part::Camera { "+câmera" } else { "" });
+    let cameras: Vec<(String, bool)> = side.iter().map(|&(index, part)| (name((index, part)), speaking(index))).collect();
+    let now = ui.input(|i| i.time);
+    rotate(&mut model.call.slots, &mut model.call.heard, &cameras, now);
+    let side: Vec<(usize, Part, bool)> = model
+        .call
+        .slots
+        .iter()
+        .filter_map(|slot| cameras.iter().position(|(key, _)| key == slot))
+        .map(|i| (side[i].0, side[i].1, cameras[i].1))
+        .collect();
+    let (screen, places) = theater_places(full, side.len(), model.call.layout);
+
+    let (time, pointer, moved) = ui.input(|i| (i.time, i.pointer.latest_pos(), i.pointer.delta() != egui::Vec2::ZERO || i.pointer.any_down()));
+    if moved && pointer.is_some_and(|p| full.contains(p)) || model.call.pointer_moved == 0.0 {
+        model.call.pointer_moved = time;
+    }
+    // Acima da barra do player, para as duas não ficarem uma em cima da outra.
+    let dock = Rect::from_min_max(pos2(screen.min.x, screen.max.y - 110.0 - DOCK), pos2(screen.max.x, screen.max.y - 110.0));
+    let still = time - model.call.pointer_moved;
+    let shown = model.call.layout_menu || still < BUTTONS_STAY || pointer.is_some_and(|p| dock.contains(p));
+    if shown {
+        ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64((BUTTONS_STAY - still).max(0.1)));
+    }
+
+    stream(ui, main, screen, Part::Screen(shown.then(|| if model.call.layout_menu { dock.expand2(vec2(0.0, 130.0)) } else { dock })));
+    for ((index, part, speaking), rect) in side.into_iter().zip(places) {
+        stream(ui, index, rect, part);
+        if speaking {
+            ui.painter().rect_stroke(rect, 10.0, Stroke::new(3.0, solid(theme, "Success")), StrokeKind::Inside);
+        }
+    }
+
+    let opacity = ui.ctx().animate_bool_with_time(ui.scope_id().with("botões do teatro"), shown, 0.3);
+    if opacity > 0.0 {
+        let own = Own::new(model, None, true);
+        let mut over = ui.new_child(UiBuilder::new().id_salt("teatro").max_rect(full));
+        over.set_opacity(opacity);
+        buttons(&over, theme, dock, model.voice.as_ref(), &own, actions);
+        if model.call.layout_menu {
+            layout_menu(&over, theme, dock, model.call.layout, actions);
+        }
+    }
 }
 
 /// No Palco quem fala vai para o quadro grande, a não ser que você tenha escolhido uma transmissão.
@@ -352,6 +568,16 @@ struct Own {
     stage: Option<StageSelf>,
     /// A câmera está com um efeito ligado.
     effect: bool,
+    voice: bool,
+    /// O botão do teatro aparece; e se ele está ligado.
+    theater: Option<bool>,
+}
+
+impl Own {
+    fn new(model: &Model, stage: Option<StageSelf>, has_screen: bool) -> Self {
+        let theater = has_screen.then_some(model.call.theater);
+        Self { muted: model.me.muted, deafened: model.me.deafened, stage, effect: model.call.camera_effect, voice: model.call.in_voice, theater }
+    }
 }
 
 /// Os botões redondos de baixo.
@@ -367,7 +593,7 @@ fn buttons(ui: &Ui, theme: &Theme, rect: Rect, dock: Option<&VoiceDock>, own: &O
     let (muted, deafened) = (own.muted, own.deafened);
     let listener = own.stage.is_some_and(|stage| !stage.can_speak);
     let blank = VoiceDock::default();
-    let voice = dock.is_some();
+    let voice = own.voice;
     let dock = dock.unwrap_or(&blank);
     let on = |lit: bool| lit.then_some("Accent");
     let button = |glyph, tip, fill, action| Button { glyph, tip, fill, enabled: true, width: 48.0, action };
@@ -407,6 +633,13 @@ fn buttons(ui: &Ui, theme: &Theme, rect: Rect, dock: Option<&VoiceDock>, own: &O
         let tip = if dock.party_live { "Parar a festa de música" } else { "Começar uma festa de música" };
         row.push(button(glyph::MUSIC, tip, on(dock.party_live), CallAction::Dock(DockAction::Party)));
         row.push(button("✨", "Efeitos e fundo da câmera", on(own.effect), CallAction::Effects));
+    }
+    if let Some(on_now) = own.theater {
+        let tip = if on_now { "Sair do modo teatro" } else { "Modo teatro: a tela e as câmeras ocupam a janela toda" };
+        row.push(button("\u{E90E}", tip, on(on_now), CallAction::Theater(!on_now)));
+    }
+    if own.theater == Some(true) {
+        row.push(button("\u{F0E2}", "Escolher onde ficam as câmeras", None, CallAction::LayoutMenu));
     }
     if voice {
         row.push(Button { width: 64.0, ..button(glyph::LEAVE_CALL, "Sair da voz", Some("Danger"), CallAction::Dock(DockAction::Leave)) });
@@ -483,5 +716,44 @@ fn side_chat(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect, 
     if (enter || clicked) && !model.call.draft.trim().is_empty() {
         actions.push(CallAction::Send(model.call.draft.trim().to_owned()));
         response.request_focus();
+    }
+}
+
+#[cfg(test)]
+mod theater_tests {
+    use super::*;
+
+    #[test]
+    fn whoever_speaks_takes_the_place_of_the_quietest() {
+        let (mut slots, mut heard) = (Vec::new(), std::collections::HashMap::new());
+        let mut people: Vec<(String, bool)> = (0..8).map(|i| (i.to_string(), false)).collect();
+        rotate(&mut slots, &mut heard, &people, 1.0);
+        assert_eq!(slots, ["0", "1", "2", "3", "4", "5"]);
+        people[0].1 = true;
+        rotate(&mut slots, &mut heard, &people, 2.0);
+        (people[0].1, people[7].1) = (false, true);
+        rotate(&mut slots, &mut heard, &people, 3.0);
+        assert_eq!(slots, ["0", "7", "2", "3", "4", "5"]);
+    }
+
+    #[test]
+    fn cameras_stack_on_the_right_of_the_screen() {
+        let area = Rect::from_min_size(pos2(0.0, 0.0), vec2(1600.0, 820.0));
+        // A tela tem o mesmo tamanho com 1 ou com 9 câmeras.
+        let fixed = theater_places(area, 1, Layout::Right).0;
+        for side in [1, 4, 9] {
+            let (screen, cameras) = theater_places(area, side, Layout::Right);
+            assert_eq!(cameras.len(), side);
+            assert!(cameras.iter().all(|c| c.min.x > screen.max.x && c.min.y >= 0.0 && c.max.y <= 820.0));
+            assert!(cameras.windows(2).all(|pair| pair[0].max.y < pair[1].min.y));
+            assert!(screen.width() > 1200.0);
+            assert_eq!(screen, fixed);
+        }
+        assert_eq!(theater_places(area, 0, Layout::Right).0, area.shrink(GAP));
+        for (layout, _) in Layout::ALL {
+            let (screen, cameras) = theater_places(area, 6, layout);
+            assert!(cameras.iter().all(|c| area.contains_rect(*c) && !screen.intersects(*c)), "{layout:?}");
+            assert_eq!(screen, theater_places(area, 2, layout).0, "{layout:?}");
+        }
     }
 }

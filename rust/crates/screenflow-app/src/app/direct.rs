@@ -221,6 +221,7 @@ impl App {
                 self.model.home.search.clear();
                 return home::select_tab(&mut self.model.home, &mut self.model.home_section, tab);
             }
+            HomeAction::Broadcast => return self.broadcast_to_everyone(ctx),
             HomeAction::Watch(id) => (id, App::watch_person),
             HomeAction::Message(id) => (id, |app, ctx, peer| {
                 let name = app.direct.name_of(peer);

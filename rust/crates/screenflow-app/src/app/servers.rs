@@ -132,7 +132,10 @@ impl App {
     }
 
     pub(super) fn add_server(&mut self) {
-        let form = LinkForm::new(None, &[]).with_screenflow(self.screenflow_server_name());
+        let screenflow = self.screenflow_server_name();
+        // No servidor oficial, um servidor novo já vem só por ele.
+        let only = (screenflow.is_some() && super::default_server::is_official(&self.store)).then(|| local_networks::RELAY_ONLY.to_owned());
+        let form = LinkForm::new(only, &[]).with_screenflow(screenflow);
         self.open_window(AddServer { form, ..Default::default() });
     }
 
@@ -273,6 +276,7 @@ impl LinkForm {
     fn new(adapter: Option<String>, peers: &[String]) -> Self {
         let mut adapters = vec![
             (None, "Automático: Tailscale e, se faltar, Radmin VPN".to_owned()),
+            (Some(local_networks::RELAY_ONLY.to_owned()), "Só o servidor ScreenFlow".into()),
             (Some("*".to_owned()), "Todas as redes ligadas deste PC".into()),
         ];
         for found in local_networks::space_adapters(Some("*")) {

@@ -27,35 +27,47 @@ pub enum VoiceCue {
     Leave,
     Mute,
     Unmute,
+    /// Alguém da chamada começou a transmitir.
+    Live,
 }
 
-/// O aviso inteiro: duas notas suaves, estéreo intercalado, 48 kHz.
-pub fn cue_samples(cue: VoiceCue) -> Vec<f32> {
-    let notes: [(f64, i32); 2] = match cue {
-        VoiceCue::Join => [(587.33, 85), (880.00, 140)],
-        VoiceCue::Leave => [(880.00, 85), (587.33, 140)],
-        VoiceCue::Mute => [(523.25, 70), (392.00, 90)],
-        VoiceCue::Unmute => [(392.00, 70), (523.25, 90)],
-    };
-    let amplitude = if matches!(cue, VoiceCue::Mute | VoiceCue::Unmute) { 0.12 } else { 0.16 };
-    let rate = SAMPLE_RATE as f64;
-    let total = notes.iter().map(|n| n.1).sum::<i32>() * SAMPLE_RATE / 1000;
-    let mut samples = vec![0f32; total as usize * 2];
-    let mut offset = 0usize;
-    for (hz, ms) in notes {
-        let count = (ms * SAMPLE_RATE / 1000) as usize;
+/// Uma nota: a frequência, quando começa e quanto dura (ms).
+pub type Note = (f64, usize, usize);
+
+/// Todos os avisos tocam um pouco mais graves do que as notas escritas.
+const PITCH: f64 = 0.75;
+
+/// Um tom redondo, que nasce macio e some como um sininho. Mono, 48 kHz; as notas podem se sobrepor.
+pub fn soft_tones(notes: &[Note], amplitude: f64) -> Vec<f32> {
+    let rate = SAMPLE_RATE as usize;
+    let total = notes.iter().map(|&(_, start, ms)| start + ms).max().unwrap_or(0) * rate / 1000;
+    let mut out = vec![0f32; total];
+    for &(hz, start, ms) in notes {
+        let hz = hz * PITCH;
+        let (first, count) = (start * rate / 1000, ms * rate / 1000);
         for i in 0..count {
-            let t = i as f64 / rate;
-            let attack = (i as f64 / (rate * 0.006)).min(1.0);
-            let release = ((count - i) as f64 / (rate * 0.03)).min(1.0);
-            let tone = (2.0 * std::f64::consts::PI * hz * t).sin() + 0.25 * (4.0 * std::f64::consts::PI * hz * t).sin();
-            let value = (tone * amplitude * attack * release) as f32;
-            samples[(offset + i) * 2] = value;
-            samples[(offset + i) * 2 + 1] = value;
+            let s = i as f64 / rate as f64;
+            let attack = ((s / 0.018).min(1.0) * std::f64::consts::FRAC_PI_2).sin().powi(2);
+            let decay = (-s / (ms as f64 / 1000.0 * 0.32)).exp();
+            let end = ((count - i) as f64 / (rate as f64 * 0.03)).min(1.0);
+            let partial = |n: f64| (std::f64::consts::TAU * n * hz * s).sin();
+            let tone = partial(1.0) + 0.12 * partial(2.0) * (-s / 0.05).exp() + 0.06 * partial(3.0) * (-s / 0.025).exp();
+            out[first + i] += (tone * amplitude * attack * decay * end) as f32;
         }
-        offset += count;
     }
-    samples
+    out
+}
+
+/// O aviso inteiro: notas suaves, estéreo intercalado, 48 kHz.
+pub fn cue_samples(cue: VoiceCue) -> Vec<f32> {
+    let (notes, amplitude): (&[Note], f64) = match cue {
+        VoiceCue::Join => (&[(587.33, 0, 240), (880.00, 80, 340)], 0.12),
+        VoiceCue::Leave => (&[(880.00, 0, 220), (587.33, 80, 340)], 0.11),
+        VoiceCue::Mute => (&[(440.00, 0, 140), (329.63, 55, 220)], 0.12),
+        VoiceCue::Unmute => (&[(329.63, 0, 140), (440.00, 55, 220)], 0.12),
+        VoiceCue::Live => (&[(392.00, 0, 240), (587.33, 90, 260), (783.99, 180, 400)], 0.12),
+    };
+    soft_tones(notes, amplitude).into_iter().flat_map(|value| [value, value]).collect()
 }
 
 /// Uma entrada do mix: a voz de uma pessoa (nunca acaba: falta vira silêncio) ou um aviso (acaba quando toca todo).
@@ -196,8 +208,13 @@ impl VoiceMix {
     }
 
     pub fn play(&mut self, cue: VoiceCue) {
+        self.play_samples(cue_samples(cue));
+    }
+
+    /// Um aviso já pronto (estéreo intercalado, 48 kHz).
+    pub fn play_samples(&mut self, samples: Vec<f32>) {
         if self.cues.len() < MAX_INPUTS {
-            self.cues.push(Input::Cue { samples: cue_samples(cue).into(), position: 0 });
+            self.cues.push(Input::Cue { samples: samples.into(), position: 0 });
         }
     }
 
@@ -237,7 +254,7 @@ mod tests {
 
     #[test]
     fn cues_are_two_short_notes_and_leave_the_mix_when_done() {
-        for (cue, ms) in [(VoiceCue::Join, 225), (VoiceCue::Leave, 225), (VoiceCue::Mute, 160), (VoiceCue::Unmute, 160)] {
+        for (cue, ms) in [(VoiceCue::Join, 420), (VoiceCue::Leave, 420), (VoiceCue::Mute, 275), (VoiceCue::Unmute, 275), (VoiceCue::Live, 580)] {
             let samples = cue_samples(cue);
             assert_eq!(samples.len(), ms * 48 * 2, "{cue:?}");
             assert!(samples.chunks(2).all(|p| p[0] == p[1]));
@@ -248,13 +265,13 @@ mod tests {
         mix.play(VoiceCue::Join);
         let mut buffer = vec![0f32; 960 * 2];
         let mut heard = 0f32;
-        for i in 0..20 {
+        for i in 0..25 {
             mix.read(&mut buffer, at(i * 20));
             heard = heard.max(buffer.iter().fold(0f32, |m, s| m.max(s.abs())));
         }
         assert!(heard > 0.05);
         assert!(mix.cues.is_empty());
-        mix.read(&mut buffer, at(500));
+        mix.read(&mut buffer, at(600));
         assert!(buffer.iter().all(|s| *s == 0.0));
     }
 

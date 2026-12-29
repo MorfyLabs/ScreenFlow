@@ -16,6 +16,8 @@ use screenflow_protocol::control::{
 };
 use screenflow_protocol::endpoints;
 use screenflow_protocol::media::{flags, packetizer, video_track, MediaHeader, MediaPacketType};
+use screenflow_security::frame_seal::FrameSeal;
+use std::borrow::Cow;
 use screenflow_protocol::reassembler::{AssembledFrame, FrameReassembler};
 use screenflow_room::log;
 use screenflow_security::cipher::PacketCipher;
@@ -113,6 +115,8 @@ pub(crate) struct Active {
     reassembler: Mutex<FrameReassembler>,
     camera_reassembler: Mutex<FrameReassembler>,
     decode_queue: FrameQueue,
+    seal: Mutex<Option<FrameSeal>>,
+    unlocking: AtomicBool,
     gate: Mutex<KeyframeGate>,
     camera_gate: Mutex<KeyframeGate>,
     camera_queue: FrameQueue,
@@ -159,6 +163,9 @@ impl Active {
         reassembler.whole_frame_nack = whole_frame_nack;
         camera_reassembler.whole_frame_nack = whole_frame_nack;
         let ipv6 = udp.local_addr().is_ok_and(|a| a.is_ipv6());
+        // A chave do servidor ou, direto no host, a do PIN que já foi digitado.
+        let typed = lock(&inner.pin).clone().filter(|pin| !pin.is_empty() && !inner.options.via_server);
+        let seal = inner.options.seal.clone().or_else(|| typed.as_deref().map(FrameSeal::from_password));
         Arc::new(Self {
             inner,
             conn,
@@ -177,6 +184,8 @@ impl Active {
             reassembler: Mutex::new(reassembler),
             camera_reassembler: Mutex::new(camera_reassembler),
             decode_queue: FrameQueue::new(MAIN_QUEUE),
+            seal: Mutex::new(seal),
+            unlocking: AtomicBool::new(false),
             gate: Mutex::default(),
             camera_gate: Mutex::default(),
             camera_queue: FrameQueue::new(CAMERA_QUEUE),
@@ -353,6 +362,10 @@ impl Active {
             self.bytes.add(length as i64, now_us);
             self.count_packet(header.packet_number);
             let payload = &plain[..size];
+            // O som vai cifrado pacote a pacote; o vídeo, por quadro (aberto no decoder).
+            let audio_payload = matches!(header.kind, MediaPacketType::Audio | MediaPacketType::AudioPair)
+                .then(|| self.open_frame(payload).map(Cow::into_owned))
+                .flatten();
             self.measure_jitter(&header, now_us);
             match header.kind {
                 MediaPacketType::Video | MediaPacketType::VideoFec => {
@@ -372,13 +385,16 @@ impl Active {
                             let audio_viewer_us = lock(&self.clock).host_to_viewer_us(header.timestamp_us);
                             let last_video = self.last_video_timestamp_viewer_us.load(Ordering::SeqCst);
                             let lag_ms = if last_video == 0 { 0.0 } else { (last_video - audio_viewer_us) as f64 / 1000.0 };
-                            audio.play(payload, lag_ms);
+                            if let Some(payload) = &audio_payload {
+                                audio.play(payload, lag_ms);
+                            }
                         }
                     }
                 }
                 MediaPacketType::AudioPair => {
                     if self.inner.receive_audio.load(Ordering::SeqCst)
                         && let Some(audio) = lock(&self.inner.audio).as_mut()
+                        && let Some(payload) = &audio_payload
                     {
                         audio.play_pair(header.frame_id, payload);
                     }
@@ -472,6 +488,29 @@ impl Active {
         self.send(&ControlMessage::KeyframeRequest(KeyframeRequest { reason: reason.into(), track }));
     }
 
+    /// Abre um quadro. Cifrado sem a chave certa: pede a senha (uma vez, sem parar a rede) e devolve nada.
+    fn open_frame<'a>(self: &Arc<Self>, data: &'a [u8]) -> Option<Cow<'a, [u8]>> {
+        let opened = FrameSeal::open(lock(&self.seal).as_ref(), data);
+        if opened.is_none() && self.inner.hooks.password_provider.is_some() && !self.unlocking.swap(true, Ordering::SeqCst) {
+            let (me, sample) = (self.clone(), data.to_vec());
+            let _ = std::thread::Builder::new().name("ScreenFlow senha".into()).spawn(move || {
+                let mut wrong = false;
+                // Desistiu (nada): não pergunta de novo nesta conexão.
+                while let Some(password) = me.inner.hooks.password_provider.as_ref().and_then(|ask| ask(wrong)) {
+                    let seal = FrameSeal::from_password(&password);
+                    if FrameSeal::open(Some(&seal), &sample).is_some() {
+                        *lock(&me.seal) = Some(seal);
+                        me.unlocking.store(false, Ordering::SeqCst);
+                        me.request_keyframe("senha certa", video_track::MAIN);
+                        break;
+                    }
+                    wrong = true;
+                }
+            });
+        }
+        opened
+    }
+
     fn decode_loop(self: &Arc<Self>) {
         let mut decoder: Option<VideoDecoder> = None;
         while let Some(frame) = self.decode_queue.take() {
@@ -495,7 +534,8 @@ impl Active {
                 }
             }
             let Some(active) = decoder.as_mut() else { continue };
-            let outcome = active.decode(&frame.data, frame.timestamp_us, None);
+            let Some(data) = self.open_frame(&frame.data) else { continue };
+            let outcome = active.decode(&data, frame.timestamp_us, None);
             let image = match outcome {
                 DecodeOutcome::None => continue,
                 DecodeOutcome::Cpu(image) => Some(image),
@@ -545,7 +585,8 @@ impl Active {
                 }
             }
             let Some(active) = decoder.as_mut() else { continue };
-            let DecodeOutcome::Cpu(image) = active.decode(&frame.data, frame.timestamp_us, None) else { continue };
+            let Some(data) = self.open_frame(&frame.data) else { continue };
+            let DecodeOutcome::Cpu(image) = active.decode(&data, frame.timestamp_us, None) else { continue };
             self.camera_decoded.add(1, now_us());
             {
                 let picture = lock(&image);

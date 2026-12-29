@@ -1,5 +1,6 @@
 //! As telas que abrem no centro da moldura.
 
+pub mod device_menu;
 pub mod call;
 pub mod call_window;
 pub mod go_live;

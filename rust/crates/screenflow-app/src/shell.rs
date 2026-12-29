@@ -38,6 +38,11 @@ pub enum Action {
     OpenMixer,
     ToggleMute,
     ToggleDeafen,
+    /// As setinhas: escolher o microfone ou a saída de som.
+    MicMenu,
+    SoundMenu,
+    /// O Parar do aviso de que você está transmitindo.
+    StopLive,
     EditProfile,
     Channel(ChannelAction),
     Dock(DockAction),
@@ -57,6 +62,11 @@ pub struct Shell {
     pub bell: Option<Rect>,
     /// Onde ficou o botão do mixer no último quadro (o mixer rápido abre à direita).
     pub mixer_button: Option<Rect>,
+    /// As setinhas do seu cartão (os menus abrem em cima delas).
+    pub mic_button: Option<Rect>,
+    /// A lista de membros apareceu no último quadro (o aviso de transmissão fica nela).
+    people_shown: bool,
+    pub sound_button: Option<Rect>,
 }
 
 impl Shell {
@@ -64,7 +74,7 @@ impl Shell {
     pub fn new(ctx: &Context, theme: Theme, icons: Option<Vec<u8>>) -> Self {
         ctx.set_fonts(fonts::definitions(icons));
         ui::apply_style(ctx, &theme);
-        Shell { theme, gradients: Gradients::default(), logos: Logos::default(), actions: Vec::new(), sticker_item: None, bell: None, mixer_button: None }
+        Shell { theme, gradients: Gradients::default(), logos: Logos::default(), actions: Vec::new(), sticker_item: None, bell: None, mixer_button: None, mic_button: None, sound_button: None, people_shown: false }
     }
 
     /// Troca a foto de alguém nas telas ("eu" é a sua).
@@ -108,6 +118,15 @@ impl Shell {
             let title = Rect::from_min_size(full.min, vec2(full.width(), tokens::CAPTION_HEIGHT));
             self.title_bar(ui, title, model);
             let body = Rect::from_min_max(pos2(full.min.x, title.max.y), full.max);
+            // Modo teatro: sem as colunas, a chamada usa a janela toda abaixo da barra de título.
+            if model.call.theater && model.center() == Center::Call {
+                let (theme, gradients) = (&self.theme, &mut self.gradients);
+                ui.scope_builder(UiBuilder::new().max_rect(body), |ui| {
+                    ui.set_clip_rect(body);
+                    center(ui, theme, gradients, model);
+                });
+                return;
+            }
             let rail = Rect::from_min_size(body.min, vec2(RAIL_WIDTH, body.height()));
             self.rail(ui, rail, model);
             let rest = Rect::from_min_max(pos2(rail.max.x, body.min.y), body.max);
@@ -115,6 +134,7 @@ impl Shell {
             let blocked = model.is_blocked();
             let place = model.center();
             let people = !blocked && matches!(place, Center::Direct | Center::Channel) && model.columns.shows_people(body.width(), place == Center::Direct);
+            self.people_shown = people && place == Center::Channel;
             let (left_width, people_width) = model.columns.widths(body.width(), people);
             (model.chat.people_width, model.direct_chat.people_width) = (people_width, people_width);
             let left = Rect::from_min_size(rest.min, vec2(if blocked { 0.0 } else { left_width }, rest.height()));
@@ -250,10 +270,14 @@ impl Shell {
         rail_divider(ui, theme, center_x, y);
         y += 2.0 + 6.0;
 
+        let mut over = None;
         for server in &model.servers {
             let item = Rect::from_min_size(pos2(rect.min.x, y), vec2(rect.width(), 56.0));
-            let response = ui.interact(item, ui.scope_id().with(("servidor", &server.id)), Sense::click()).hint(&server.hint);
+            let response = ui.interact(item, ui.scope_id().with(("servidor", &server.id)), Sense::click());
             let hovered = response.hovered();
+            if hovered {
+                over = Some((Rect::from_center_size(pos2(center_x, item.center().y), vec2(46.0, 46.0)), server));
+            }
             // No Início, a marca fica na logo.
             let selected = server.selected && !model.showing_direct;
             marker(ui, theme, item, selected, hovered, server.unread > 0);
@@ -326,6 +350,9 @@ impl Shell {
                 y += 4.0 + 2.0 + 6.0;
             }
         }
+        if let Some((tile, server)) = over {
+            crate::ui::server_card::show(ui.ctx(), &self.theme, &mut self.gradients, tile, server);
+        }
         y += 2.0;
         rail_divider(ui, theme, center_x, y);
         y += 2.0 + 8.0;
@@ -347,7 +374,8 @@ impl Shell {
         let theme = &theme;
         ui.painter().rect_filled(rect, 0.0, solid(theme, "PanelGlass"));
         let voice_height = if model.voice.is_some() { channels::VOICE_DOCK_HEIGHT } else { 0.0 };
-        let dock_height = 1.0 + 8.0 + voice_height + PROFILE + 4.0 + BUTTONS + 8.0;
+        let live_height = if self.banner(model) { LIVE_BANNER } else { 0.0 };
+        let dock_height = 1.0 + 8.0 + live_height + voice_height + PROFILE + 8.0;
         let dock = Rect::from_min_max(pos2(rect.min.x, rect.max.y - dock_height), rect.max);
         let list = Rect::from_min_max(rect.min, pos2(rect.max.x, dock.min.y));
         if model.showing_direct {
@@ -484,59 +512,78 @@ impl Shell {
         self.actions.extend(clicked);
     }
 
+    /// O aviso vai em cima do seu cartão quando a lista de membros (que também o mostra) não está na tela.
+    fn banner(&self, model: &Model) -> bool {
+        model.me.live && !self.people_shown
+    }
+
     fn user_dock(&mut self, ui: &mut Ui, rect: Rect, model: &Model) {
         let theme = self.theme.clone();
         let theme = &theme;
         ui.painter().rect_filled(rect, 0.0, solid(theme, "SurfaceSunken"));
         widgets::divider(ui, theme, Rect::from_min_size(rect.min, vec2(rect.width(), 1.0)));
         let mut inner = Rect::from_min_max(rect.min + vec2(8.0, 9.0), rect.max - vec2(8.0, 8.0));
+        if self.banner(model) {
+            let area = Rect::from_min_size(inner.min, vec2(inner.width(), LIVE_BANNER - 8.0));
+            if crate::ui::live_banner::show(ui, theme, &mut self.gradients, area) {
+                self.actions.push(Action::StopLive);
+            }
+            inner.min.y += LIVE_BANNER;
+        }
+        let mut dock_mixer = None;
         if let Some(voice) = &model.voice {
             let area = Rect::from_min_size(inner.min, vec2(inner.width(), channels::VOICE_DOCK_HEIGHT - 8.0));
             let mut picked = Vec::new();
-            channels::voice_dock(ui, theme, area, voice, &mut picked);
+            dock_mixer = Some(channels::voice_dock(ui, theme, area, voice, &mut picked));
             self.actions.extend(picked.into_iter().map(Action::Dock));
             inner.min.y += channels::VOICE_DOCK_HEIGHT;
         }
-        // Você em cima e os botões embaixo: lado a lado, os ícones maiores não deixavam lugar para o nome.
-        let profile = Rect::from_min_size(inner.min, vec2(inner.width(), PROFILE));
-        let step = inner.width() / 4.0;
-        let mut x = inner.max.x;
-        let mut button = || {
-            x -= step;
-            Rect::from_min_size(pos2(x + 2.0, profile.max.y + 4.0), vec2(step - 4.0, BUTTONS))
+        // Tudo numa linha: foto e nome, microfone, som e Configurações.
+        let line = Rect::from_min_size(inner.min, vec2(inner.width(), PROFILE));
+        let mut x = line.max.x;
+        let mut slot = |width: f32| {
+            x -= width;
+            Rect::from_min_size(pos2(x, line.center().y - 15.0), vec2(width, 30.0))
         };
-        let settings = button();
-        let mixer = button();
-        let deafen = button();
-        let mic = button();
-        if widgets::icon_button(ui, theme, settings, glyph::SETTINGS, 19.0, "Configurações").clicked() {
+        let settings = slot(28.0);
+        let sound_menu = slot(14.0);
+        let deafen = slot(26.0);
+        let mic_menu = slot(14.0);
+        let mic = slot(26.0);
+        let profile = Rect::from_min_max(line.min, pos2(mic.min.x - 2.0, line.max.y));
+        // Na voz, o mixer abre pelo botão do painel; fora dela, pela setinha do som.
+        self.mixer_button = Some(dock_mixer.unwrap_or(sound_menu));
+        (self.mic_button, self.sound_button) = (Some(mic_menu), Some(sound_menu));
+        if widgets::icon_button(ui, theme, settings, glyph::SETTINGS, 16.0, "Configurações").clicked() {
             self.actions.push(Action::OpenSettings);
-        }
-        self.mixer_button = Some(mixer);
-        if widgets::icon_button(ui, theme, mixer, glyph::MIXER, 19.0, "Mixer: voz, transmissões e sons do app").clicked() {
-            self.actions.push(Action::OpenMixer);
         }
         // Microfone e fone: vermelhos quando desligados (fora da voz também: valem para a próxima vez).
         let danger = solid(theme, "Danger");
+        if widgets::icon_button(ui, theme, sound_menu, glyph::CHEVRON_DOWN, 9.0, "Saída de som e mixer").clicked() {
+            self.actions.push(Action::SoundMenu);
+        }
         let (deafen_tip, deafen_ink) = if model.me.deafened { ("Ligar o som", Some(danger)) } else { ("Desligar o som de todo mundo", None) };
-        if widgets::icon_button_ink(ui, theme, deafen, glyph::HEADPHONES, 19.0, deafen_tip, deafen_ink).clicked() {
+        if widgets::icon_button_ink(ui, theme, deafen, glyph::HEADPHONES, 16.0, deafen_tip, deafen_ink).clicked() {
             self.actions.push(Action::ToggleDeafen);
         }
+        if widgets::icon_button(ui, theme, mic_menu, glyph::CHEVRON_DOWN, 9.0, "Escolher o microfone").clicked() {
+            self.actions.push(Action::MicMenu);
+        }
         let (mic_glyph, mic_tip, mic_ink) = if model.me.muted { (glyph::MIC_OFF, "Ligar o microfone", Some(danger)) } else { (glyph::MIC, "Desligar o microfone", None) };
-        if widgets::icon_button_ink(ui, theme, mic, mic_glyph, 19.0, mic_tip, mic_ink).clicked() {
+        if widgets::icon_button_ink(ui, theme, mic, mic_glyph, 16.0, mic_tip, mic_ink).clicked() {
             self.actions.push(Action::ToggleMute);
         }
         let response = ui.interact(profile, ui.scope_id().with("perfil"), Sense::click()).hint("Escolher o status, trocar o nome e a foto");
         if response.hovered() {
             ui.painter().rect_filled(profile, 6.0, solid(theme, "SurfaceHover"));
         }
-        let face = Rect::from_min_size(pos2(profile.min.x + 2.0, profile.center().y - 20.0), vec2(40.0, 40.0));
+        let face = Rect::from_min_size(pos2(profile.min.x + 2.0, profile.center().y - 18.0), vec2(36.0, 36.0));
         let photo = self.gradients.photo("eu");
         avatar::paint(ui.painter(), &mut self.gradients, face, &Avatar { name: &model.me.name, palette: model.me.palette, photo, font_size: 15.5 });
         avatar::status_dot(ui.painter(), theme, face, model.me.status, "SurfaceSunken", 13.0, 2.5);
-        let text_x = face.max.x + 10.0;
-        let max_w = profile.max.x - 4.0 - text_x;
-        widgets::raw_trimmed(ui, pos2(text_x, profile.center().y - 19.0), &model.me.name, font(15.0, Weight::Bold), solid(theme, "Text"), max_w);
+        let text_x = face.max.x + 8.0;
+        let max_w = profile.max.x - 2.0 - text_x;
+        widgets::raw_trimmed(ui, pos2(text_x, profile.center().y - 18.0), &model.me.name, font(14.0, Weight::Bold), solid(theme, "Text"), max_w);
         widgets::text_trimmed(ui, pos2(text_x, profile.center().y + 2.0), &model.me.status_text, font(12.5, Weight::Regular), solid(theme, "TextSubtle"), max_w);
         if response.clicked() {
             self.actions.push(Action::EditProfile);
@@ -549,9 +596,9 @@ impl Shell {
     }
 }
 
-/// O seu cartão, embaixo à esquerda: a linha da foto e do nome, e a dos botões.
+/// O seu cartão, embaixo à esquerda: uma linha só.
 const PROFILE: f32 = 46.0;
-const BUTTONS: f32 = 36.0;
+const LIVE_BANNER: f32 = 44.0;
 
 /// O que aconteceu com a divisa de uma coluna.
 enum Grip {

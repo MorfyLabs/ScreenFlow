@@ -67,7 +67,21 @@ impl Picker {
 
 impl App {
     /// Abre a janela para escolher o que vai antes de entrar ao vivo.
+    /// O botão Transmitir do Início: para o app todo, com senha se quiser.
+    pub(in crate::app) fn broadcast_to_everyone(&mut self, ctx: &Context) {
+        self.open_picker(ctx, StreamMode::Screen);
+        if let Some(picker) = &mut self.transmit.picker {
+            picker.view.password = Some(self.store.current.pin.clone().unwrap_or_default());
+            picker.view.camera_with = Some(self.store.current.camera_with_screen);
+            self.transmit.public_next = true;
+        }
+        if self.store.current.camera_with_screen {
+            self.load_cameras();
+        }
+    }
+
     pub(in crate::app) fn open_picker(&mut self, _ctx: &Context, mode: StreamMode) {
+        self.transmit.public_next = false;
         if self.transmit.picker.is_some() || self.transmit.starting {
             return;
         }
@@ -205,6 +219,14 @@ impl App {
         let Some(picker) = self.transmit.picker.take() else { return };
         let (view, sound) = (&picker.view, picker.sound());
         let settings = &mut self.store.current;
+        if let Some(password) = &view.password {
+            let password = password.trim();
+            settings.pin = (!password.is_empty()).then(|| password.to_owned());
+            self.transmit.pin_from(&settings.pin);
+        }
+        if let Some(with) = view.camera_with {
+            settings.camera_with_screen = with;
+        }
         match view.mode {
             StreamMode::AudioOnly => settings.party_app = sound.only_app,
             StreamMode::Camera => {

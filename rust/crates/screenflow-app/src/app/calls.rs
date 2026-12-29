@@ -55,6 +55,17 @@ impl App {
                 self.open_menu(ctx, menu);
             }
             CallAction::Focus(focus) => self.model.call.focus = focus,
+            CallAction::LayoutMenu => self.model.call.layout_menu ^= true,
+            CallAction::Layout(layout) => {
+                (self.model.call.layout, self.model.call.layout_menu) = (layout, false);
+                self.store.current.theater_layout = layout as i32;
+                self.save("o layout do teatro");
+            }
+            CallAction::Theater(on) => {
+                self.model.call.layout_menu = false;
+                self.model.call.layout = crate::pages::call::Layout::from_number(self.store.current.theater_layout);
+                (self.model.call.theater, self.model.call.pointer_moved) = (on, 0.0);
+            }
             CallAction::Send(text) => match self.rooms.active_mut().send(&text, None, None) {
                 Ok(()) => self.model.call.draft.clear(),
                 Err(_) => self.toasts.push(ToastKind::Warning, "Não deu para mandar agora: confira se a sala da rede está ligada."),
