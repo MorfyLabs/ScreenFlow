@@ -4,7 +4,7 @@
 //! dar os mesmos floats (hash FNV-1a) e o mesmo número de vezes que o limitador agiu. Os avisos usam seno: no Windows a
 //! libm é outra e os floats podem diferir no último bit, então lá só a contagem é conferida.
 
-use screenflow_media::voice_mix::{VoiceCue, VoiceMix};
+use screenflow_media::voice_mix::VoiceMix;
 use std::time::Duration;
 
 fn n<T: std::str::FromStr>(s: &str) -> T
@@ -32,6 +32,25 @@ fn fnv(values: &[f32]) -> String {
         }
     }
     format!("{hash:016x}")
+}
+
+/// Os avisos da 1.8.5 (entrou, saiu, mudo, voltou). Os de hoje são outros; os vetores continuam valendo para o mixer.
+fn old_cue(index: usize) -> Vec<f32> {
+    let notes: [(f64, i32); 2] = [[(587.33, 85), (880.00, 140)], [(880.00, 85), (587.33, 140)], [(523.25, 70), (392.00, 90)], [(392.00, 70), (523.25, 90)]][index];
+    let amplitude = if index >= 2 { 0.12 } else { 0.16 };
+    let mut out = Vec::new();
+    for (hz, ms) in notes {
+        let count = ms * 48;
+        for i in 0..count {
+            let t = f64::from(i) / 48_000.0;
+            let attack = (f64::from(i) / (48_000.0 * 0.006)).min(1.0);
+            let release = (f64::from(count - i) / (48_000.0 * 0.03)).min(1.0);
+            let tone = (2.0 * std::f64::consts::PI * hz * t).sin() + 0.25 * (4.0 * std::f64::consts::PI * hz * t).sin();
+            let value = (tone * amplitude * attack * release) as f32;
+            out.extend([value, value]);
+        }
+    }
+    out
 }
 
 #[test]
@@ -66,7 +85,7 @@ fn voice_output_mix_matches_csharp() {
                     .collect();
                 streams[n::<usize>(p[1])].lock().unwrap().write(&samples, now);
             }
-            "cue" => mix.as_mut().unwrap().play([VoiceCue::Join, VoiceCue::Leave, VoiceCue::Mute, VoiceCue::Unmute][n::<usize>(p[1])]),
+            "cue" => mix.as_mut().unwrap().play_samples(old_cue(n::<usize>(p[1]))),
             "deaf" => mix.as_mut().unwrap().set_deafened(p[1] == "1"),
             "vol" => mix.as_mut().unwrap().set_volume(f(p[1])),
             "bus" => mix.as_mut().unwrap().set_bus_gains(f(p[1]), f(p[2])),
