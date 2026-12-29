@@ -1,6 +1,5 @@
 //! O que a tela "Transmissão" mostra, montado a cada quadro em que ela está aberta.
 
-use crate::room::server::Server;
 use screenflow_room::governance::permission;
 use super::super::App;
 use super::{EFFECTS, Live, camera_qualities};
@@ -158,19 +157,17 @@ impl App {
             };
             (settings.transmit_via_server, text)
         });
-        let choices: Vec<&Server> = self.rooms.scopes().collect();
-        let scope = choices.iter().position(|server| server.id() == settings.transmit_server);
-        let mut options = vec!["Qualquer pessoa que alcançar o seu IP".to_owned()];
-        options.extend(choices.iter().map(|server| format!("Só quem está em {}", server.title())));
-        v.audience_hint = match scope.map(|index| choices[index]) {
-            None => "Aparece em Assistir para quem está na mesma rede (Radmin VPN, Tailscale) ou nos seus servidores.".into(),
+        // Sem escolha: na voz de um servidor assistem os membros dele; fora, todo mundo (como em `start_broadcast`).
+        let server = self.rooms.voice_server().filter(|server| server.space().is_some());
+        v.in_server = server.is_some();
+        v.audience_hint = match server {
+            None => "Para todo mundo: aparece em Assistir para quem está na mesma rede (Radmin VPN, Tailscale) ou nos seus servidores.".into(),
             Some(server) if server.can(permission::STREAM) => format!(
-                "Só quem está em {} vê e consegue assistir (o ScreenFlow confere a chave do servidor e quem é a pessoa). Sem PIN nem aprovação, e cifrada quando passa pelo servidor ScreenFlow.",
+                "Só quem está em {} vê e consegue assistir (o ScreenFlow confere a chave do servidor e quem é a pessoa). Cifrada quando passa pelo servidor ScreenFlow.",
                 server.title()
             ),
             Some(server) => format!("Os cargos de {} não deixam você transmitir nele.", server.title()),
         };
-        v.audience = Choice { options, selected: scope.map_or(0, |index| index + 1) };
         v.approve = settings.approve_each_viewer;
         v.viewer_controls = settings.viewer_controls;
 

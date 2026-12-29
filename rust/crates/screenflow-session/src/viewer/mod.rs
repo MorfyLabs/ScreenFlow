@@ -286,6 +286,8 @@ pub(crate) struct Inner {
     state: Mutex<(ConnectionState, String)>,
     host_name: Mutex<String>,
     pin: Mutex<Option<String>>,
+    /// A senha que já abriu o vídeo: vale nas reconexões, sem perguntar de novo.
+    unlocked: Mutex<Option<screenflow_security::frame_seal::FrameSeal>>,
     last_worked: Mutex<Option<Ipv4Addr>>,
     legacy_accepted: AtomicBool,
     expected_host_key: Mutex<Option<Vec<u8>>>,
@@ -447,6 +449,7 @@ impl ViewerSession {
         let hooks = Hooks { events, pin_provider, password_provider, host_identity, playback };
         let inner = Arc::new(Inner {
             pin: Mutex::new(options.pin.clone()),
+            unlocked: Mutex::new(None),
             volume: Mutex::new(options.volume.clamp(0.0, 1.0)),
             speaker_id: Mutex::new(options.speaker_id.clone()),
             options,

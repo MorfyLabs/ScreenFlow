@@ -82,7 +82,7 @@ enum End {
     Switching(StreamMode),
 }
 
-/// O servidor escolhido em "Quem pode assistir".
+/// O servidor de quem é a transmissão.
 struct Scope {
     id: Uuid,
     access: String,
@@ -217,6 +217,11 @@ impl Transmit {
 
     pub(super) fn seal(&self) -> Option<screenflow_security::frame_seal::FrameSeal> {
         self.live.as_ref().and_then(|live| live.session.options().seal.clone())
+    }
+
+    /// Está no ar para um público diferente de `wanted`.
+    fn changes_audience(&self, wanted: Option<Uuid>) -> bool {
+        self.live.as_ref().is_some_and(|live| live.only_for != wanted)
     }
 
     pub(super) fn is_live(&self) -> bool {
@@ -487,11 +492,11 @@ impl App {
         // Na voz de um servidor, a transmissão é dele, sem precisar escolher nada.
         let in_server = self.rooms.voice_server().filter(|server| server.space().is_some()).and_then(|server| server.id());
         let public = std::mem::take(&mut self.transmit.public_next);
-        let scope = match in_server.or(self.store.current.transmit_server).filter(|_| !public).map(|id| self.rooms.scopes().find(|server| server.id() == Some(id))) {
+        let scope = match in_server.filter(|_| !public).map(|id| self.rooms.scopes().find(|server| server.id() == Some(id))) {
             None => None,
             Some(server) => match server.filter(|server| server.space().is_some_and(|space| space.info.connected)) {
                 None => {
-                    return self.transmit_error("O servidor escolhido em \"Quem pode assistir\" não está conectado. Conecte ele no chat ou escolha outra opção.");
+                    return self.transmit_error("O servidor da sua call não está conectado. Conecte ele no chat e tente de novo.");
                 }
                 Some(server) if !server.can(permission::STREAM) => {
                     let problem = format!("Os cargos de {} não deixam você transmitir nele. Peça para o dono ou para quem cuida dos cargos.", server.title());
@@ -499,7 +504,7 @@ impl App {
                 }
                 Some(server) => match (server.id(), server.stream_access(self.rooms.self_id()), server.viewer_check()) {
                     (Some(id), Some(access), Some(check)) => Some(Scope { id, access, check }),
-                    _ => return self.transmit_error("O servidor escolhido em \"Quem pode assistir\" não está conectado. Conecte ele no chat ou escolha outra opção."),
+                    _ => return self.transmit_error("O servidor da sua call não está conectado. Conecte ele no chat e tente de novo."),
                 },
             },
         };
@@ -818,8 +823,16 @@ impl App {
 
     // ───────────────────────── Encerrar e trocar ─────────────────────────
 
+    /// O servidor para o qual uma transmissão começada agora vai (nada: para todo mundo).
+    fn wanted_server(&self) -> Option<Uuid> {
+        let in_server = self.rooms.voice_server().filter(|server| server.space().is_some()).and_then(|server| server.id());
+        in_server.filter(|_| !self.transmit.public_next)
+    }
+
     fn end_broadcast(&mut self, ctx: &Context, end: End) {
         let Some(live) = self.transmit.live.take() else { return };
+        // Trocar de modo não muda quem assiste.
+        let public = live.only_for.is_none();
         let session = self.take_down(ctx, live, end);
         self.jobs.run("encerrar a transmissão", move || session.stop(), move |app, ctx, ()| {
             if let End::Switching(mode) = end {
@@ -831,6 +844,7 @@ impl App {
                     app.transmit.state = "Transmissão encerrada.".into();
                     return;
                 }
+                app.transmit.public_next = public;
                 app.start_broadcast(ctx);
                 if !app.transmit.starting {
                     app.toasts.push(
@@ -1030,11 +1044,6 @@ impl App {
                 return;
             }
             Do::ViaServer(on) => settings.transmit_via_server = on,
-            // Só para quem está num servidor: entra com a etapa dos servidores.
-            Do::Audience(index) => {
-                let chosen = index.checked_sub(1).and_then(|index| self.rooms.scopes().nth(index)).and_then(|server| server.id());
-                self.store.current.transmit_server = chosen;
-            }
             Do::Approve(on) => settings.approve_each_viewer = on,
             Do::Pin => {
                 let pin = self.transmit.view.pin.trim().to_owned();
