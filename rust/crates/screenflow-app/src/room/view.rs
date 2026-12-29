@@ -25,6 +25,7 @@ pub const NETWORK_ROOM: &str = "rede";
 pub fn fill(rooms: &RoomService, settings: &AppSettings, clock: &Clock, model: &mut Model) {
     let server = rooms.active();
     model.me = me(rooms, settings);
+    (model.me.live, model.chat.live) = (rooms.on_air().live, rooms.on_air().live);
     // A sala da rede só aparece enquanto não há nenhum servidor.
     model.servers = if rooms.spaces().is_empty() {
         vec![rail_server(server, true)]
@@ -48,6 +49,7 @@ fn me(rooms: &RoomService, settings: &AppSettings) -> Me {
         status_text: if custom.is_empty() { rooms.status().label().into() } else { custom },
         muted: rooms.microphone_off(),
         deafened: rooms.deafened(),
+        live: false,
     }
 }
 

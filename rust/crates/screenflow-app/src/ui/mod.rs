@@ -1,5 +1,6 @@
 //! O desenho das telas em egui: cores, degradês, fontes e o estilo base dos controles.
 
+pub mod live_banner;
 pub mod app_icon;
 pub mod avatar;
 pub mod dialog;

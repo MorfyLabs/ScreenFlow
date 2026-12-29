@@ -102,11 +102,13 @@ pub struct Me {
     pub status_text: String,
     pub muted: bool,
     pub deafened: bool,
+    /// Você está transmitindo agora.
+    pub live: bool,
 }
 
 impl Default for Me {
     fn default() -> Self {
-        Me { name: String::new(), palette: 0, status: Status::Online, status_text: "Disponível".into(), muted: false, deafened: false }
+        Me { name: String::new(), palette: 0, status: Status::Online, status_text: "Disponível".into(), muted: false, deafened: false, live: false }
     }
 }
 
@@ -202,6 +204,8 @@ pub struct Model {
     pub notices: crate::pages::notices::NoticesPanel,
     /// O mixer rápido do botão embaixo da coluna.
     pub quick_mixer: crate::pages::quick_mixer::QuickMixer,
+    /// Os menus das setinhas do microfone e do fone.
+    pub device_menu: crate::pages::device_menu::DeviceMenu,
     /// A janela de Configurações (fechada até o botão da engrenagem).
     pub settings: crate::pages::settings::SettingsView,
     pub columns: Columns,
@@ -231,6 +235,8 @@ impl Model {
 /// A conversa aberta (`ConversationCard`) e a coluna dos membros (`PeopleCard`).
 #[derive(Clone, Debug, Default)]
 pub struct ChatView {
+    /// Você está transmitindo: o aviso no topo da lista de membros.
+    pub live: bool,
     /// Qual conversa é esta (o servidor e o canal, ou a pessoa): trocar de conversa vai para a última mensagem.
     pub key: String,
     /// O nome do canal ("geral") ou da pessoa.

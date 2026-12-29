@@ -41,6 +41,8 @@ pub enum Action {
     /// As setinhas: escolher o microfone ou a saída de som.
     MicMenu,
     SoundMenu,
+    /// O Parar do aviso de que você está transmitindo.
+    StopLive,
     EditProfile,
     Channel(ChannelAction),
     Dock(DockAction),
@@ -60,6 +62,11 @@ pub struct Shell {
     pub bell: Option<Rect>,
     /// Onde ficou o botão do mixer no último quadro (o mixer rápido abre à direita).
     pub mixer_button: Option<Rect>,
+    /// As setinhas do seu cartão (os menus abrem em cima delas).
+    pub mic_button: Option<Rect>,
+    /// A lista de membros apareceu no último quadro (o aviso de transmissão fica nela).
+    people_shown: bool,
+    pub sound_button: Option<Rect>,
 }
 
 impl Shell {
@@ -67,7 +74,7 @@ impl Shell {
     pub fn new(ctx: &Context, theme: Theme, icons: Option<Vec<u8>>) -> Self {
         ctx.set_fonts(fonts::definitions(icons));
         ui::apply_style(ctx, &theme);
-        Shell { theme, gradients: Gradients::default(), logos: Logos::default(), actions: Vec::new(), sticker_item: None, bell: None, mixer_button: None }
+        Shell { theme, gradients: Gradients::default(), logos: Logos::default(), actions: Vec::new(), sticker_item: None, bell: None, mixer_button: None, mic_button: None, sound_button: None, people_shown: false }
     }
 
     /// Troca a foto de alguém nas telas ("eu" é a sua).
@@ -127,6 +134,7 @@ impl Shell {
             let blocked = model.is_blocked();
             let place = model.center();
             let people = !blocked && matches!(place, Center::Direct | Center::Channel) && model.columns.shows_people(body.width(), place == Center::Direct);
+            self.people_shown = people && place == Center::Channel;
             let (left_width, people_width) = model.columns.widths(body.width(), people);
             (model.chat.people_width, model.direct_chat.people_width) = (people_width, people_width);
             let left = Rect::from_min_size(rest.min, vec2(if blocked { 0.0 } else { left_width }, rest.height()));
@@ -359,7 +367,8 @@ impl Shell {
         let theme = &theme;
         ui.painter().rect_filled(rect, 0.0, solid(theme, "PanelGlass"));
         let voice_height = if model.voice.is_some() { channels::VOICE_DOCK_HEIGHT } else { 0.0 };
-        let dock_height = 1.0 + 8.0 + voice_height + PROFILE + 8.0;
+        let live_height = if self.banner(model) { LIVE_BANNER } else { 0.0 };
+        let dock_height = 1.0 + 8.0 + live_height + voice_height + PROFILE + 8.0;
         let dock = Rect::from_min_max(pos2(rect.min.x, rect.max.y - dock_height), rect.max);
         let list = Rect::from_min_max(rect.min, pos2(rect.max.x, dock.min.y));
         if model.showing_direct {
@@ -496,12 +505,24 @@ impl Shell {
         self.actions.extend(clicked);
     }
 
+    /// O aviso vai em cima do seu cartão quando a lista de membros (que também o mostra) não está na tela.
+    fn banner(&self, model: &Model) -> bool {
+        model.me.live && !self.people_shown
+    }
+
     fn user_dock(&mut self, ui: &mut Ui, rect: Rect, model: &Model) {
         let theme = self.theme.clone();
         let theme = &theme;
         ui.painter().rect_filled(rect, 0.0, solid(theme, "SurfaceSunken"));
         widgets::divider(ui, theme, Rect::from_min_size(rect.min, vec2(rect.width(), 1.0)));
         let mut inner = Rect::from_min_max(rect.min + vec2(8.0, 9.0), rect.max - vec2(8.0, 8.0));
+        if self.banner(model) {
+            let area = Rect::from_min_size(inner.min, vec2(inner.width(), LIVE_BANNER - 8.0));
+            if crate::ui::live_banner::show(ui, theme, &mut self.gradients, area) {
+                self.actions.push(Action::StopLive);
+            }
+            inner.min.y += LIVE_BANNER;
+        }
         let mut dock_mixer = None;
         if let Some(voice) = &model.voice {
             let area = Rect::from_min_size(inner.min, vec2(inner.width(), channels::VOICE_DOCK_HEIGHT - 8.0));
@@ -525,6 +546,7 @@ impl Shell {
         let profile = Rect::from_min_max(line.min, pos2(mic.min.x - 2.0, line.max.y));
         // Na voz, o mixer abre pelo botão do painel; fora dela, pela setinha do som.
         self.mixer_button = Some(dock_mixer.unwrap_or(sound_menu));
+        (self.mic_button, self.sound_button) = (Some(mic_menu), Some(sound_menu));
         if widgets::icon_button(ui, theme, settings, glyph::SETTINGS, 16.0, "Configurações").clicked() {
             self.actions.push(Action::OpenSettings);
         }
@@ -569,6 +591,7 @@ impl Shell {
 
 /// O seu cartão, embaixo à esquerda: uma linha só.
 const PROFILE: f32 = 46.0;
+const LIVE_BANNER: f32 = 44.0;
 
 /// O que aconteceu com a divisa de uma coluna.
 enum Grip {

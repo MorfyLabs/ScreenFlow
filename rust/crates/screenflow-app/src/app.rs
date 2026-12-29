@@ -481,6 +481,7 @@ impl App {
         self.model.notifications_unread = self.center.unread_count().max(0) as u32;
         self.show_notices(ui, &ctx);
         self.show_mixer(ui, &ctx);
+        self.show_device_menu(ui, &ctx);
         if self.model.stickers.open {
             // Com um menu ou uma pergunta por cima, clicar fora não fecha o painel.
             self.model.stickers.held = self.menu.is_some() || !self.asks.is_empty() || !self.windows.is_empty();
@@ -970,6 +971,7 @@ impl App {
             Action::ToggleDeafen => self.rooms.set_deafened(&mut self.store, !self.rooms.deafened()),
             Action::MicMenu => self.device_menu(ctx, true),
             Action::SoundMenu => self.device_menu(ctx, false),
+            Action::StopLive => self.stop_broadcast(ctx),
             Action::Channel(action) => self.channel_action(ctx, action),
             Action::Dock(action) => self.dock_action(ctx, action),
             Action::ServerMenu(id) => self.server_menu(ctx, id.parse().ok()),
