@@ -2,7 +2,7 @@
 ; configurações (que ficam em {localappdata}\ScreenFlow e não são tocadas).
 #define MyAppName "ScreenFlow"
 #ifndef MyAppVersion
-  #define MyAppVersion "2.2.0"
+  #define MyAppVersion "2.2.1"
 #endif
 #define MyAppPublisher "KaykyFerro"
 #define MyAppExeName "ScreenFlow.exe"

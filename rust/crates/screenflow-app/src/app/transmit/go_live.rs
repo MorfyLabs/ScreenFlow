@@ -243,6 +243,10 @@ impl App {
                 (settings.audio_enabled, settings.stream_audio_app) = (sound.on, sound.only_app);
             }
         }
+        // Servidor e "todo mundo" são transmissões separadas, e só uma por vez: mudar de público encerra a que está no ar.
+        if self.transmit.changes_audience(self.wanted_server()) {
+            self.stop_broadcast(ctx);
+        }
         if self.transmit.is_live() {
             self.switch_broadcast(ctx, picker.view.mode);
         } else {

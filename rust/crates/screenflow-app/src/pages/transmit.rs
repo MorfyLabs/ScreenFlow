@@ -166,7 +166,8 @@ pub struct TransmitView {
     pub networks: Choice,
     /// Transmitir também pelo servidor: ligado, e a explicação.
     pub server: Option<(bool, String)>,
-    pub audience: Choice,
+    /// A transmissão é de um servidor: sem senha nem aprovação.
+    pub in_server: bool,
     pub audience_hint: String,
     pub approve: bool,
     pub pin: String,
@@ -222,7 +223,6 @@ pub enum TransmitAction {
     RefreshNetworks,
     Network(usize),
     ViaServer(bool),
-    Audience(usize),
     Approve(bool),
     Pin,
     ViewerControls(bool),
@@ -641,26 +641,24 @@ impl Page<'_> {
                         form::caption(ui, theme, hint, 0.0);
                     });
                 }
-                form::label(ui, theme, "Quem pode assistir");
-                if let Some(i) = form::combo(ui, theme, "tx-publico", view.audience.selected, &view.audience.options) {
-                    self.act(Do::Audience(i));
-                }
-                ui.add_space(6.0);
                 form::caption(ui, theme, &view.audience_hint, form::FIELD_GAP);
-                self.switch(ui, view.approve, "Aprovar cada pessoa antes de entrar", Do::Approve);
-                form::label(ui, theme, "PIN (opcional)");
-                if form::text_field(ui, theme, &mut view.pin, "Sem PIN", 8.0).changed() {
-                    if view.pin.chars().count() > 32 {
-                        view.pin = view.pin.chars().take(32).collect();
+                // Senha e aprovação são só fora de um servidor: nele entram os membros.
+                if !view.in_server {
+                    self.switch(ui, view.approve, "Aprovar cada pessoa antes de entrar", Do::Approve);
+                    form::label(ui, theme, "PIN (opcional)");
+                    if form::text_field(ui, theme, &mut view.pin, "Sem PIN", 8.0).changed() {
+                        if view.pin.chars().count() > 32 {
+                            view.pin = view.pin.chars().take(32).collect();
+                        }
+                        self.act(Do::Pin);
                     }
-                    self.act(Do::Pin);
+                    let hint = if view.server.as_ref().is_some_and(|(on, _)| *on) {
+                        "Qualquer pessoa na mesma rede (Radmin VPN ou Tailscale) alcança o seu IP. O PIN e a aprovação valem para quem entra direto no seu IP; pelo servidor, vale a senha do servidor."
+                    } else {
+                        "Qualquer pessoa na mesma rede (Radmin VPN ou Tailscale) alcança o seu IP. Use PIN ou aprovação para controlar quem entra."
+                    };
+                    form::caption(ui, theme, hint, form::FIELD_GAP);
                 }
-                let hint = if view.server.as_ref().is_some_and(|(on, _)| *on) {
-                    "Qualquer pessoa na mesma rede (Radmin VPN ou Tailscale) alcança o seu IP. O PIN e a aprovação valem para quem entra direto no seu IP; pelo servidor, vale a senha do servidor."
-                } else {
-                    "Qualquer pessoa na mesma rede (Radmin VPN ou Tailscale) alcança o seu IP. Use PIN ou aprovação para controlar quem entra."
-                };
-                form::caption(ui, theme, hint, form::FIELD_GAP);
             });
             self.switch(ui, view.viewer_controls, "Quem assiste pode mexer nos controles", Do::ViewerControls);
             form::caption(

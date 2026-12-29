@@ -165,7 +165,8 @@ impl Active {
         let ipv6 = udp.local_addr().is_ok_and(|a| a.is_ipv6());
         // A chave do servidor ou, direto no host, a do PIN que já foi digitado.
         let typed = lock(&inner.pin).clone().filter(|pin| !pin.is_empty() && !inner.options.via_server);
-        let seal = inner.options.seal.clone().or_else(|| typed.as_deref().map(FrameSeal::from_password));
+        let unlocked = lock(&inner.unlocked).clone();
+        let seal = unlocked.or_else(|| inner.options.seal.clone()).or_else(|| typed.as_deref().map(FrameSeal::from_password));
         Arc::new(Self {
             inner,
             conn,
@@ -499,6 +500,7 @@ impl Active {
                 while let Some(password) = me.inner.hooks.password_provider.as_ref().and_then(|ask| ask(wrong)) {
                     let seal = FrameSeal::from_password(&password);
                     if FrameSeal::open(Some(&seal), &sample).is_some() {
+                        *lock(&me.inner.unlocked) = Some(seal.clone());
                         *lock(&me.seal) = Some(seal);
                         me.unlocking.store(false, Ordering::SeqCst);
                         me.request_keyframe("senha certa", video_track::MAIN);
