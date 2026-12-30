@@ -106,6 +106,23 @@ fn rooms_see_each_other_chat_with_acks_and_say_goodbye() {
     assert_eq!(bia.count(|e| matches!(e, RoomEvent::PeerLeft(p) if p.id == ana_id)), 1);
 }
 
+/// Sem a marca "só para membros" quem assiste não monta a chave do servidor e o programa pede uma senha que não existe.
+#[test]
+fn members_only_stream_is_announced_as_such() {
+    let ana = Room::open("Ana", |_| {});
+    let bia = Room::open("Bia", |_| {});
+    ana.link(&bia);
+    wait_until("as duas se verem", Duration::from_secs(5), || bia.sees(&ana));
+    let seen = || bia.room.peers().into_iter().find(|p| p.id == ana.room.self_id()).map(|p| (p.presence.live(), p.presence.members_only()));
+    let mut local = ana.room.local();
+    (local.live, local.members_only) = (true, true);
+    ana.room.update_local(local.clone());
+    wait_until("a marca chegar", Duration::from_secs(5), || seen() == Some((true, true)));
+    local.members_only = false;
+    ana.room.update_local(local);
+    wait_until("a marca sair", Duration::from_secs(5), || seen() == Some((true, false)));
+}
+
 #[test]
 fn newcomer_gets_the_recent_history() {
     let ana = Room::open("Ana", |_| {});
