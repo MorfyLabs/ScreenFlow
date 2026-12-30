@@ -8,14 +8,11 @@ use crate::theme::{Theme, tokens};
 use crate::ui::fonts::{Weight, font, icon};
 use crate::ui::form::{self, Tile};
 use crate::ui::paint::{Gradients, color};
-use crate::ui::widgets::{self, BoxStyle, Lines, Wrap, solid};
-use egui::{Align2, Color32, Key, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, UiBuilder, Vec2, pos2, vec2};
+use crate::ui::widgets::{self, Lines, Wrap, solid};
+use egui::{Align2, Color32, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, UiBuilder, Vec2, pos2, vec2};
 use screenflow_media::audio::MUSIC_BITRATES;
 use screenflow_media::quality::{FRAME_RATES, Resolution, tier_label};
 use screenflow_media::stream_mode::StreamMode;
-
-/// Quantos endereços recentes aparecem.
-const RECENT: usize = 4;
 
 /// Um cartão de "Ambiente local".
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -50,16 +47,12 @@ pub struct OverviewView {
     /// "Ao vivo · 2 pessoas" (nada: não está transmitindo).
     pub live: Option<String>,
     pub cameras: Vec<String>,
-    pub address: String,
-    pub recent: Vec<String>,
     pub monitor: Fact,
     pub gpu: Fact,
     /// O nome inteiro da placa e o driver.
     pub gpu_tip: String,
     pub network: Fact,
     pub network_on: bool,
-    pub progress: Option<f64>,
-    pub network_button: Option<&'static str>,
 }
 
 /// O que foi pedido na Visão geral.
@@ -68,49 +61,30 @@ pub enum OverviewAction {
     /// O modo mudou (a câmera precisa ser procurada).
     Mode(StreamMode),
     Start,
-    Connect(String),
-    Radmin,
 }
 
 pub fn page(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, images: &mut Images, view: &mut OverviewView) -> Vec<SettingsAction> {
     let mut actions = Vec::new();
-    let subtitle = "Compartilhe a tela, a câmera ou o som do PC com quem está na sua rede Radmin, ou entre na transmissão de alguém.";
+    let subtitle = "Compartilhe a tela, a câmera ou o som do PC com a sua turma, ou entre na transmissão de alguém.";
     form::page_title(ui, theme, "Visão geral", subtitle);
     let width = ui.available_width();
-    let top = ui.cursor().min;
-    let side = ((width - 22.0) / 2.65).max(320.0);
-    // Janela estreita: um cartão embaixo do outro (lado a lado, o texto do primeiro vazava).
-    let column = width - 22.0 - side < 440.0;
-    let (main, side) = if column { (width, width) } else { (width - 22.0 - side, side) };
-
+    let main = width;
     let texts = Hero::of(view.picked.mode);
     let text = Lines::new(ui, texts.text, Wrap::left((main - 60.0).min(380.0), font(14.5, Weight::Regular), color(0xFFC8D3EC), 22.0));
     let stacked = main - 60.0 < 470.0;
     let hero_height = 26.0 + 44.0 + 22.0 + 36.0 + 6.0 + text.height() + 22.0 + 65.0 + 18.0 + if stacked { 52.0 } else { 26.0 } + 18.0 + 46.0 + 28.0;
-    let about = "Digite o IP do Radmin de quem está transmitindo (26.x.x.x). Tela, câmera ou festa de música: o app descobre sozinho.";
-    let about = Lines::new(ui, about, Wrap::left(side - 54.0, font(tokens::FONT_SIZE_BODY, Weight::Regular), solid(theme, "TextMuted"), 21.0));
-    let chips = place_chips(ui, &view.recent, side - 54.0);
-    let recents = chips.last().map_or(0.0, |(_, r)| 18.0 + 17.0 + 8.0 + r.max.y);
-    let connect_height = 27.0 + 44.0 + 20.0 + 30.0 + 8.0 + about.height() + 22.0 + 16.0 + 8.0 + 46.0 + 12.0 + 46.0 + recents + 27.0;
-    let height = hero_height.max(connect_height).max(404.0);
-    let (first, second) = if column { (hero_height, connect_height) } else { (height, height) };
-    let total = if column { first + 22.0 + second } else { height };
-    let (row, _) = ui.allocate_exact_size(vec2(width, total), Sense::hover());
+    let (row, _) = ui.allocate_exact_size(vec2(width, hero_height.max(404.0)), Sense::hover());
 
-    let hero = Rect::from_min_size(row.min, vec2(main, first));
+    let hero = Rect::from_min_size(row.min, row.size());
     let tint = if view.picked.mode == StreamMode::Screen { 0.0 } else { 0.3 };
     images.hero(ui, theme, gradients, hero, tint, true);
     let mut child = ui.new_child(UiBuilder::new().id_salt("compartilhar").max_rect(hero));
     start_card(&mut child, theme, gradients, hero, (&texts, text, stacked), view, &mut actions);
 
-    let corner = if column { pos2(hero.min.x, hero.max.y + 22.0) } else { pos2(hero.max.x + 22.0, top.y) };
-    let card = Rect::from_min_size(corner, vec2(side, second));
-    connect_card(ui, theme, card, about, &chips, view, &mut actions);
-
     ui.add_space(34.0);
     form::paragraph(ui, "Ambiente local", font(19.0, Weight::SemiBold), solid(theme, "Text"), 26.0);
     ui.add_space(16.0);
-    environment(ui, theme, gradients, view, &mut actions);
+    environment(ui, theme, view);
     actions
 }
 
@@ -127,7 +101,7 @@ impl Hero {
             StreamMode::AudioOnly => Hero { title: "Festa de música", text: "Toque qualquer música no PC e todo mundo ouve junto, sem vídeo e com som de alta qualidade.", glyph: "\u{E8D6}" },
             StreamMode::Screen => Hero {
                 title: "Compartilhar tela",
-                text: "Escolha a qualidade e inicie. O som do PC e a sua câmera podem ir junto. Quem estiver na sua rede Radmin entra com o seu IP.",
+                text: "Escolha a qualidade e inicie. O som do PC e a sua câmera podem ir junto. Quem está nos seus servidores assiste por eles.",
                 glyph: "\u{E7F4}",
             },
         }
@@ -271,82 +245,14 @@ fn choice(ui: &mut Ui, theme: &Theme, rect: Rect, (title, id): (&str, &str), val
     }
 }
 
-/// Onde fica cada endereço recente, a partir de zero.
-fn place_chips(ui: &Ui, recent: &[String], width: f32) -> Vec<(String, Rect)> {
-    let (mut x, mut y) = (0.0, 0.0);
-    recent
-        .iter()
-        .take(RECENT)
-        .map(|host| {
-            let w = widgets::text_width(ui, host, egui::FontId::monospace(12.5)) + 26.0;
-            if x > 0.0 && x + w > width {
-                (x, y) = (0.0, y + 38.0);
-            }
-            let r = Rect::from_min_size(pos2(x, y), vec2(w, 30.0));
-            x += w + 8.0;
-            (host.clone(), r)
-        })
-        .collect()
-}
-
-fn chip(ui: &Ui, theme: &Theme, rect: Rect, label: &str, f: egui::FontId) -> egui::Response {
-    let response = widgets::hit(ui, rect);
-    let fill = if response.hovered() { "SurfaceHover" } else { "SurfaceRaised" };
-    ui.painter().rect(rect, rect.height() / 2.0, solid(theme, fill), Stroke::new(1.0, solid(theme, "Border")), StrokeKind::Inside);
-    widgets::text(ui, rect.center(), Align2::CENTER_CENTER, label, f, solid(theme, "TextMuted"));
-    response
-}
-
-fn connect_card(ui: &mut Ui, theme: &Theme, rect: Rect, about: Lines, chips: &[(String, Rect)], view: &mut OverviewView, actions: &mut Vec<SettingsAction>) {
-    ui.painter().rect_filled(rect, tokens::RADIUS_XL, solid(theme, "CardGlass"));
-    widgets::gradient_border(ui, theme, rect, tokens::RADIUS_XL, "CardEdge", 1.0);
-    let left = rect.min.x + 27.0;
-    let width = rect.width() - 54.0;
-    let mut y = rect.min.y + 27.0;
-    form::tile(ui, theme, Rect::from_min_size(pos2(left, y), vec2(44.0, 44.0)), Tile::Violet, "\u{E71B}", 19.0, 12.0);
-    y += 64.0;
-    widgets::text(ui, pos2(left, y + 15.0), Align2::LEFT_CENTER, "Conectar a uma sessão", font(tokens::FONT_SIZE_TITLE, Weight::Display), solid(theme, "Text"));
-    y += 38.0;
-    let height = about.height();
-    about.paint(ui.painter(), pos2(left, y));
-    y += height + 22.0;
-    widgets::text(ui, pos2(left, y), Align2::LEFT_TOP, "IP do anfitrião", font(13.0, Weight::SemiBold), solid(theme, "Text"));
-    y += 24.0;
-    let field = Rect::from_min_size(pos2(left, y), vec2(width, 46.0));
-    let style = BoxStyle { placeholder: "26.x.x.x", font: egui::FontId::monospace(16.0), padding: vec2(14.0, 0.0), password: false };
-    let response = widgets::text_box_styled(ui, theme, field, &mut view.address, &style);
-    let enter = response.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
-    y += 58.0;
-    let button = Rect::from_min_size(pos2(left, y), vec2(width, 46.0));
-    if widgets::button(ui, theme, button, "Conectar  →", 15.0).clicked() || enter {
-        if view.address.trim().is_empty() {
-            response.request_focus();
-        }
-        actions.push(SettingsAction::Overview(OverviewAction::Connect(view.address.trim().to_owned())));
-    }
-    if chips.is_empty() {
-        return;
-    }
-    y += 46.0 + 18.0;
-    widgets::text(ui, pos2(left, y), Align2::LEFT_TOP, "Recentes", font(12.0, Weight::Regular), solid(theme, "TextSubtle"));
-    y += 25.0;
-    for (host, place) in chips {
-        let r = place.translate(vec2(left, y));
-        if chip(ui, theme, r, host, egui::FontId::monospace(12.5)).hint(format!("Conectar em {host}")).clicked() {
-            view.address.clone_from(host);
-            actions.push(SettingsAction::Overview(OverviewAction::Connect(host.clone())));
-        }
-    }
-}
-
-fn environment(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, view: &OverviewView, actions: &mut Vec<SettingsAction>) {
+fn environment(ui: &mut Ui, theme: &Theme, view: &OverviewView) {
     let network = if view.network_on { Tile::Cyan } else { Tile::Amber };
     let quality = profile(&view.picked);
     let cards = [
         (Tile::Accent, "\u{E7F4}", "Monitor atual", &view.monitor, 20.0),
         (Tile::Violet, "\u{E81E}", "Perfil de qualidade", &quality, 20.0),
         (Tile::Blue, "\u{E950}", "Placa de vídeo", &view.gpu, 17.0),
-        (network, "\u{E774}", "Rede Radmin", &view.network, 20.0),
+        (network, "\u{E774}", "Servidor ScreenFlow", &view.network, 20.0),
     ];
     let width = ui.available_width();
     let columns = if width >= 1060.0 { 4 } else { 2 };
@@ -358,8 +264,7 @@ fn environment(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, view: &Ove
         let detail = Lines::new(ui, &fact.detail, Wrap::left(text_width, font(12.0, Weight::Regular), solid(theme, "TextSubtle"), 17.0));
         (tile, glyph, caption, value, detail)
     });
-    let extra = |i: usize| if i < 3 { 0.0 } else { view.progress.map_or(0.0, |_| 13.0) + view.network_button.map_or(0.0, |_| 40.0) };
-    let heights: Vec<f32> = parts.iter().enumerate().map(|(i, part)| 17.0 + 3.0 + part.3.height() + 2.0 + part.4.height() + extra(i)).collect();
+    let heights: Vec<f32> = parts.iter().map(|part| 17.0 + 3.0 + part.3.height() + 2.0 + part.4.height()).collect();
     let height = heights.iter().copied().fold(65.0, f32::max) + 42.0;
     let rows = 4usize.div_ceil(columns);
     let (grid, _) = ui.allocate_exact_size(vec2(width, rows as f32 * (height + 16.0) - 16.0), Sense::hover());
@@ -379,23 +284,7 @@ fn environment(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, view: &Ove
             ui.interact(Rect::from_min_size(pos2(x, y), vec2(text_width, value_height)), ui.scope_id().with("placa"), Sense::hover()).hint(&view.gpu_tip);
         }
         y += value_height + 2.0;
-        let detail_height = detail.height();
         detail.paint(ui.painter(), pos2(x, y));
-        y += detail_height;
-        if i < 3 {
-            continue;
-        }
-        if let Some(progress) = view.progress {
-            form::progress_bar(ui, theme, gradients, Rect::from_min_size(pos2(x, y + 8.0), vec2(text_width, 5.0)), progress as f32, solid(theme, "SurfaceSunken"));
-            y += 13.0;
-        }
-        if let Some(label) = view.network_button {
-            let f = font(12.5, Weight::Medium);
-            let w = (widgets::text_width(ui, label, f.clone()) + 26.0).min(text_width);
-            if chip(ui, theme, Rect::from_min_size(pos2(x, y + 10.0), vec2(w, 30.0)), label, f).clicked() {
-                actions.push(SettingsAction::Overview(OverviewAction::Radmin));
-            }
-        }
     }
 }
 

@@ -19,7 +19,7 @@ use crate::ui::widgets::solid;
 use base64::Engine;
 use egui::{Context, Rect, ViewportBuilder, ViewportCommand, ViewportId, vec2};
 use screenflow_control::gate::RemoteControlScope;
-use screenflow_net::local_networks::{NetworkKind, classify, label, try_split_host_port};
+use screenflow_net::local_networks::{NetworkKind, classify, label};
 use screenflow_protocol::control::{StreamMode, VideoCodec};
 use screenflow_protocol::discovery::DiscoveryAnnouncement;
 use screenflow_room::net_time::NetTime;
@@ -273,14 +273,6 @@ impl App {
         self.model.watch.state = Some(StateLine { text: text.into(), color, can_cancel });
     }
 
-    /// Conecta no que foi digitado: um IP ou o nome de um PC, com ":porta" se não for a de sempre.
-    pub(super) fn connect_text(&mut self, ctx: &Context, text: &str) {
-        let Some((host, port)) = try_split_host_port(Some(text), self.store.current.control_port) else {
-            return self.watch_state("Digite o IP de quem transmite (por exemplo 26.12.34.56 ou 100.64.1.2) ou o nome do PC no Tailscale.", "Danger", false);
-        };
-        self.connect(ctx, WatchRequest { host, port, ..Default::default() }, false);
-    }
-
     /// Abre uma transmissão. `own_window`: numa janela separada mesmo que a escolha geral seja a chamada.
     pub(super) fn connect(&mut self, ctx: &Context, request: WatchRequest, own_window: bool) {
         let key = request.key();
@@ -349,6 +341,8 @@ impl App {
         if options.server_access.is_none() {
             options.server_access = request.person.and_then(|person| self.rooms.live_access(person));
         }
+        let streamer = request.person.or(live.as_ref().map(|live| live.person)).or_else(|| request.stream_id.as_deref().and_then(|id| Uuid::parse_str(id).ok()));
+        options.server_keys = streamer.map(|person| self.rooms.accesses_of(person)).unwrap_or_default();
         // Vendo a própria tela, a chave é a da transmissão no ar.
         options.seal = match request.is_self() {
             true => self.transmit.seal(),
@@ -552,6 +546,18 @@ impl App {
                 (false, ConnectionState::Reconnecting) => self.watch_state(format!("{label}: {message}"), "Warning", false),
                 (false, _) => {}
             }
+        }
+        // Quem transmitia parou: o player fecha sozinho, com o aviso do motivo.
+        let ended: Vec<(u64, String)> = self
+            .watching
+            .players
+            .iter()
+            .filter(|w| !w.player.is_self && w.player.state == ConnectionState::Error && w.player.session.host_ended())
+            .map(|w| (w.id, w.player.message.clone()))
+            .collect();
+        for (id, message) in ended {
+            self.close_player(ctx, id);
+            self.toasts.push(ToastKind::Info, message);
         }
         let can = self.watching.controllable().is_some();
         if let Some(dock) = &mut self.model.voice {
@@ -882,8 +888,6 @@ impl App {
         ctx.request_repaint_after(SESSIONS_EVERY);
         let view = &mut self.model.watch;
         view.searching = self.rooms.active().is_available();
-        view.connecting = self.watching.connecting;
-        view.recent = self.store.current.recent_hosts.iter().flatten().cloned().collect();
         self.model.watch.now = self.active_player().map(|w| now_card(w, self.watching.players.len()));
     }
 
@@ -941,10 +945,6 @@ impl App {
 
     pub(super) fn watch_action(&mut self, ctx: &Context, action: WatchAction) {
         match action {
-            WatchAction::Connect(address) => {
-                self.model.watch.address = address.trim().to_owned();
-                self.connect_text(ctx, &address);
-            }
             WatchAction::Join(key) => {
                 let Some(request) = self.watching.found.iter().find(|a| a.key() == key).map(|a| self.request_for(a)) else { return };
                 self.connect(ctx, request, false);

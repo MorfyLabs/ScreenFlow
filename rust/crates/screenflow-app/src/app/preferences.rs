@@ -31,14 +31,9 @@ impl App {
                 (view.archive_status, view.archive_path) = archive;
             }
             Some(Tab::Server) => {
-                self.read_networks(false);
-                self.read_tailscale(false);
-                let networks = self.reachable_networks();
-                let (tailscale, radmin) = (self.tailscale_card(), self.radmin_card());
                 let (status, hosted) = (self.relay_text(self.model.settings.draft.server_role), self.relay.describe());
                 let view = &mut self.model.settings;
-                view.set_networks(&networks);
-                (view.tailscale, view.radmin, view.server_status, view.hosted) = (tailscale, radmin, status, hosted);
+                (view.server_status, view.hosted) = (status, hosted);
                 ctx.request_repaint_after(LIVE);
             }
             Some(Tab::Network) => {
@@ -55,19 +50,9 @@ impl App {
         if nav == Nav::Overview {
             self.overview_shown();
         }
-        match nav.tab() {
-            Some(Tab::Network) => {
-                self.read_networks(true);
-                self.check_firewall();
-                self.write_diagnostics(false);
-                let up = self.vpn.networks.clone();
-                self.model.settings.set_networks(&up);
-            }
-            Some(Tab::Server) => {
-                self.read_networks(true);
-                self.read_tailscale(true);
-            }
-            _ => {}
+        if let Some(Tab::Network) = nav.tab() {
+            self.check_firewall();
+            self.write_diagnostics(false);
         }
     }
 

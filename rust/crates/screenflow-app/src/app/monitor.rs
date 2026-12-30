@@ -11,7 +11,7 @@ use egui::Context;
 use screenflow_media::audio::MUSIC_BITRATES;
 use screenflow_media::quality::{FRAME_RATES, Resolution, codec_label};
 use screenflow_media::stream_mode::StreamMode;
-use screenflow_net::local_networks::NetworkKind;
+use screenflow_netroom::RoomServerState;
 use screenflow_protocol::control::StreamMode as WireMode;
 use screenflow_session::host::{HostStatistics, ViewerInfo, ViewerState};
 use screenflow_session::viewer::ViewerStatistics;
@@ -206,7 +206,6 @@ impl App {
 
     /// A tela acabou de aparecer: o que está nas configurações e o que há neste PC.
     pub(super) fn overview_shown(&mut self) {
-        self.read_networks(true);
         self.check_firewall();
         let s = &self.store.current;
         let at = |found: Option<usize>, other: usize| found.unwrap_or(other);
@@ -227,10 +226,6 @@ impl App {
             };
         }
         let view = &mut self.model.settings.overview;
-        view.recent = s.recent_hosts.iter().flatten().cloned().collect();
-        if view.address.is_empty() {
-            view.address = view.recent.first().cloned().unwrap_or_default();
-        }
         if view.picked.mode == StreamMode::Camera {
             self.load_cameras();
         }
@@ -249,11 +244,12 @@ impl App {
     }
 
     pub(super) fn fill_overview(&mut self) {
-        self.read_networks(false);
-        let radmin = self.network_on(NetworkKind::Radmin).map(|n| n.address.to_string());
-        let installed = self.has_radmin();
-        let open = self.setup.firewall.unwrap_or(self.store.current.firewall_configured);
-        let step = self.transmit.vpn_status.clone();
+        let server = self.rooms.server_status();
+        let (connected, value, detail) = match server {
+            Some(status) if status.state == RoomServerState::Connected => (true, "Conectado".to_owned(), status.name.unwrap_or(status.address)),
+            Some(status) => (false, "Sem conexão".to_owned(), status.text),
+            None => (false, "Sem servidor".to_owned(), String::new()),
+        };
         let live = self.live_summary().map(|(_, viewers)| match viewers {
             0 => "Ao vivo · esperando gente".into(),
             1 => "Ao vivo · 1 pessoa".into(),
@@ -267,32 +263,14 @@ impl App {
             (view.cameras, view.picked.camera) = (names, camera);
         }
         (view.gpu, view.gpu_tip) = (gpu, tip);
-        view.network_on = radmin.is_some();
-        view.progress = step.as_ref().and_then(|step| step.progress);
-        view.network_button = (radmin.is_none() && step.is_none()).then_some(if installed { "Abrir o Radmin VPN" } else { "Instalar o Radmin VPN" });
-        let detail = match (&radmin, step) {
-            (Some(_), _) if open => "Firewall liberado".into(),
-            (Some(_), _) => "Portas fechadas no firewall".into(),
-            (None, Some(step)) => step.text,
-            (None, None) if installed => "Abra o Radmin VPN e entre numa rede".into(),
-            (None, None) => "O ScreenFlow baixa e instala para você".into(),
-        };
-        view.network = Fact { value: radmin.unwrap_or_else(|| if installed { "Desconectado" } else { "Não instalado" }.into()), detail };
+        view.network_on = connected;
+        view.network = Fact { value, detail };
     }
 
     pub(super) fn overview_action(&mut self, ctx: &Context, action: OverviewAction) {
         match action {
             OverviewAction::Mode(StreamMode::Camera) => self.load_cameras(),
             OverviewAction::Mode(_) => {}
-            OverviewAction::Radmin => self.open_radmin(),
-            OverviewAction::Connect(host) if host.is_empty() => {
-                self.toasts.push(ToastKind::Warning, "Digite o IP do Radmin de quem está transmitindo, por exemplo 26.12.34.56.");
-            }
-            OverviewAction::Connect(host) => {
-                self.open_watch();
-                self.model.watch.address.clone_from(&host);
-                self.connect_text(ctx, &host);
-            }
             OverviewAction::Start => self.overview_start(ctx),
         }
     }

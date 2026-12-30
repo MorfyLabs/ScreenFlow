@@ -9,7 +9,10 @@ use screenflow_room::server::{self as server_packet, RoomChannelOperation, RoomS
 
 const PROBE_INTERVAL_MS: i64 = 2000;
 const KEEP_ALIVE_PROBE_MS: i64 = 10_000;
-const SERVER_SILENCE_MS: i64 = 8000;
+/// (2.2.3) Eram 8 s: uma falha curta de internet tirava todo mundo da lista.
+const SERVER_SILENCE_MS: i64 = 20_000;
+/// Calado por este tempo, o servidor passa a ser chamado a cada 2 s até responder.
+const SERVER_QUIET_MS: i64 = 4000;
 /// Sem entrar no servidor por este tempo, a sala vai direto de um PC para o outro até ele responder.
 const DIRECT_AFTER_MS: i64 = 6000;
 /// A primeira versão em que os servidores criados também falam pelo servidor ScreenFlow.
@@ -306,7 +309,7 @@ impl Inner {
                 gave_up = true;
                 log::info(&format!("Sala da rede: ainda fora do servidor {}; enquanto isso, a sala vai direto.", server.end_point));
             }
-            let interval = if server.authorized { KEEP_ALIVE_PROBE_MS } else { PROBE_INTERVAL_MS };
+            let interval = if server.authorized && now - server.last_heard <= SERVER_QUIET_MS { KEEP_ALIVE_PROBE_MS } else { PROBE_INTERVAL_MS };
             if now.saturating_sub(server.last_probe) >= interval { self.probe_packet(server, now) } else { None }
         };
         if gave_up {
@@ -314,6 +317,13 @@ impl Inner {
         }
         if let Some((data, target)) = probe {
             self.transmit(&data, target);
+        }
+    }
+
+    /// Qualquer pacote vindo do servidor (inclusive o repassado de outra pessoa) mostra que o caminho está de pé.
+    pub(super) fn server_heard(&self, from: SocketAddr, now: i64) {
+        if let Some(server) = lock(&self.server).as_mut().filter(|server| server.end_point == from) {
+            server.last_heard = now;
         }
     }
 

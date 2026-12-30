@@ -82,6 +82,9 @@ pub struct ViewerOptions {
     pub member_proof: Option<MemberProofFn>,
     /// A chave para abrir os quadros cifrados.
     pub seal: Option<screenflow_security::frame_seal::FrameSeal>,
+    /// Os acessos de quem transmite nos servidores de quem assiste: um quadro selado é testado com eles antes de perguntar
+    /// senha (quem transmite pode ter passado de "todo mundo" para um servidor com esta conexão aberta).
+    pub server_keys: Vec<String>,
     /// (1.7.2) Quem transmite vendo a própria tela (o `self_view_token` da sessão de quem transmite do mesmo processo).
     pub self_view_token: Option<String>,
     pub speaker_id: Option<String>,
@@ -111,6 +114,7 @@ impl ViewerOptions {
             alternate_hosts: Vec::new(),
             server_access: None,
             seal: None,
+            server_keys: Vec::new(),
             member_proof: None,
             self_view_token: None,
             speaker_id: None,
@@ -288,6 +292,8 @@ pub(crate) struct Inner {
     pin: Mutex<Option<String>>,
     /// A senha que já abriu o vídeo: vale nas reconexões, sem perguntar de novo.
     unlocked: Mutex<Option<screenflow_security::frame_seal::FrameSeal>>,
+    /// Quem transmite encerrou de vez (não é erro de conexão).
+    host_ended: std::sync::atomic::AtomicBool,
     last_worked: Mutex<Option<Ipv4Addr>>,
     legacy_accepted: AtomicBool,
     expected_host_key: Mutex<Option<Vec<u8>>>,
@@ -450,6 +456,7 @@ impl ViewerSession {
         let inner = Arc::new(Inner {
             pin: Mutex::new(options.pin.clone()),
             unlocked: Mutex::new(None),
+            host_ended: Default::default(),
             volume: Mutex::new(options.volume.clamp(0.0, 1.0)),
             speaker_id: Mutex::new(options.speaker_id.clone()),
             options,
@@ -489,6 +496,11 @@ impl ViewerSession {
             host_keys: Mutex::new(host_keys),
         });
         Self { inner, runner: Mutex::new(None) }
+    }
+
+    /// A conexão terminou porque quem transmite parou (ou tirou você): não há o que esperar nem tentar de novo.
+    pub fn host_ended(&self) -> bool {
+        self.inner.host_ended.load(std::sync::atomic::Ordering::SeqCst)
     }
 
     pub fn start(&self) {
@@ -834,6 +846,7 @@ fn run(inner: Arc<Inner>) {
                     Some(waiting) if still_coming(&inner, &code) => inner.set_state(ConnectionState::Reconnecting, follow_text(&inner, &waiting)),
                     _ => {
                         *lock(&inner.following) = None;
+                        inner.host_ended.store(code == "bye", std::sync::atomic::Ordering::SeqCst);
                         inner.set_state(ConnectionState::Error, message);
                         return;
                     }
@@ -925,7 +938,7 @@ fn friendly_error(inner: &Inner, failure: &Failure) -> String {
         Failure::Io(error)
             if matches!(error.kind(), io::ErrorKind::TimedOut | io::ErrorKind::HostUnreachable | io::ErrorKind::NetworkUnreachable) =>
         {
-            format!("Não deu para alcançar {host}. Confira se os dois estão na mesma rede (Tailscale, Radmin VPN ou a rede local). Tentando de novo…")
+            format!("Não deu para alcançar {host}. Confira a internet dos dois PCs. Tentando de novo…")
         }
         other => format!("Conexão perdida ({}). Tentando de novo…", failure_text(inner, other)),
     }

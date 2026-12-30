@@ -159,17 +159,9 @@ pub struct TransmitView {
     pub sound: bool,
     pub hint: String,
 
-    pub ip_caption: &'static str,
-    pub ip: String,
-    pub ip_hint: &'static str,
-    pub vpn: Option<VpnMissing>,
-    pub networks: Choice,
-    /// Transmitir também pelo servidor: ligado, e a explicação.
-    pub server: Option<(bool, String)>,
-    /// A transmissão é de um servidor: sem senha nem aprovação.
+    /// A transmissão é de um servidor: sem senha.
     pub in_server: bool,
     pub audience_hint: String,
-    pub approve: bool,
     pub pin: String,
     pub viewer_controls: bool,
 
@@ -218,12 +210,6 @@ pub enum TransmitAction {
     Music(usize),
     Fixed(bool),
     Sound(bool),
-    CopyIp,
-    Vpn,
-    RefreshNetworks,
-    Network(usize),
-    ViaServer(bool),
-    Approve(bool),
     Pin,
     ViewerControls(bool),
     MediaSession(usize),
@@ -619,45 +605,18 @@ impl Page<'_> {
         let theme = self.theme;
         form::card(ui, theme, form::STACK_GAP, |ui| {
             heading(ui, theme, "Quem pode entrar", 14.0);
-            form::caption(ui, theme, view.ip_caption, 2.0);
-            let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 38.0), Sense::hover());
-            let text = if view.ip.is_empty() { "—" } else { &view.ip };
-            let used = widgets::text(ui, row.left_center(), Align2::LEFT_CENTER, text, font(30.0, Weight::DisplayBold), solid(theme, "AccentText"));
-            ui.add_enabled_ui(!view.ip.is_empty(), |ui| {
-                let copy = Rect::from_min_size(pos2(used.max.x + 10.0, row.center().y - 18.0), vec2(36.0, 36.0));
-                if widgets::icon_button(ui, theme, copy, "\u{E8C8}", 15.0, "Copiar o IP").clicked() {
-                    self.act(Do::CopyIp);
-                }
-            });
-            form::caption(ui, theme, view.ip_hint, form::FIELD_GAP);
-            if let Some(vpn) = &view.vpn {
-                self.vpn(ui, vpn);
-            }
             ui.add_enabled_ui(!locked, |ui| {
-                self.combo(ui, "Rede usada", "tx-rede", &view.networks, Do::Network);
-                if let Some((on, hint)) = &view.server {
-                    inset(ui, theme, vec2(16.0, 14.0), form::FIELD_GAP, |ui| {
-                        self.switch(ui, *on, "Transmitir também pelo servidor", Do::ViaServer);
-                        form::caption(ui, theme, hint, 0.0);
-                    });
-                }
                 form::caption(ui, theme, &view.audience_hint, form::FIELD_GAP);
-                // Senha e aprovação são só fora de um servidor: nele entram os membros.
+                // A senha é só fora de um servidor: nele entram os membros.
                 if !view.in_server {
-                    self.switch(ui, view.approve, "Aprovar cada pessoa antes de entrar", Do::Approve);
-                    form::label(ui, theme, "PIN (opcional)");
-                    if form::text_field(ui, theme, &mut view.pin, "Sem PIN", 8.0).changed() {
+                    form::label(ui, theme, "Senha (opcional)");
+                    if form::text_field(ui, theme, &mut view.pin, "Sem senha", 8.0).changed() {
                         if view.pin.chars().count() > 32 {
                             view.pin = view.pin.chars().take(32).collect();
                         }
                         self.act(Do::Pin);
                     }
-                    let hint = if view.server.as_ref().is_some_and(|(on, _)| *on) {
-                        "Qualquer pessoa na mesma rede (Radmin VPN ou Tailscale) alcança o seu IP. O PIN e a aprovação valem para quem entra direto no seu IP; pelo servidor, vale a senha do servidor."
-                    } else {
-                        "Qualquer pessoa na mesma rede (Radmin VPN ou Tailscale) alcança o seu IP. Use PIN ou aprovação para controlar quem entra."
-                    };
-                    form::caption(ui, theme, hint, form::FIELD_GAP);
+                    form::caption(ui, theme, "Com senha, só assiste quem souber; o vídeo vai cifrado com ela.", form::FIELD_GAP);
                 }
             });
             self.switch(ui, view.viewer_controls, "Quem assiste pode mexer nos controles", Do::ViewerControls);
@@ -668,32 +627,6 @@ impl Page<'_> {
                 0.0,
             );
         });
-    }
-
-    fn vpn(&mut self, ui: &mut Ui, vpn: &VpnMissing) {
-        let theme = self.theme;
-        let background = ui.painter().add(Shape::Noop);
-        let (top, width) = (ui.cursor().min, ui.available_width());
-        ui.add_space(12.0);
-        let mut bottom = top.y;
-        indented(ui, 14.0, |ui| {
-            ui.set_width(width - 28.0);
-            form::paragraph(ui, &vpn.text, font(13.0, Weight::Regular), solid(theme, "Text"), 19.0);
-            ui.add_space(12.0);
-            let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 36.0), Sense::hover());
-            let first = Rect::from_min_size(row.min, vec2(widgets::button_width(ui, vpn.button, 13.0, 14.0), 36.0));
-            if widgets::primary_button(ui, theme, self.gradients, first, vpn.button, 13.0).clicked() {
-                self.act(Do::Vpn);
-            }
-            let again = Rect::from_min_size(pos2(first.max.x + 8.0, row.min.y), vec2(widgets::button_width(ui, "Tentar de novo", 13.0, 14.0), 36.0));
-            if widgets::button(ui, theme, again, "Tentar de novo", 13.0).clicked() {
-                self.act(Do::RefreshNetworks);
-            }
-            bottom = row.max.y;
-        });
-        let rect = Rect::from_min_max(top, pos2(top.x + width, bottom + 12.0));
-        ui.painter().set(background, RectShape::new(rect, 12.0, solid(theme, "AmberSoft"), Stroke::new(1.0, solid(theme, "Amber")), StrokeKind::Inside));
-        ui.add_space(12.0 + form::FIELD_GAP);
     }
 
     // ───────────────────────── No ar ─────────────────────────
@@ -1030,7 +963,7 @@ impl Page<'_> {
             }
             if view.viewers.is_empty() {
                 ui.add_space(6.0);
-                let text = "Ninguém ainda. Quem estiver na sua rede (Radmin VPN ou Tailscale) vê você na tela Assistir, ou entra digitando o seu IP.";
+                let text = "Ninguém ainda. Quem estiver no ScreenFlow vê você na tela Assistir.";
                 form::paragraph(ui, text, font(14.0, Weight::Regular), solid(theme, "TextMuted"), 21.0);
                 return;
             }

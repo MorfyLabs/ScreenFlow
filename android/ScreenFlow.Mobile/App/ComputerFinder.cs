@@ -57,6 +57,15 @@ public sealed class ComputerFinder : IDisposable
                 var target = new WatchTarget(control.Address.ToString(), control.Port, peer.Presence.Name, peer.Id, StreamId: peer.Id.ToString("N"), ViaServer: true, Mode: peer.Presence.LiveMode);
                 list[target.Key] = new(target, peer.Presence.LiveSummary, false, peer.Presence.Viewers, "servidor " + _app.Local.Title, true);
             }
+        // Dentro dos meus servidores, quem transmite pelo servidor ScreenFlow é assistido por ele, como no PC.
+        if (_app.ServerControl is not null)
+            foreach (var room in _app.Rooms.Where(r => r.IsSpace))
+                foreach (var peer in room.Room?.Peers.Where(p => p.Id != _app.Self && p.Presence is { Live: true, LiveViaServer: true }) ?? [])
+                {
+                    var target = TargetFor(peer, room, peer.Presence.Name);
+                    foreach (var key in list.Where(c => c.Value.Target.Person == peer.Id && !c.Value.Target.ViaServer).Select(c => c.Key).ToList()) list.Remove(key);
+                    list[target.Key] = new(target, peer.Presence.LiveSummary, false, peer.Presence.Viewers, "servidor " + room.Title, true);
+                }
         var known = list.Values.SelectMany(c => (c.Target.Alternates ?? []).Append(c.Target.Host)).ToHashSet();
         var cutoff = DateTimeOffset.UtcNow.AddSeconds(-30);
         foreach (var (address, port, seen) in _open.Values.Where(o => o.Seen > cutoff))
@@ -68,6 +77,16 @@ public sealed class ComputerFinder : IDisposable
             list[target.Key] = new(target, "Responde na porta do ScreenFlow", false, 0, LocalNetworks.Label(LocalNetworks.Classify(null, null, address)), false);
         }
         return list.Values.OrderByDescending(c => IsFavorite(c.Target)).ThenByDescending(c => c.Confirmed).ThenBy(c => c.Target.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+    }
+
+    /// <summary>Para onde conectar para assistir uma pessoa desta sala: pelo servidor ScreenFlow ou direto.</summary>
+    public WatchTarget TargetFor(RoomPeer peer, ChatRoom room, string name)
+    {
+        var presence = peer.Presence;
+        var members = room.IsSpace && presence.MembersOnly;
+        return presence.LiveViaServer && _app.ServerControl is { } control
+            ? new WatchTarget(control.Address.ToString(), control.Port, name, peer.Id, room, members, StreamId: peer.Id.ToString("N"), ViaServer: true, Mode: presence.LiveMode)
+            : new WatchTarget(peer.WatchAddress.ToString(), presence.ControlPort, name, peer.Id, room, members, Mode: presence.LiveMode);
     }
 
     private bool IsFavorite(WatchTarget target) => _app.Settings.Computers.Any(c => c.Favorite && c.Key == target.Key);

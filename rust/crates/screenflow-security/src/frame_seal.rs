@@ -67,4 +67,14 @@ mod tests {
         assert_eq!(FrameSeal::open(None, &sealed), None);
         assert_eq!(FrameSeal::open(None, b"sem selo").as_deref(), Some(&b"sem selo"[..]));
     }
+
+    /// Os mesmos quadros do FrameSealTests.cs do Android: o celular precisa abrir o que o PC sela.
+    #[test]
+    fn frames_the_phone_is_tested_with() {
+        let hex = |text: &str| (0..text.len()).step_by(2).map(|i| u8::from_str_radix(&text[i..i + 2], 16).unwrap()).collect::<Vec<_>>();
+        let access = hex("534653454c4f31f75bf082f2a0b7d7dad3089563db93058a14fd3265f3d97bd8a63d8ce7c197745e7e5d02bc8af582c7");
+        let password = hex("534653454c4f31f7e1655583f69fc6a2d5a790a4a47e5192d9b23d9344966f5db60148e3d7a0827183623f447c129167");
+        assert_eq!(FrameSeal::open(Some(&FrameSeal::new("YWNlc3NvIGRvIHNlcnZpZG9y")), &access).as_deref(), Some(&b"quadro do PC"[..]));
+        assert_eq!(FrameSeal::open(Some(&FrameSeal::from_password("segredo123")), &password).as_deref(), Some(&b"quadro do PC"[..]));
+    }
 }

@@ -491,7 +491,13 @@ impl Active {
 
     /// Abre um quadro. Cifrado sem a chave certa: pede a senha (uma vez, sem parar a rede) e devolve nada.
     fn open_frame<'a>(self: &Arc<Self>, data: &'a [u8]) -> Option<Cow<'a, [u8]>> {
-        let opened = FrameSeal::open(lock(&self.seal).as_ref(), data);
+        let mut opened = FrameSeal::open(lock(&self.seal).as_ref(), data);
+        if opened.is_none()
+            && let Some(seal) = self.inner.options.server_keys.iter().map(|key| FrameSeal::new(key)).find(|seal| FrameSeal::open(Some(seal), data).is_some())
+        {
+            opened = FrameSeal::open(Some(&seal), data);
+            *lock(&self.seal) = Some(seal);
+        }
         if opened.is_none() && self.inner.hooks.password_provider.is_some() && !self.unlocking.swap(true, Ordering::SeqCst) {
             let (me, sample) = (self.clone(), data.to_vec());
             let _ = std::thread::Builder::new().name("ScreenFlow senha".into()).spawn(move || {

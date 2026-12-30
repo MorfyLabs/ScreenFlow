@@ -333,7 +333,7 @@ impl Roles {
                 form::caption(ui, theme, &format!("Código da chave do dono: {}. Se alguém disser que é o dono, confira este código com ele.", charter.owner_fingerprint()), 0.0);
             }
         } else {
-            form::caption(ui, theme, "Este servidor ainda não tem dono (os pela rede do Radmin e os criados antes da 1.6.0 começam assim). Se foi você que criou, vire o dono: quem reivindicar primeiro vira o dono para todo mundo do servidor.", 10.0);
+            form::caption(ui, theme, "Este servidor ainda não tem dono (os de nome e senha e os criados antes da 1.6.0 começam assim). Se foi você que criou, vire o dono: quem reivindicar primeiro vira o dono para todo mundo do servidor.", 10.0);
             if action(ui, theme, gradients, Look::Primary, "Virar o dono deste servidor", 40.0) {
                 acts.push(Act::Claim);
             }
@@ -584,7 +584,7 @@ fn people_panel(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, s: &Snaps
         });
         ui.add_space(8.0);
     }
-    form::caption(ui, theme, "Num servidor pela rede do Radmin, quem foi banido ainda sabe a senha da rede: o app de todo mundo deixa de mostrar o que ele manda e as transmissões só para membros recusam ele, mas trocar a senha da rede é o único jeito de tirar a chave dele.", 0.0);
+    form::caption(ui, theme, "Num servidor de nome e senha, quem foi banido ainda sabe a senha: o app de todo mundo deixa de mostrar o que ele manda e as transmissões só para membros recusam ele, mas trocar a senha é o único jeito de tirar a chave dele.", 0.0);
 }
 
 fn person_card(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, s: &Snapshot, person: &Member, acts: &mut Vec<Act>) {
@@ -755,7 +755,7 @@ impl Roles {
                 self.with(app, |server| server.set_public(false));
             }
             Act::Public(true) => {
-                let text = "Quem estiver na mesma rede que você (Radmin, Tailscale ou rede local) vai ver o nome do servidor em \"Descobrir servidores\" e poderá pedir para entrar. O ScreenFlow responde sozinho com o convite, enquanto estiver aberto; a chave do servidor nunca vai no anúncio. Quem entrar passa a ler e escrever no servidor, e você pode expulsar ou banir depois.";
+                let text = "Quem estiver no ScreenFlow vai ver o nome do servidor em \"Descobrir servidores\" e poderá pedir para entrar. O ScreenFlow responde sozinho com o convite, enquanto estiver aberto; a chave do servidor nunca vai no anúncio. Quem entrar passa a ler e escrever no servidor, e você pode expulsar ou banir depois.";
                 self.confirm(app, Dialog::confirm("Deixar o servidor público?", text, "Deixar público", false), |server| server.set_public(true));
             }
             Act::NewRole => {

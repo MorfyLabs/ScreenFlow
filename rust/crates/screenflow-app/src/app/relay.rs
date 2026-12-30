@@ -4,7 +4,6 @@
 use super::App;
 use egui::Context;
 use screenflow_net::firewall::{DEFAULT_SERVER_CONTROL_PORT, DEFAULT_SERVER_ROOM_PORT};
-use screenflow_net::local_networks;
 use screenflow_netroom::RoomServerState;
 use screenflow_room::log;
 use screenflow_server::options::ServerOptions;
@@ -183,9 +182,7 @@ impl App {
                     None => {
                         let problem = match &wanted.address {
                             None => "Coloque o endereço do servidor em Configurações › Servidor.".into(),
-                            Some(address) => format!(
-                                "O endereço \"{address}\" não parece um endereço de servidor. Use o IP (100.x do Tailscale ou 26.x do Radmin) ou o nome do PC no Tailscale."
-                            ),
+                            Some(address) => format!("O endereço \"{address}\" não parece um endereço de servidor."),
                         };
                         self.set_target(None, None, Some(problem));
                     }
@@ -245,7 +242,7 @@ impl App {
                         app.set_target(Some(Target { host, port: port(control), password, this_pc: false }), Some(address), None);
                     }
                     None => {
-                        let problem = format!("Não achei o servidor {host}. Confira o endereço e se o Tailscale (ou o Radmin VPN) está ligado. Tentando de novo…");
+                        let problem = format!("Não achei o servidor {host}. Confira a internet deste PC. Tentando de novo…");
                         app.set_target(None, None, Some(problem));
                         app.relay.retry_at = Some(Instant::now() + RETRY);
                     }
@@ -314,7 +311,7 @@ impl App {
     /// "Como está": o texto e a cor da bolinha. `chosen` é o que está marcado na tela, ainda sem salvar.
     pub(super) fn relay_text(&self, chosen: ServerRole) -> (String, &'static str) {
         let (mut text, color) = if self.store.current.server_role == ServerRole::None {
-            ("Sem servidor: a sala e as transmissões vão direto de um PC para o outro.".to_owned(), "TextSubtle")
+            ("Sem servidor.".to_owned(), "TextSubtle")
         } else if let Some(target) = self.relay.target() {
             let status = self.rooms.server_status();
             let color = match status.as_ref().map(|status| status.state) {
@@ -339,8 +336,5 @@ impl App {
         (text, color)
     }
 
-    /// Os endereços em que os outros PCs alcançam este (Tailscale e Radmin VPN primeiro).
-    pub(super) fn reachable_networks(&self) -> Vec<local_networks::LocalNetworkAddress> {
-        self.vpn.networks.iter().filter(|network| network.is_up && network.kind != local_networks::NetworkKind::Other).cloned().collect()
-    }
+
 }

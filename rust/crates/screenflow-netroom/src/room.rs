@@ -1245,9 +1245,15 @@ impl Inner {
     fn handle(self: &Arc<Self>, data: &[u8], from: SocketAddr) {
         let server = self.server_end_point();
         // Pela sala do servidor, só vale o que vem do servidor (o resto é a sala direta da rede, que fica de lado).
-        if server.is_some_and(|server| server != from) || (self.options.relay_only && server != Some(from)) {
+        if server.is_some_and(|server| server != from) {
             return;
         }
+        // (2.2.3) Um servidor criado não tem servidor próprio: o que vale para ele é o do ScreenFlow, o mesmo da sala da rede.
+        // Comparando só com o dele, um servidor "só pelo servidor" descartava tudo e ninguém aparecia.
+        if self.options.relay_only && server.or_else(|| self.options.hub.as_ref().and_then(|hub| hub.server_address())) != Some(from) {
+            return;
+        }
+        self.server_heard(from, now_ms());
         if data[0] == b'{' {
             // Anúncio de transmissão (JSON), de qualquer versão.
             let Some(mut announcement) = DiscoveryAnnouncement::parse(data) else { return };

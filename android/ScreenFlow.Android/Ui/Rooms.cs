@@ -156,7 +156,7 @@ public sealed class RoomPage(ChatRoom room) : ScrollPage
             ("Adicionar amigo", () => { if (Core.Direct.RequestFriend(person.Id) is { } problem) K.Say("Amizade", problem); else Host.Toast("Pedido enviado."); }),
         };
         if (person.Live && room.Peer(person.Id) is { } peer)
-            items.Insert(0, ("Assistir", () => Host.Watch(new WatchTarget(peer.WatchAddress.ToString(), peer.Presence.ControlPort, person.Name, person.Id, room, Mode: peer.Presence.LiveMode))));
+            items.Insert(0, ("Assistir", () => Host.Watch(Core.Computers.TargetFor(peer, room, person.Name))));
         items.Add(("Volume da voz", () =>
         {
             K.Sheet("Volume da voz", null, (column, _) => K.Slider(column, person.Name, 0, 2, Core.Settings.PeerVolumes.GetValueOrDefault(person.Id.ToString("N"), 1), v => $"{v:P0}", v => Core.SetPeerVolume(person.Id, v))).Show();

@@ -8,13 +8,12 @@ use crate::ui::toast::ToastKind;
 use egui::Context;
 use screenflow_media::quality::codec_label;
 use screenflow_net::firewall::{self, FirewallRule};
-use screenflow_net::local_networks::{self, NetworkKind};
+use screenflow_net::local_networks;
 use screenflow_room::log;
 use screenflow_room::notifications::{NotificationKind, NotificationRecord};
 use screenflow_settings::auto_config::{self, AutoConfigResult, HardwareProfile, NetworkProfile};
 use screenflow_settings::settings::AppSettings;
 use screenflow_settings::startup::StartupOptions;
-use screenflow_update::radmin;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
@@ -51,10 +50,16 @@ fn number(value: f64) -> String {
     if rounded.fract() == 0.0 { format!("{rounded:.0}") } else { format!("{rounded:.1}").replace('.', ",") }
 }
 
+/// A recomendação sem o aviso do Radmin, que não se usa mais (o cálculo é o mesmo da versão em C#).
+fn recommend(hardware: &HardwareProfile, settings: &AppSettings) -> AutoConfigResult {
+    let mut best = auto_config::recommend(hardware, &network_profile(settings));
+    best.notes.retain(|note| !note.starts_with("Radmin"));
+    best
+}
+
 fn network_profile(settings: &AppSettings) -> NetworkProfile {
-    let radmin = local_networks::list().into_iter().find(|n| n.is_up && n.kind == NetworkKind::Radmin);
     NetworkProfile {
-        radmin_address: radmin.map(|n| n.address.to_string()),
+        radmin_address: None,
         link_speed_mbps: 0,
         measured_mbps: (settings.upload_mbps > 0.0).then_some(settings.upload_mbps),
     }
@@ -77,14 +82,8 @@ fn write(facts: &Facts, hardware: &HardwareProfile, cameras: Vec<String>) -> Str
     let _ = writeln!(t, "ScreenFlow {}: diagnóstico gerado em {now}", super::current_version().display());
     let _ = writeln!(t, "Sistema: {}\n\nREDE", hardware.os_version);
     let adapters = local_networks::adapters();
-    let is_radmin = |a: &&local_networks::AdapterAddress| local_networks::kind_of(a) == NetworkKind::Radmin;
-    let _ = match adapters.iter().find(is_radmin) {
-        Some(a) => writeln!(t, "  Radmin VPN: {} (máscara {})", a.address, a.mask.map_or_else(|| "desconhecida".into(), |mask| mask.to_string())),
-        None if radmin::installed().is_some() => writeln!(t, "  Radmin VPN instalado, mas sem IP 26.x ativo (entre numa rede no Radmin)."),
-        None => writeln!(t, "  Radmin VPN não encontrado."),
-    };
     for a in &adapters {
-        let _ = writeln!(t, "  {} {}: {}{}", if a.is_up { "●" } else { "○" }, a.adapter, a.address, if is_radmin(&a) { " [Radmin]" } else { "" });
+        let _ = writeln!(t, "  {} {}: {}", if a.is_up { "●" } else { "○" }, a.adapter, a.address);
     }
     let _ = writeln!(t, "  Portas: mídia UDP {}, controle TCP {}, descoberta UDP {}, arquivos TCP {}", s.media_port, s.control_port, s.discovery_port, s.file_port);
     if let Some(tools) = facts.firewall {
@@ -123,7 +122,7 @@ fn write(facts: &Facts, hardware: &HardwareProfile, cameras: Vec<String>) -> Str
     let _ = writeln!(t, "  Decoders por hardware (D3D11): {}", list(hardware.hardware_decoders.iter().map(|c| codec_label(*c).to_string()), "nenhum"));
     let _ = writeln!(t, "  Captura: {}", facts.capture);
     let _ = writeln!(t, "  Player: {}\n", if s.gpu_video_renderer { "vídeo direto na GPU (D3D11)" } else { "pela CPU" });
-    let best = auto_config::recommend(hardware, &network_profile(s));
+    let best = recommend(hardware, s);
     let _ = writeln!(
         t,
         "PERFIL RECOMENDADO\n  {} · {} FPS · {} ({}) · {} Mbps",
@@ -146,7 +145,7 @@ fn detect(studio: &dyn Studio, refresh: bool, settings: &AppSettings) -> Result<
     if hardware.encoders.is_empty() {
         return Err("nenhum encoder de vídeo foi encontrado. Confira se a pasta 'ffmpeg' está junto do ScreenFlow.exe.".into());
     }
-    let result = auto_config::recommend(&hardware, &network_profile(settings));
+    let result = recommend(&hardware, settings);
     Ok((hardware, result))
 }
 
@@ -170,18 +169,10 @@ impl App {
         self.installer_requests(&startup);
     }
 
-    /// O que foi marcado no instalador: o modo do servidor já está nas configurações; aqui ficam as VPNs, com o andamento
-    /// em Configurações › Servidor.
+    /// O que foi marcado no instalador: o modo do servidor já está nas configurações; aqui só abre a tela dele.
     fn installer_requests(&mut self, startup: &StartupOptions) {
-        if startup.role.is_some() || startup.install_tailscale {
+        if startup.role.is_some() {
             self.open_settings(Nav::Server);
-        }
-        self.look_for_radmin();
-        if startup.install_tailscale {
-            self.request_tailscale();
-        }
-        if startup.install_radmin && !self.has_radmin() {
-            self.open_radmin();
         }
     }
 
@@ -294,7 +285,7 @@ impl App {
         } else {
             (
                 "Portas fechadas no firewall",
-                "Sem liberar as portas, quem está na sua rede Radmin não consegue assistir. O Windows pede permissão uma vez.",
+                "Sem liberar as portas, a ligação direta na mesma rede pode falhar. O Windows pede permissão uma vez.",
                 "Liberar portas",
             )
         };

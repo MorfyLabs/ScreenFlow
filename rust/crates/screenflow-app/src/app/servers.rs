@@ -1,7 +1,6 @@
 //! Os servidores por rede na janela (`ServerDialogs.cs`, `DiscoverServersWindow.cs` e os menus de `ChatPage.xaml.cs`):
 //! adicionar, editar, convidar, descobrir os públicos e tirar da lista.
 
-use screenflow_netroom::RoomServerState;
 use super::roles::{Roles, Section};
 use super::windows::Window;
 use super::{App, Command};
@@ -18,9 +17,9 @@ use crate::ui::form::{self, Tile};
 use crate::ui::toast::ToastKind;
 use crate::ui::widgets::{self, BoxStyle, solid};
 use egui::{Align2, Context, FontId, Key, Rect, Sense, Ui, pos2, vec2};
-use screenflow_net::local_networks::{self, NetworkKind};
+use screenflow_net::local_networks;
 use screenflow_room::notifications::{NotificationKind, NotificationRecord};
-use screenflow_room::spaces::{MAX_MANUAL_PEERS, MAX_SPACE_NAME_LENGTH, SpaceInvite, SpaceKeySource, clean_peer, keys};
+use screenflow_room::spaces::{MAX_SPACE_NAME_LENGTH, SpaceInvite, SpaceKeySource, keys};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use uuid::Uuid;
@@ -57,8 +56,7 @@ impl App {
     pub(super) fn add_server_menu(&mut self, ctx: &Context) {
         let mut menu = MenuRows::default();
         menu.item("Adicionar um servidor…", "\u{E710}", |app, _| app.add_server())
-            .item("Descobrir servidores na rede…", "\u{E774}", |app, _| app.discover_servers())
-            .item("Adicionar um amigo pelo IP…", "\u{E8FA}", |app, _| app.ask_peer());
+            .item("Descobrir servidores…", "\u{E774}", |app, _| app.discover_servers());
         self.open_menu(ctx, menu);
     }
 
@@ -89,10 +87,6 @@ impl App {
             let text = if server.is_owner() { "Cargos e servidor…" } else { "Cargos e pessoas…" };
             menu.item(text, "\u{E716}", move |app, _| app.open_roles(id, Section::Server));
         }
-        menu.item("Adicionar alguém pelo IP…", "\u{E8FA}", move |app, _| {
-            app.show_server(Some(id));
-            app.ask_peer();
-        });
         if space.info.connected {
             menu.item("Desconectar", "\u{E8CD}", move |app, _| app.rooms.set_server_connected(&mut app.store, id, false));
         } else {
@@ -125,22 +119,11 @@ impl App {
 
     // ───────────────────────── Janelas ─────────────────────────
 
-    /// O nome do servidor ScreenFlow em que este PC está agora (nada: sem servidor, ou fora dele).
-    fn screenflow_server_name(&self) -> Option<String> {
-        let status = self.rooms.server_status().filter(|status| status.state == RoomServerState::Connected)?;
-        Some(status.name.unwrap_or(status.address))
-    }
-
     pub(super) fn add_server(&mut self) {
-        let screenflow = self.screenflow_server_name();
-        // No servidor oficial, um servidor novo já vem só por ele.
-        let only = (screenflow.is_some() && super::default_server::is_official(&self.store)).then(|| local_networks::RELAY_ONLY.to_owned());
-        let form = LinkForm::new(only, &[]).with_screenflow(screenflow);
-        self.open_window(AddServer { form, ..Default::default() });
+        self.open_window(AddServer::default());
     }
 
     pub(super) fn edit_server(&mut self, id: Uuid) {
-        let screenflow = self.screenflow_server_name();
         let Some(space) = self.rooms.server(Some(id)).and_then(|server| server.space()) else { return };
         let info = &space.info;
         self.open_window(EditServer {
@@ -149,7 +132,6 @@ impl App {
             network: info.network_name.clone().unwrap_or_default(),
             password: String::new(),
             invite: String::new(),
-            form: LinkForm { open: true, ..LinkForm::new(info.adapter.clone(), &info.manual_peers).with_screenflow(screenflow) },
             shared: Shared::default(),
         });
     }
@@ -187,7 +169,7 @@ impl App {
 
     pub(super) fn remove_server(&mut self, id: Uuid) {
         let Some(name) = self.rooms.server(Some(id)).map(|server| server.title().to_owned()) else { return };
-        let message = "Você sai do servidor e a conversa guardada dele neste PC é apagada. Quem está nele continua com tudo; para voltar, adicione de novo (a mesma rede e senha, ou o convite).";
+        let message = "Você sai do servidor e a conversa guardada dele neste PC é apagada. Quem está nele continua com tudo; para voltar, adicione de novo (o mesmo nome e senha, ou o convite).";
         self.confirm(Dialog::confirm(format!("Remover {name} deste PC?"), message, "Remover", true), move |app, _| {
             app.rooms.remove_server(&mut app.store, id);
             app.server_drafts.remove(&Some(id));
@@ -208,7 +190,7 @@ impl App {
         }
         let text = format!("Servidor {name} adicionado. Quem estiver nele aparece em alguns segundos.");
         if network {
-            self.toasts.push_with(ToastKind::Success, text + " Se foi você que criou essa rede, abra Cargos para virar o dono.", "Cargos", Command::Roles(id));
+            self.toasts.push_with(ToastKind::Success, text + " Se foi você que criou o servidor, abra Cargos para virar o dono.", "Cargos", Command::Roles(id));
         } else {
             self.toasts.push(ToastKind::Success, text);
         }
@@ -260,94 +242,9 @@ impl App {
 
 // ───────────────────────── A conexão ─────────────────────────
 
-/// "Rede usada" e "IPs para chamar direto".
-#[derive(Default)]
-struct LinkForm {
-    /// As opções estão à vista.
-    open: bool,
-    adapters: Vec<(Option<String>, String)>,
-    chosen: usize,
-    peers: String,
-    /// O servidor ScreenFlow conectado agora (o nome dele): o servidor criado vai primeiro por ele.
-    screenflow: Option<String>,
-}
-
-impl LinkForm {
-    fn new(adapter: Option<String>, peers: &[String]) -> Self {
-        let mut adapters = vec![
-            (None, "Automático: Tailscale e, se faltar, Radmin VPN".to_owned()),
-            (Some(local_networks::RELAY_ONLY.to_owned()), "Só o servidor ScreenFlow".into()),
-            (Some("*".to_owned()), "Todas as redes ligadas deste PC".into()),
-        ];
-        for found in local_networks::space_adapters(Some("*")) {
-            if !adapters.iter().any(|(name, _)| name.as_deref() == Some(found.adapter.as_str())) {
-                adapters.push((Some(found.adapter.clone()), format!("Só {}", found.adapter)));
-            }
-        }
-        let same = |name: &Option<String>| name.as_deref().map(str::to_lowercase) == adapter.as_deref().map(str::to_lowercase);
-        let chosen = adapters.iter().position(|(name, _)| same(name)).unwrap_or_else(|| {
-            let name = adapter.clone().unwrap_or_default();
-            adapters.push((adapter.clone(), format!("Só {name} (desligado agora)")));
-            adapters.len() - 1
-        });
-        Self { open: false, adapters, chosen, peers: peers.join(", "), screenflow: None }
-    }
-
-    /// Com o servidor ScreenFlow conectado, a escolha automática diz que ele vai na frente.
-    fn with_screenflow(mut self, server: Option<String>) -> Self {
-        if let Some(name) = &server {
-            self.adapters[0].1 = format!("Automático: servidor ScreenFlow ({name}); Tailscale e Radmin de reserva");
-        }
-        self.screenflow = server;
-        self
-    }
-
-    fn show(&mut self, ui: &mut Ui, theme: &Theme) {
-        ui.add_space(12.0);
-        let label = if self.open { "Esconder as opções de conexão" } else { "Opções de conexão (rede usada e IPs)" };
-        if form::link(ui, theme, label, 13.0).clicked() {
-            self.open = !self.open;
-        }
-        if !self.open {
-            return;
-        }
-        ui.add_space(12.0);
-        self.fields(ui, theme);
-    }
-
-    fn fields(&mut self, ui: &mut Ui, theme: &Theme) {
-        form::label(ui, theme, "Rede usada");
-        let options: Vec<String> = self.adapters.iter().map(|(_, text)| text.clone()).collect();
-        if let Some(index) = form::combo(ui, theme, "rede-do-servidor", self.chosen, &options) {
-            self.chosen = index;
-        }
-        ui.add_space(6.0);
-        let note = match &self.screenflow {
-            Some(name) => format!(
-                "Conectado ao servidor ScreenFlow {name}: conversa, voz e arquivos vão primeiro por ele (cifrados com a chave do servidor). A rede escolhida aqui é a reserva."
-            ),
-            None => "O Radmin VPN é o normal. Escolha outra rede (Tailscale, rede local) se o servidor for por ela.".into(),
-        };
-        form::caption(ui, theme, &note, 14.0);
-        form::label(ui, theme, "IPs para chamar direto (opcional)");
-        mono_field(ui, theme, &mut self.peers, "26.1.2.3, 26.4.5.6");
-        form::caption(ui, theme, "Para quando alguém do servidor não aparece sozinho. Separe com vírgula; a porta é opcional (26.1.2.3:47802).", 0.0);
-    }
-
-    fn link(&self, name: &str) -> Result<Link, String> {
-        let mut peers: Vec<String> = Vec::new();
-        for typed in self.peers.split([',', ';', ' ', '\n', '\t']).map(str::trim).filter(|part| !part.is_empty()) {
-            let clean = clean_peer(Some(typed)).ok_or_else(|| format!("\"{typed}\" não é um IP (exemplo: 26.1.2.3 ou 26.1.2.3:47802)."))?;
-            if !peers.contains(&clean) {
-                peers.push(clean);
-            }
-        }
-        if peers.len() > MAX_MANUAL_PEERS {
-            return Err(format!("No máximo {MAX_MANUAL_PEERS} IPs."));
-        }
-        let name = Some(name.trim().to_owned()).filter(|name| !name.is_empty());
-        Ok(Link { name, adapter: self.adapters.get(self.chosen).and_then(|(name, _)| name.clone()), peers })
-    }
+/// O nome que a pessoa digitou. O servidor fala só pelo servidor do ScreenFlow, sem rede nem IP para escolher.
+fn link(name: &str) -> Link {
+    Link { name: Some(name.trim().to_owned()).filter(|name| !name.is_empty()), adapter: Some(local_networks::RELAY_ONLY.to_owned()), peers: Vec::new() }
 }
 
 fn mono_field(ui: &mut Ui, theme: &Theme, value: &mut String, hint: &str) {
@@ -402,7 +299,6 @@ struct AddServer {
     password: String,
     invite: String,
     name: String,
-    form: LinkForm,
     shared: Shared,
 }
 
@@ -422,7 +318,7 @@ impl Window for AddServer {
             tile: Tile::Cyan,
             glyph: "\u{E710}",
             title: "Adicionar um servidor",
-            message: "Um servidor é um grupo só de quem você quer, dentro de uma rede do Radmin: canais de texto e de voz, conversa e transmissões ficam só entre quem está nele, cifrados.",
+            message: "Um servidor é um grupo só de quem você quer: canais de texto e de voz, conversa e transmissões ficam só entre quem está nele, cifrados.",
             confirm: match self.mode {
                 _ if busy => "Abrindo…",
                 AddMode::Network => "Adicionar",
@@ -435,21 +331,21 @@ impl Window for AddServer {
         let enabled = ready && !busy;
         let answer = app.shell.overlay(ui, |ui, theme, gradients| {
             dialog::window(ui, theme, gradients, &head, enabled, |ui, _| {
-                let modes = [(AddMode::Network, "Rede do Radmin"), (AddMode::Invite, "Convite"), (AddMode::Create, "Criar um novo")];
+                let modes = [(AddMode::Network, "Nome e senha"), (AddMode::Invite, "Convite"), (AddMode::Create, "Criar um novo")];
                 if let Some(mode) = segments(ui, theme, &modes, self.mode) {
                     self.mode = mode;
                     set(&self.shared, Progress::Idle);
                 }
                 match self.mode {
                     AddMode::Network => {
-                        form::label(ui, theme, "Nome da rede no Radmin");
+                        form::label(ui, theme, "Nome do grupo");
                         form::text_field(ui, theme, &mut self.network, "ex.: amigos-do-cs", 12.0);
                         limit(&mut self.network, keys::MAX_NETWORK_NAME_LENGTH);
-                        form::label(ui, theme, "Senha da rede");
+                        form::label(ui, theme, "Senha do grupo");
                         password_field(ui, theme, &mut self.password);
                         ui.add_space(6.0);
                         if self.password.is_empty() {
-                            colored(ui, theme, "Sem senha, quem souber o nome da rede entra no servidor.", "Amber", 6.0);
+                            colored(ui, theme, "Sem senha, quem souber o nome do grupo entra no servidor.", "Amber", 6.0);
                         }
                         form::caption(ui, theme, "Quem digitar o mesmo nome e a mesma senha cai no mesmo servidor, e só quem tem os dois vê e ouve o que acontece nele. A senha não fica guardada: vira a chave do servidor, protegida pelo Windows.", 14.0);
                     }
@@ -466,7 +362,6 @@ impl Window for AddServer {
                 form::label(ui, theme, if self.mode == AddMode::Create { "Nome do servidor" } else { "Nome que aparece para você (opcional)" });
                 form::text_field(ui, theme, &mut self.name, "ex.: Amigos do CS", 0.0);
                 limit(&mut self.name, MAX_SPACE_NAME_LENGTH);
-                self.form.show(ui, theme);
                 if let Progress::Failed(problem) = &state {
                     ui.add_space(12.0);
                     colored(ui, theme, problem, "Danger", 0.0);
@@ -484,10 +379,7 @@ impl Window for AddServer {
 
 impl AddServer {
     fn submit(&mut self, app: &mut App) {
-        let link = match self.form.link(&self.name) {
-            Ok(link) => link,
-            Err(problem) => return set(&self.shared, Progress::Failed(problem)),
-        };
+        let link = link(&self.name);
         let shared = self.shared.clone();
         let result = match self.mode {
             AddMode::Network => {
@@ -547,7 +439,6 @@ struct EditServer {
     network: String,
     password: String,
     invite: String,
-    form: LinkForm,
     shared: Shared,
 }
 
@@ -565,7 +456,7 @@ impl Window for EditServer {
             tile: Tile::Cyan,
             glyph: "\u{E70F}",
             title: &title,
-            message: "O nome, a rede do servidor e como este PC acha quem está nele.",
+            message: "O nome do servidor e como entrar nele.",
             confirm: if busy { "Salvando…" } else { "Salvar" },
             cancel: "Cancelar",
             width: 560.0,
@@ -584,28 +475,27 @@ impl Window for EditServer {
                     match (can_rename, has_owner) {
                         (true, _) => "Vale para todo mundo no servidor.",
                         (false, true) => "Só o dono do servidor, ou quem tem o cargo \"Gerenciar o servidor\", muda o nome.",
-                        (false, false) => "Este servidor ainda não tem dono. Quem criou a rede reivindica o servidor em Cargos e então muda o nome.",
+                        (false, false) => "Este servidor ainda não tem dono. Quem criou o servidor reivindica em Cargos e então muda o nome.",
                     },
                     14.0,
                 );
                 if by_network {
-                    form::label(ui, theme, "Nome da rede no Radmin");
+                    form::label(ui, theme, "Nome do grupo");
                     form::text_field(ui, theme, &mut self.network, "ex.: amigos-do-cs", 12.0);
                     limit(&mut self.network, keys::MAX_NETWORK_NAME_LENGTH);
-                    form::label(ui, theme, "Senha da rede");
+                    form::label(ui, theme, "Senha do grupo");
                     password_field(ui, theme, &mut self.password);
                     ui.add_space(6.0);
                     if has_secret {
-                        form::caption(ui, theme, "Para continuar na mesma rede, deixe a senha em branco. Para mudar de rede, digite o nome e a senha dela: os canais e a conversa guardados aqui do servidor antigo são apagados.", 14.0);
+                        form::caption(ui, theme, "Para continuar no mesmo grupo, deixe a senha em branco. Para mudar de grupo, digite o nome e a senha dele: os canais e a conversa guardados aqui do servidor antigo são apagados.", 14.0);
                     } else {
-                        colored(ui, theme, "A chave do servidor não abriu neste PC (ela fica protegida pela sua conta do Windows). Digite a senha da rede de novo para abrir.", "Amber", 14.0);
+                        colored(ui, theme, "A chave do servidor não abriu neste PC (ela fica protegida pela sua conta do Windows). Digite a senha do grupo de novo para abrir.", "Amber", 14.0);
                     }
                 } else if !has_secret {
                     form::label(ui, theme, "Convite");
                     mono_field(ui, theme, &mut self.invite, "SF3-… ou SF2-…");
                     colored(ui, theme, "A chave do servidor não abriu neste PC (ela fica protegida pela sua conta do Windows). Cole o convite do servidor de novo para abrir.", "Amber", 14.0);
                 }
-                self.form.fields(ui, theme);
                 if let Some(code) = &fingerprint {
                     ui.add_space(14.0);
                     form::caption(ui, theme, &format!("Código de segurança do servidor: {code}. Quem está no mesmo servidor vê o mesmo código."), 0.0);
@@ -629,10 +519,7 @@ impl Window for EditServer {
 
 impl EditServer {
     fn submit(&mut self, app: &mut App, ctx: &Context) {
-        let link = match self.form.link(&self.name) {
-            Ok(link) => link,
-            Err(problem) => return set(&self.shared, Progress::Failed(problem)),
-        };
+        let link = link(&self.name);
         let Some(info) = app.rooms.server(Some(self.id)).and_then(|server| server.space()).map(|space| &space.info) else { return };
         let network = keys::clean_network_name(Some(&self.network));
         let known = keys::normalize_network_name(info.network_name.as_deref());
@@ -742,17 +629,9 @@ struct Discover {
     text: Option<(String, bool)>,
 }
 
-/// "3 pessoas · Radmin VPN".
+/// "3 pessoas".
 fn about(listing: &Listing) -> String {
-    let people = if listing.members == 1 { "1 pessoa".to_owned() } else { format!("{} pessoas", listing.members) };
-    let address = listing.source.parse::<std::net::SocketAddr>().map(|source| source.ip());
-    let place = match address {
-        Ok(ip) if local_networks::classify(None, None, ip) == NetworkKind::Radmin => "Radmin VPN",
-        Ok(ip) if local_networks::is_tailscale(ip) => "Tailscale",
-        Ok(ip) if local_networks::is_private(ip) => "rede local",
-        _ => "na rede",
-    };
-    format!("{people} · {place}")
+    if listing.members == 1 { "1 pessoa".to_owned() } else { format!("{} pessoas", listing.members) }
 }
 
 impl Window for Discover {
@@ -766,7 +645,7 @@ impl Window for Discover {
             tile: Tile::Cyan,
             glyph: "\u{E774}",
             title: "Descobrir servidores",
-            message: "Servidores que o dono deixou públicos na sua rede (Radmin, Tailscale ou rede local). Entrar é pedir ao dono; ele responde sozinho, e só o ScreenFlow dele precisa estar aberto.",
+            message: "Servidores que o dono deixou públicos. Entrar é pedir ao dono; ele responde sozinho, e só o ScreenFlow dele precisa estar aberto.",
             confirm: "",
             cancel: "Fechar",
             width: 560.0,

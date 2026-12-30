@@ -21,6 +21,11 @@ struct Pc {
 
 impl Pc {
     fn open(name: &str) -> Pc {
+        Pc::with(name, false)
+    }
+
+    /// `relay_only`: o servidor criado marcado como "só o servidor ScreenFlow".
+    fn with(name: &str, relay_only: bool) -> Pc {
         let hub = RoomHub::new(0);
         hub.start();
         let id = Uuid::new_v4();
@@ -35,6 +40,7 @@ impl Pc {
         let network = NetworkRoom::new(options(None), RoomLocalState::new(name));
         network.start();
         let mut inside = options(Some(events.clone()));
+        inside.relay_only = relay_only;
         inside.space = Some(SpaceOptions { channels: Arc::default(), tag: "0123456789abcdef".into(), governance: None, pinned_member_key: None });
         let space = NetworkRoom::new(inside, RoomLocalState::new(name));
         space.use_space_key(&[7u8; 32]);
@@ -91,7 +97,20 @@ fn created_servers_talk_through_the_screenflow_server() {
     // Sai do servidor: o servidor criado deixa de ter caminho até a outra pessoa.
     ana.network.use_server(None, None);
     bia.network.use_server(None, None);
-    wait_until("a saída", Duration::from_secs(12), || !sees(&ana.space, &bia.space) && !ana.space.relayed());
+    wait_until("a saída", Duration::from_secs(22), || !sees(&ana.space, &bia.space) && !ana.space.relayed());
+}
+
+/// (2.2.3) Marcado como "só pelo servidor", ele descartava tudo o que chegava: ninguém aparecia online.
+#[test]
+fn a_server_only_room_sees_everyone() {
+    let relay = server();
+    let address = SocketAddr::new(LOCALHOST, relay.port());
+    let (ana, bia) = (Pc::with("Ana", true), Pc::with("Bia", true));
+    ana.network.use_server(Some(address), None);
+    bia.network.use_server(Some(address), None);
+    wait_until("cada um aparecer para o outro", Duration::from_secs(10), || sees(&ana.space, &bia.space) && sees(&bia.space, &ana.space));
+    ana.space.send_chat("só pela nuvem", None, None, None, None, None, None);
+    wait_until("a mensagem", Duration::from_secs(5), || bia.heard(&ana) == ["só pela nuvem"]);
 }
 
 #[test]

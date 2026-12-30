@@ -13,7 +13,7 @@ use screenflow_media::sticker_library::StickerLibrary;
 use screenflow_protocol::control::StreamMode;
 use screenflow_netroom::room::{MicrophoneOpener, RoomDirectPacket};
 use screenflow_netroom::{NetworkRoom, RoomEvent, RoomHub, RoomLocalState, RoomOptions, SpaceOptions};
-use screenflow_net::{local_networks, tailscale_cli};
+use screenflow_net::local_networks;
 use screenflow_room::blob::{MAX_AVATAR_BYTES, RoomBlobRef};
 use screenflow_room::blob_store::RoomBlobStore;
 use screenflow_room::private_room::RoomInvite;
@@ -38,8 +38,7 @@ use uuid::Uuid;
 const LIVE_NOTICE_EVERY: Duration = Duration::from_secs(2 * 60);
 /// De quanto em quanto tempo os servidores conferem as redes, o dono e as imagens que faltam.
 const TICK_EVERY: Duration = Duration::from_secs(5);
-/// A lista do Tailscale é lida a cada tantas voltas dessas (30 segundos).
-const TAILSCALE_TICKS: u32 = 6;
+
 /// Depois de a rede mudar, os servidores chamam todo mundo de novo.
 const RECONNECT_AFTER: Duration = Duration::from_secs(2);
 /// A lista de servidores vai para o disco no máximo uma vez a cada tanto.
@@ -102,8 +101,6 @@ pub(super) enum Event {
     Room(u64, Box<RoomEvent>),
     /// Passou mais um tempo ([`TICK_EVERY`]).
     Tick,
-    /// Os PCs ligados agora na rede do Tailscale.
-    Tailscale(Vec<IpAddr>),
     /// Um pacote dos servidores públicos.
     Public(Vec<u8>, SocketAddr),
     /// A pasta do chat guardado abriu (ou não), na abertura com este número.
@@ -226,8 +223,6 @@ pub struct RoomService {
     serial: u64,
     /// Enquanto existe, a volta de 5 segundos roda.
     ticking: Option<Sender<()>>,
-    /// Os PCs do Tailscale que as salas chamam direto agora.
-    tailscale: Vec<IpAddr>,
     /// Quando chamar todo mundo de novo (a rede mudou).
     reconnect_at: Option<Instant>,
     pub(super) public: PublicServers,
@@ -298,7 +293,6 @@ impl RoomService {
             signer,
             serial: 0,
             ticking: None,
-            tailscale: Vec::new(),
             reconnect_at: None,
             public: PublicServers::default(),
             pending_seen: HashSet::new(),
@@ -357,19 +351,12 @@ impl RoomService {
         }
     }
 
-    /// A cada 5 segundos os servidores conferem o que precisam, e a cada 30 a lista do Tailscale é lida.
+    /// A cada 5 segundos os servidores conferem o que precisam.
     fn start_ticking(&mut self) {
         let (stop, stopped) = channel::<()>();
         let (sender, wake) = (self.sender.clone(), self.wake.clone());
         let run = move || {
-            for tick in 0u32.. {
-                // Sem a placa do Tailscale ligada, nem abre o programa dele.
-                let look = tick % TAILSCALE_TICKS == 0;
-                let on = look && local_networks::space_adapters(None).iter().any(|a| local_networks::kind_of(a) == local_networks::NetworkKind::Tailscale);
-                let peers = look.then(|| if on { tailscale_cli::online_peers() } else { Vec::new() });
-                if peers.is_some_and(|peers| sender.send(Event::Tailscale(peers)).is_err()) || stopped.recv_timeout(TICK_EVERY) != Err(RecvTimeoutError::Timeout) {
-                    return;
-                }
+            while stopped.recv_timeout(TICK_EVERY) == Err(RecvTimeoutError::Timeout) {
                 if sender.send(Event::Tick).is_err() {
                     return;
                 }
@@ -433,57 +420,7 @@ impl RoomService {
         server.serial = self.serial;
         server.show_history(&store.current, messages);
         server.attach(room, store);
-        self.call_tailscale(index);
         self.changed = true;
-    }
-
-    /// O Tailscale não repassa broadcast: chama direto os PCs dele, se a rede do servidor inclui o Tailscale.
-    fn call_tailscale(&self, index: usize) {
-        let server = &self.spaces[index];
-        let Some((room, space)) = server.room().zip(server.space()) else { return };
-        if uses_tailscale(space.info.adapter.as_deref()) {
-            for address in &self.tailscale {
-                room.add_manual_peer(*address, None);
-            }
-        }
-    }
-
-    /// Chegou a lista nova dos PCs do Tailscale. Quem saiu dela deixa de ser chamado, menos quem foi digitado.
-    fn tailscale_changed(&mut self, settings: &AppSettings, peers: Vec<IpAddr>) {
-        let gone: Vec<IpAddr> = self.tailscale.iter().filter(|a| !peers.contains(a)).copied().collect();
-        self.tailscale = peers;
-        for address in gone {
-            for server in self.servers() {
-                let typed = match server.space() {
-                    Some(space) => space.info.manual_peers.iter().any(|peer| split_peer(peer).is_some_and(|(a, _)| a == address)),
-                    None => settings.room_peers.iter().any(|peer| peer.parse() == Ok(address)),
-                };
-                if let Some(room) = server.room().filter(|_| !typed) {
-                    room.remove_manual_peer(address);
-                }
-            }
-        }
-        // Pelo servidor ScreenFlow não precisa.
-        if let Some(room) = self.network.room().filter(|room| !room.via_server()) {
-            for address in &self.tailscale {
-                room.add_manual_peer(*address, None);
-            }
-        }
-        for index in 0..self.spaces.len() {
-            self.call_tailscale(index);
-        }
-    }
-
-    /// A sala da rede passou a ir pelo servidor (não precisa chamar os PCs do Tailscale) ou voltou a ir direto.
-    pub(super) fn tailscale_through_server(&self, settings: &AppSettings, on: bool) {
-        let Some(room) = self.network.room() else { return };
-        for address in &self.tailscale {
-            if !on {
-                room.add_manual_peer(*address, None);
-            } else if !settings.room_peers.iter().any(|peer| peer.parse() == Ok(*address)) {
-                room.remove_manual_peer(*address);
-            }
-        }
     }
 
     /// Alguém que está numa das salas agora (a aberta no chat primeiro).
@@ -745,6 +682,11 @@ impl RoomService {
         self.hub.as_ref().map(|hub| hub.port())
     }
 
+    /// O acesso que esta pessoa teria em cada um dos seus servidores.
+    pub fn accesses_of(&self, person: Uuid) -> Vec<String> {
+        self.spaces.iter().filter_map(|server| server.stream_access(person)).collect()
+    }
+
     /// Algo que aparece na tela mudou desde a última vez que isto foi perguntado.
     pub fn take_changed(&mut self) -> bool {
         std::mem::take(&mut self.changed)
@@ -767,7 +709,6 @@ impl RoomService {
                     self.public_tick(&mut news);
                 }
                 Event::Public(data, from) => self.public_packet(store, &data, from, &mut news),
-                Event::Tailscale(peers) => self.tailscale_changed(&store.current, peers),
                 Event::Archive(turn, opened) => self.archive_opened(&store.current, turn, opened),
                 Event::ArchiveFailed(turn, error) => {
                     if self.archive_failed(turn, &error) {
@@ -782,11 +723,6 @@ impl RoomService {
             let Some(server) = self.by_serial(serial) else { continue };
             if after.server {
                 server.server_changed(&store.current);
-                // Fora do servidor a sala da rede volta a chamar os PCs do Tailscale.
-                if serial == self.network.serial {
-                    let via = self.network.via_server();
-                    self.tailscale_through_server(&store.current, via);
-                }
             }
             let Some(server) = self.by_serial(serial) else { continue };
             if after.channels {
@@ -1335,12 +1271,6 @@ fn hide_live(local: &mut RoomLocalState) {
 
 fn space_adapter_is_direct(server: &Server) -> bool {
     server.space().is_none_or(|space| space.info.adapter.as_deref() != Some(local_networks::RELAY_ONLY))
-}
-
-/// A rede de um servidor inclui o Tailscale: a automática, todas ou a placa dele.
-fn uses_tailscale(adapter: Option<&str>) -> bool {
-    matches!(adapter, None | Some("*"))
-        || local_networks::space_adapters(adapter).iter().any(|a| local_networks::kind_of(a) == local_networks::NetworkKind::Tailscale)
 }
 
 /// "26.1.2.3" ou "26.1.2.3:47802".

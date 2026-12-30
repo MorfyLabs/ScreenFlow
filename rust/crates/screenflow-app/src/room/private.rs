@@ -155,7 +155,6 @@ impl RoomService {
         room.use_server(server, password);
         if was != room.via_server() {
             self.network.server_changed(settings);
-            self.tailscale_through_server(settings, room.via_server());
         }
         self.changed = true;
     }

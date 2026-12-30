@@ -104,7 +104,7 @@ pub struct PeerUpdate {
 }
 
 pub const MAX_PEERS: usize = 512;
-pub const DEFAULT_PEER_TIMEOUT_MS: i64 = 7000;
+pub const DEFAULT_PEER_TIMEOUT_MS: i64 = 15_000;
 const END_POINT_STALE_MS: i64 = 5000;
 
 /// Quem está na sala. Um PC some depois de alguns segundos sem presença. Se o mesmo PC aparece por dois caminhos, fica

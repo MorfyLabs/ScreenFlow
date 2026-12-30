@@ -256,7 +256,8 @@ pub struct ChatView {
     pub search_enter: bool,
     /// A largura da coluna da direita (os membros ou o cartão da pessoa); 0 fechada. Quem decide é [`Columns`].
     pub people_width: f32,
-    pub activity: Option<Activity>,
+    /// Um cartão para cada pessoa que está ao vivo.
+    pub activity: Vec<Activity>,
     pub groups: Vec<MemberGroup>,
     /// A conversa é uma mensagem direta: o topo mostra a pessoa e a coluna da direita vira o cartão dela.
     pub direct: Option<DirectPerson>,
@@ -699,7 +700,7 @@ pub struct Reaction {
     pub mine: bool,
 }
 
-/// O cartão de atividade no topo da coluna dos membros (quem está transmitindo).
+/// Um cartão de atividade no topo da coluna dos membros (quem está transmitindo).
 #[derive(Clone, Debug, Default)]
 pub struct Activity {
     pub id: String,

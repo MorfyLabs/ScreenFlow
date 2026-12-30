@@ -223,8 +223,8 @@ impl App {
                 let key = self.rooms.active().current().channel.key();
                 self.text_channel_menu(ctx, &key);
             }
-            ChatAction::WatchActivity => {
-                if let Some(person) = chat.activity.as_ref().and_then(|a| a.id.parse().ok()) {
+            ChatAction::WatchActivity(id) => {
+                if let Ok(person) = id.parse() {
                     self.watch_person(ctx, person);
                 }
             }
