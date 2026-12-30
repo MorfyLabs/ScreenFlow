@@ -90,7 +90,7 @@ pub fn listing(home: &Home) -> Listing<'_> {
             let header = format!("Transmissões encontradas na rede agora — {}", list.len());
             let empty = list.is_empty().then_some((
                 "Ninguém está transmitindo agora",
-                "Quando alguém das suas redes (Radmin, Tailscale ou servidores) começar a transmitir, aparece aqui com o selo da rede.",
+                "Quando alguém dos seus servidores começar a transmitir, aparece aqui com o selo da rede.",
             ));
             Listing { header, rows: Rows::Streams(list), empty }
         }

@@ -61,7 +61,7 @@ pub(crate) fn publish_loop(inner: &Arc<Inner>) {
                 let status = match failure {
                     Failure::Refused => format!("O servidor {} não respondeu (o programa do servidor está aberto?). Tentando de novo…", server.host),
                     Failure::NotFound => format!("Não achei o servidor {}. Confira o endereço em Configurações › Servidor.", server.host),
-                    Failure::Unreachable => format!("Não deu para alcançar o servidor {} (Tailscale ou Radmin ligado?). Tentando de novo…", server.host),
+                    Failure::Unreachable => format!("Não deu para alcançar o servidor {} (confira a internet deste PC). Tentando de novo…", server.host),
                     Failure::Dropped(reason) => {
                         log::info(&format!("Servidor: {reason}"));
                         "A conexão com o servidor caiu. Tentando de novo…".into()

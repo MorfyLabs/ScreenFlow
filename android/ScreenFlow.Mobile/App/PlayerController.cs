@@ -92,11 +92,15 @@ public sealed class PlayerController : IAsyncDisposable
         if (_session is not null) return;
         var room = _target.Room;
         var access = _target is { MembersOnly: true, Person: { } person } && room?.Space?.Secret is { } secret ? StreamAccess.ServerAccess(secret, person) : null;
+        // As chaves que quem transmite teria nos meus servidores, para o caso de a presença não ter dito qual é.
+        var keys = _target.Person is { } streamer
+            ? _app.Rooms.Select(r => r.Space?.Secret).OfType<byte[]>().Select(s => StreamAccess.ServerAccess(s, streamer)).ToList()
+            : null;
         var password = _target.ViaServer ? _app.Settings.Secrets.ServerPassword : null;
         var limit = _app.Settings.MaxVideoHeight;
         var options = new ViewerOptions(_target.Host, _target.Port, _app.Settings.DeviceName, password, (float)_app.Settings.StreamVolume, codecs,
             Math.Min(maxWidth, limit * 16 / 9), Math.Min(maxHeight, limit), maxFps, StreamId: _target.StreamId, ViaServer: _target.ViaServer, AlternateHosts: _target.Alternates, ServerAccess: access,
-            MemberProof: access is null ? null : transcript => StreamAccess.CreateMemberProof(_app.Signer, _app.Self, transcript));
+            MemberProof: access is null ? null : transcript => StreamAccess.CreateMemberProof(_app.Signer, _app.Self, transcript), ServerKeys: keys);
         var session = new ViewerSession(options)
         {
             OpenDecoder = decoder,
@@ -104,6 +108,7 @@ public sealed class PlayerController : IAsyncDisposable
             HostKeys = _app.HostKeys,
             ExpectedHostKey = _target is { Person: { } id, Room: { } known } ? known.SigningKeyOf(id) : null,
             PinProvider = wrong => prompts.AskPinAsync(_target.Name, wrong, _target.ViaServer),
+            PasswordProvider = wrong => prompts.AskPinAsync(_target.Name, wrong, false),
             HostIdentityProvider = prompts.ConfirmIdentityAsync,
         };
         session.StateChanged += (state, message) => _app.Post(() =>

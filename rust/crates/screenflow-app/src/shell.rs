@@ -324,8 +324,6 @@ impl Shell {
                     state_key
                 } else if server.network_label == "SERVIDOR" {
                     "Success"
-                } else if server.network_label == "TAILSCALE" {
-                    "Violet"
                 } else {
                     "Cyan"
                 };
@@ -357,7 +355,7 @@ impl Shell {
         rail_divider(ui, theme, center_x, y);
         y += 2.0 + 8.0;
         let add = Rect::from_min_size(pos2(center_x - 23.0, y), vec2(46.0, 46.0));
-        if rail_add_button(ui, theme, add, glyph::ADD, "Criar ou entrar em servidor (de uma rede do Radmin, por convite ou um novo)").clicked() {
+        if rail_add_button(ui, theme, add, glyph::ADD, "Criar ou entrar em servidor (por nome e senha, por convite ou um novo)").clicked() {
             self.actions.push(Action::AddServer);
         }
         y += 46.0 + 8.0;

@@ -21,7 +21,7 @@ use egui::{Align2, Color32, Rect, Sense, Shape, Stroke, TextureHandle, Ui, UiBui
 use screenflow_media::audio::MUSIC_BITRATES;
 use screenflow_media::quality::{FRAME_RATES, Resolution};
 use screenflow_settings::color_themes;
-use screenflow_net::local_networks::{self, LocalNetworkAddress};
+use screenflow_net::local_networks;
 use screenflow_net::preference;
 use screenflow_room::server::DEFAULT_SERVER_CONTROL_PORT;
 use crate::room::private::PrivateRoomView;
@@ -52,7 +52,7 @@ const NAV_MAIN: [(Nav, &str); 9] = [
     (Nav::Profile, "Perfil"),
     (Nav::Voice, "Voz e áudio"),
     (Nav::Stream, "Vídeo e transmissão"),
-    (Nav::Network, "Rede (Tailscale / Radmin)"),
+    (Nav::Network, "Rede e diagnóstico"),
     (Nav::Themes, "Temas"),
     (Nav::Updates, "Atualizações"),
     (Nav::Shortcuts, "Atalhos"),
@@ -128,11 +128,7 @@ pub enum SettingsAction {
     ArchiveOpen,
     /// Um botão da sala privada (vale na hora).
     Private(PrivateAction),
-    Tailscale(VpnButton),
-    Radmin(VpnButton),
     RefreshServer,
-    /// Copiar um endereço deste PC.
-    CopyAddress(String),
     OpenFirewall,
     RefreshDiagnostics,
     CopyDiagnostics,
@@ -153,28 +149,6 @@ pub enum PrivateAction {
     Approve(Uuid),
     Remove(Uuid),
     Unblock(Uuid),
-}
-
-/// Um botão do cartão do Tailscale ou do Radmin VPN.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum VpnButton {
-    /// Instalar, entrar na conta, ligar ou abrir (o texto diz qual).
-    Main,
-    Cancel,
-    Open,
-    Guide,
-}
-
-/// O cartão do Tailscale ou do Radmin VPN.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct VpnCard {
-    pub text: String,
-    /// O botão principal (nada: já está ligado).
-    pub main: Option<&'static str>,
-    pub busy: bool,
-    pub progress: Option<f64>,
-    /// Mostra "Abrir o Tailscale".
-    pub open: bool,
 }
 
 /// O teste do microfone e o retorno.
@@ -263,17 +237,12 @@ pub struct SettingsView {
     pub hosted_password: String,
     /// "Como está": o texto e a cor da bolinha.
     pub server_status: (String, &'static str),
-    /// As redes deste PC (o nome da rede e o endereço).
-    pub addresses: Vec<(String, String)>,
     /// O que passa pelo servidor deste PC agora (nada: ele não está rodando aqui).
     pub hosted: Option<String>,
-    pub tailscale: VpnCard,
-    pub radmin: VpnCard,
     // A aba Rede: as portas e os números como texto (o que a pessoa digitou).
     pub ports: [String; 4],
     pub upload: String,
     pub max_viewers: String,
-    pub network_note: String,
     /// O firewall: `None` enquanto não foi conferido.
     pub firewall_ok: Option<bool>,
     pub firewall_busy: bool,
@@ -307,19 +276,12 @@ impl SettingsView {
         self.upload = if current.upload_mbps > 0.0 { format!("{:.0}", current.upload_mbps) } else { String::new() };
         self.max_viewers = current.max_viewers.to_string();
         self.draft.preferred_network = Some(preference::clean(current.preferred_network.as_deref()).to_string());
-        self.server_status = ("Sem servidor: a sala e as transmissões vão direto de um PC para o outro.".into(), "TextSubtle");
+        self.server_status = ("Sem servidor.".into(), "TextSubtle");
         self.diagnostics = "Carregando…".into();
         self.firewall_ok = None;
-        self.set_networks(&[]);
         self.capturing_key = false;
         self.capturing_shortcut = None;
         self.archive_status = ("Desligado. As conversas ficam só enquanto o ScreenFlow está aberto.".into(), "TextSubtle");
-    }
-
-    /// As redes ligadas deste PC: a lista de "Como está", a nota da rede preferida e o Radmin VPN ligado.
-    pub fn set_networks(&mut self, up: &[LocalNetworkAddress]) {
-        self.addresses = up.iter().map(|a| (a.label().to_string(), a.address.to_string())).collect();
-        self.network_note = network_note(self.draft.preferred_network.as_deref(), up);
     }
 
     /// Confere e monta as configurações a gravar (`SaveAsync`): o PIN precisa de 4 caracteres ou ficar vazio, a bitrate
@@ -334,9 +296,9 @@ impl SettingsView {
         let address = self.server_address.trim();
         if s.server_role == ServerRole::Join && local_networks::try_split_host_port(Some(address), DEFAULT_SERVER_CONTROL_PORT).is_none() {
             return Err(if address.is_empty() {
-                "Coloque o endereço do servidor (o IP dele no Tailscale ou no Radmin VPN, ou o nome do PC no Tailscale).".into()
+                "Coloque o endereço do servidor.".into()
             } else {
-                format!("O endereço \"{address}\" não parece um endereço de servidor. Use o IP (100.x do Tailscale ou 26.x do Radmin) ou o nome do PC no Tailscale.")
+                format!("O endereço \"{address}\" não parece um endereço de servidor.")
             });
         }
         s.server_address = (!address.is_empty()).then(|| address.to_string());
@@ -394,23 +356,6 @@ pub fn auto_result(s: &AppSettings) -> String {
             )
         }
         None => "Detecta a GPU, os codecs, o monitor e a rede e escolhe a melhor qualidade para este PC.".into(),
-    }
-}
-
-/// A nota embaixo da rede preferida (`UpdateNetworkPreferenceNote`), com as redes ligadas deste PC.
-pub fn network_note(preference_value: Option<&str>, up: &[LocalNetworkAddress]) -> String {
-    let Some(chosen) = preference::pick(preference_value, up, |a| a.kind) else {
-        return "Nenhuma rede ligada foi encontrada agora. Ligue o Radmin VPN ou o Tailscale (ou conecte na rede local).".into();
-    };
-    let found = up.iter().take(4).map(|a| format!("{} ({})", a.label(), a.address)).collect::<Vec<_>>().join(", ");
-    match preference::kind_of(preference_value) {
-        Some(kind) if chosen.kind != kind => format!(
-            "{} não está ligada agora, então vale a automática: {} ({}). Ligadas: {found}.",
-            preference::label(preference_value),
-            chosen.label(),
-            chosen.address
-        ),
-        _ => format!("Em uso: {} ({}). Ligadas neste PC: {found}. Quem assiste tenta todas as suas redes e fica com a primeira que conectar.", chosen.label(), chosen.address),
     }
 }
 
@@ -724,7 +669,7 @@ fn settings_page(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, images: 
                     video_card(ui, theme, gradients, view);
                 } else {
                     camera_card(ui, theme, gradients, view);
-                    access_card(ui, theme, gradients, view);
+                    access_card(ui, theme, view);
                 }
             });
         }
@@ -754,20 +699,18 @@ fn settings_page(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, images: 
             columns(ui, stacked, |ui, column| {
                 if column == 0 {
                     if !view.official_server {
-                        server_card(ui, theme, gradients, view);
+                        server_card(ui, theme, view);
                     }
                 } else {
                     server_status_card(ui, theme, view, actions);
-                    network_app_card(ui, theme, gradients, (Tile::Violet, "\u{E968}", "Tailscale", "Junta os PCs numa rede só, até pela internet, sem abrir portas no roteador. Cada pessoa entra na própria conta."), &view.tailscale, true, actions);
-                    network_app_card(ui, theme, gradients, (Tile::Amber, "\u{E701}", "Radmin VPN", "A reserva: o chat e as transmissões vão pelo Tailscale e só usam o Radmin VPN quando o Tailscale não está ligado."), &view.radmin, false, actions);
                 }
             });
         }
         Tab::Network => {
             columns(ui, stacked, |ui, column| {
                 if column == 0 {
-                } else {
                     network_card(ui, theme, view, actions);
+                } else {
                     diagnostics_card(ui, theme, view, actions);
                 }
             });
@@ -1015,15 +958,13 @@ fn camera_card(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, view: &mut
     });
 }
 
-fn access_card(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, view: &mut SettingsView) {
+fn access_card(ui: &mut Ui, theme: &Theme, view: &mut SettingsView) {
     form::card(ui, theme, form::STACK_GAP, |ui| {
-        form::card_header(ui, theme, Tile::Amber, "\u{E72E}", "Quem pode entrar", "Já vem liberado para quem está na sua rede do Radmin entrar direto.");
+        form::card_header(ui, theme, Tile::Amber, "\u{E72E}", "Quem pode entrar", "O PIN só vale para a transmissão fora de um servidor criado.");
         form::label(ui, theme, "PIN padrão (opcional)");
         let mut pin = view.pin.chars().take(32).collect::<String>();
         form::text_field(ui, theme, &mut pin, "Sem PIN", form::FIELD_GAP);
         view.pin = pin;
-        form::switch(ui, theme, gradients, &mut view.draft.approve_each_viewer, "Aprovar cada pessoa antes de mostrar a tela", 6.0);
-        form::caption(ui, theme, "Desligado, quem está na sua rede entra sem precisar de permissão. Ligue se quiser aceitar uma pessoa de cada vez.", 0.0);
     });
 }
 
@@ -1363,7 +1304,7 @@ fn private_room_card(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, view
 }
 
 fn private_room_off(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, view: &mut SettingsView, picked: &mut Option<PrivateAction>) {
-    status_box(ui, theme, "TextSubtle", "Sala aberta: todo mundo da rede do Radmin com o ScreenFlow vê a sala.", None);
+    status_box(ui, theme, "TextSubtle", "Sala aberta: todo mundo no servidor ScreenFlow vê a sala.", None);
     form::switch(ui, theme, gradients, &mut view.private_approved_only, "Só participa quem eu aprovar (mesmo com o convite)", 10.0);
     let label = "Criar sala privada";
     let w = widgets::text_width(ui, label, font(14.0, Weight::SemiBold)) + 32.0;
@@ -1449,35 +1390,6 @@ fn person_row(ui: &mut Ui, theme: &Theme, name: &str, label: &str) -> bool {
 
 // ───────────────────────── Servidor ─────────────────────────
 
-const ROLES: [(ServerRole, &str, &str); 3] = [
-    (ServerRole::None, "Sem servidor", "Como sempre: a sala e as transmissões vão direto de um PC para o outro, pelo Radmin VPN ou pelo Tailscale."),
-    (ServerRole::Join, "Entrar num servidor", "O chat, a voz e as transmissões passam pelo PC servidor. Quem transmite manda uma cópia só, e quem assiste recebe do servidor."),
-    (ServerRole::Host, "Este PC é o servidor", "O servidor roda dentro do ScreenFlow, neste PC (ele precisa ficar ligado). Os outros entram com o endereço deste PC no Tailscale ou no Radmin VPN."),
-];
-
-/// Um cartão de escolha (`ModeCard`): 20,18 de margem, o anel em degradê e o ✓ quando escolhido.
-fn mode_card(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, (title, text): (&str, &str), checked: bool, bottom: f32) -> bool {
-    let width = ui.available_width();
-    let text_w = width - 40.0 - 30.0;
-    let body = ui.fonts_mut(|f| f.layout(tr(text).into_owned(), font(13.0, Weight::Regular), solid(theme, "TextMuted"), text_w));
-    let height = 18.0 + 19.0 + 3.0 + body.size().y + 18.0;
-    let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::click());
-    let hovered = response.hovered();
-    let fill = if checked || hovered { "SurfaceRaised" } else { "Surface" };
-    let border = if hovered { "BorderStrong" } else { "Border" };
-    ui.painter().rect(rect, tokens::RADIUS_LG, solid(theme, fill), Stroke::new(1.0, solid(theme, border)), egui::StrokeKind::Inside);
-    if checked {
-        widgets::gradient_border(ui, theme, rect, tokens::RADIUS_LG, "BrandGradient", 2.0);
-        let check = Rect::from_min_size(pos2(rect.max.x - 14.0 - 22.0, rect.min.y + 14.0), vec2(22.0, 22.0));
-        gradients.fill(ui.painter(), theme, "AccentGradient", check, 11.0);
-        ui.painter().label(check.center(), Align2::CENTER_CENTER, widgets::glyph::CHECK, icon(11.0), solid(theme, "OnAccent"));
-    }
-    widgets::text(ui, rect.min + vec2(20.0, 18.0), Align2::LEFT_TOP, title, font(14.5, Weight::SemiBold), solid(theme, "Text"));
-    ui.painter().galley(rect.min + vec2(20.0, 18.0 + 19.0 + 3.0), body, solid(theme, "TextMuted"));
-    ui.add_space(bottom);
-    response.clicked()
-}
-
 fn boxed_field(ui: &mut Ui, theme: &Theme, value: &mut String, style: &widgets::BoxStyle, limit: usize) {
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), tokens::CONTROL_HEIGHT), Sense::hover());
     widgets::text_box_styled(ui, theme, rect, value, style);
@@ -1486,44 +1398,20 @@ fn boxed_field(ui: &mut Ui, theme: &Theme, value: &mut String, style: &widgets::
     }
 }
 
-fn server_card(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, view: &mut SettingsView) {
+fn server_card(ui: &mut Ui, theme: &Theme, view: &mut SettingsView) {
     form::card(ui, theme, form::STACK_GAP, |ui| {
-        form::card_header(ui, theme, Tile::Cyan, "\u{E753}", "Servidor ScreenFlow", "Em vez de cada PC falar com cada um, todo mundo entra num PC servidor: o chat, a voz e as transmissões passam por ele.");
-        for (i, (role, title, text)) in ROLES.iter().enumerate() {
-            let checked = view.draft.server_role == *role;
-            if mode_card(ui, theme, gradients, (title, text), checked, if i < 2 { 10.0 } else { 0.0 }) && !checked {
-                view.draft.server_role = *role;
-            }
-        }
+        form::card_header(ui, theme, Tile::Cyan, "\u{E753}", "Servidor ScreenFlow", "O chat, a voz e as transmissões passam por ele.");
         let mono = egui::FontId::monospace(14.0);
-        match view.draft.server_role {
-            ServerRole::Join => {
-                ui.add_space(18.0);
-                form::label(ui, theme, "Endereço do servidor");
-                let style = widgets::BoxStyle { placeholder: "100.64.1.2, 26.1.2.3 ou o nome do PC no Tailscale", font: mono, padding: vec2(14.0, 0.0), password: false };
-                boxed_field(ui, theme, &mut view.server_address, &style, 255);
-                ui.add_space(6.0);
-                form::caption(ui, theme, "O IP do PC servidor no Tailscale (100.x) ou no Radmin VPN (26.x), ou o nome dele no Tailscale. Se o servidor usa outra porta, coloque depois de dois pontos (100.64.1.2:47810).", 14.0);
-                form::label(ui, theme, "Senha do servidor");
-                let style = widgets::BoxStyle { placeholder: "", font: font(14.0, Weight::Regular), padding: vec2(14.0, 0.0), password: true };
-                boxed_field(ui, theme, &mut view.server_password, &style, 128);
-                ui.add_space(6.0);
-                form::caption(ui, theme, "Deixe vazio se o servidor não tem senha.", 0.0);
-            }
-            ServerRole::Host => {
-                ui.add_space(18.0);
-                form::label(ui, theme, "Nome do servidor");
-                let style = widgets::BoxStyle { placeholder: &view.name.clone(), font: font(14.0, Weight::Regular), padding: vec2(14.0, 0.0), password: false };
-                boxed_field(ui, theme, &mut view.hosted_name, &style, 40);
-                ui.add_space(form::FIELD_GAP);
-                form::label(ui, theme, "Senha do servidor (opcional)");
-                let style = widgets::BoxStyle { placeholder: "Sem senha", font: font(14.0, Weight::Regular), padding: vec2(14.0, 0.0), password: false };
-                boxed_field(ui, theme, &mut view.hosted_password, &style, 128);
-                ui.add_space(6.0);
-                form::caption(ui, theme, "Com senha, só entra quem souber. Pelo servidor, a senha dele vale no lugar do PIN e da aprovação de quem transmite.", 0.0);
-            }
-            ServerRole::None => {}
-        }
+        form::label(ui, theme, "Endereço do servidor");
+        let style = widgets::BoxStyle { placeholder: "o endereço que o dono do servidor passou", font: mono, padding: vec2(14.0, 0.0), password: false };
+        boxed_field(ui, theme, &mut view.server_address, &style, 255);
+        ui.add_space(6.0);
+        form::caption(ui, theme, "Se o servidor usa outra porta, coloque depois de dois pontos (exemplo.com:47810).", 14.0);
+        form::label(ui, theme, "Senha do servidor");
+        let style = widgets::BoxStyle { placeholder: "", font: font(14.0, Weight::Regular), padding: vec2(14.0, 0.0), password: true };
+        boxed_field(ui, theme, &mut view.server_password, &style, 128);
+        ui.add_space(6.0);
+        form::caption(ui, theme, "Deixe vazio se o servidor não tem senha.", 0.0);
         ui.add_space(14.0);
         form::caption(ui, theme, "Vale quando você salvar.", 0.0);
     });
@@ -1532,7 +1420,7 @@ fn server_card(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, view: &mut
 fn server_status_card(ui: &mut Ui, theme: &Theme, view: &SettingsView, actions: &mut Vec<SettingsAction>) {
     form::card(ui, theme, form::STACK_GAP, |ui| {
         let top = ui.cursor().min;
-        form::card_header(ui, theme, Tile::Blue, "\u{E9D9}", "Como está", "O servidor em uso e as redes deste PC.");
+        form::card_header(ui, theme, Tile::Blue, "\u{E9D9}", "Como está", "O servidor do ScreenFlow: o chat, a voz e as transmissões passam por ele.");
         let button = Rect::from_min_size(pos2(top.x + ui.available_width() - 36.0, top.y + 1.0), vec2(36.0, 36.0));
         if widgets::icon_button(ui, theme, button, "\u{E72C}", 14.0, "Procurar o servidor de novo").clicked() {
             actions.push(SettingsAction::RefreshServer);
@@ -1542,79 +1430,6 @@ fn server_status_card(ui: &mut Ui, theme: &Theme, view: &SettingsView, actions: 
         if let Some(hosted) = &view.hosted {
             form::label(ui, theme, "O servidor deste PC");
             status_box(ui, theme, "Accent", hosted, None);
-        }
-        ui.add_space(18.0 - 14.0);
-        form::label(ui, theme, "Redes deste PC");
-        for (network, address) in &view.addresses {
-            let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 36.0), Sense::hover());
-            ui.painter().rect(row, 12.0, solid(theme, "SurfaceSunken"), Stroke::new(1.0, solid(theme, "Border")), egui::StrokeKind::Inside);
-            let r = widgets::text(ui, pos2(row.min.x + 12.0, row.center().y), Align2::LEFT_CENTER, network, font(14.0, Weight::SemiBold), solid(theme, "Text"));
-            widgets::text(ui, pos2(r.max.x + 10.0, row.center().y), Align2::LEFT_CENTER, address, egui::FontId::monospace(13.0), solid(theme, "TextMuted"));
-            let copy = Rect::from_min_size(pos2(row.max.x - 12.0 - 28.0, row.center().y - 14.0), vec2(28.0, 28.0));
-            if widgets::icon_button(ui, theme, copy, "\u{E8C8}", 13.0, "Copiar o endereço").clicked() {
-                actions.push(SettingsAction::CopyAddress(address.clone()));
-            }
-            ui.add_space(6.0);
-        }
-        ui.add_space(4.0 - 6.0_f32.min(if view.addresses.is_empty() { 0.0 } else { 6.0 }));
-        let hint = if view.addresses.is_empty() {
-            "Nenhuma rede ativa (nem Tailscale nem Radmin VPN). Ligue uma delas para os outros PCs alcançarem este.".to_string()
-        } else if view.draft.server_role == ServerRole::Host {
-            format!("Com este PC como servidor, os outros escolhem “Entrar num servidor” e colocam um destes endereços (o do Tailscale ou o do Radmin VPN). Libere as portas {DEFAULT_SERVER_CONTROL_PORT} (TCP) e {}–{} (UDP) se o firewall pedir.", DEFAULT_SERVER_CONTROL_PORT + 1, DEFAULT_SERVER_CONTROL_PORT + 2)
-        } else {
-            "Os endereços em que os outros PCs alcançam este.".to_string()
-        };
-        form::caption(ui, theme, &hint, 0.0);
-    });
-}
-
-/// O cartão do Tailscale ou do Radmin VPN: o estado, o andamento e os botões.
-fn network_app_card(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, head: (Tile, &str, &str, &str), card: &VpnCard, tailscale: bool, actions: &mut Vec<SettingsAction>) {
-    let (kind, glyph, title, caption) = head;
-    form::card(ui, theme, form::STACK_GAP, |ui| {
-        form::card_header(ui, theme, kind, glyph, title, caption);
-        form::paragraph(ui, &card.text, font(13.5, Weight::Regular), solid(theme, "Text"), 19.0);
-        if let Some(progress) = card.progress {
-            ui.add_space(10.0);
-            let (bar, _) = ui.allocate_exact_size(vec2(ui.available_width(), 6.0), Sense::hover());
-            form::progress_bar(ui, theme, gradients, bar, progress as f32, solid(theme, "SurfaceSunken"));
-        }
-        let mut buttons: Vec<(&str, VpnButton)> = card.main.map(|label| (label, VpnButton::Main)).into_iter().collect();
-        if card.busy {
-            buttons.push(("Cancelar", VpnButton::Cancel));
-        }
-        if card.open {
-            buttons.push(("Abrir o Tailscale", VpnButton::Open));
-        }
-        if tailscale {
-            buttons.push(("Guia do servidor", VpnButton::Guide));
-        }
-        if buttons.is_empty() {
-            return;
-        }
-        ui.add_space(12.0);
-        let left = ui.cursor().min.x;
-        let right = left + ui.available_width();
-        let (mut row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 34.0), Sense::hover());
-        let mut x = left;
-        for (label, button) in buttons {
-            let main = button == VpnButton::Main;
-            let w = widgets::button_width(ui, label, 14.0, if main { 14.0 } else { 12.0 });
-            if x > left && x + w > right {
-                ui.add_space(8.0);
-                (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 34.0), Sense::hover());
-                x = left;
-            }
-            let rect = Rect::from_min_size(pos2(x, row.min.y), vec2(w, 34.0));
-            let clicked = if main {
-                ui.add_enabled_ui(!card.busy, |ui| widgets::button(ui, theme, rect, label, 14.0).clicked()).inner
-            } else {
-                widgets::ghost_button(ui, theme, rect, label, 14.0).clicked()
-            };
-            if clicked {
-                actions.push(if tailscale { SettingsAction::Tailscale(button) } else { SettingsAction::Radmin(button) });
-            }
-            x += w + 8.0;
         }
     });
 }
@@ -1646,7 +1461,7 @@ fn network_card(ui: &mut Ui, theme: &Theme, view: &mut SettingsView, actions: &m
         ui.add_space(form::FIELD_GAP);
         let (text, dot) = match view.firewall_ok {
             Some(true) => (format!("Portas {}, {}, {} e {} (arquivos) liberadas no firewall.", view.draft.media_port, view.draft.control_port, view.draft.discovery_port, view.draft.file_port), solid(theme, "Success")),
-            Some(false) => ("As portas estão fechadas no firewall: quem está na sua rede pode não conseguir assistir.".to_string(), solid(theme, "Warning")),
+            Some(false) => ("As portas estão fechadas no firewall (só faz falta se o servidor estiver fora do ar).".to_string(), solid(theme, "Warning")),
             None => ("Conferindo o firewall…".to_string(), solid(theme, "TextSubtle")),
         };
         status_box_color(ui, theme, dot, &text);
@@ -1762,19 +1577,6 @@ mod tests {
         assert_eq!(values[3].as_deref(), Some("b"));
         let (_, labels) = device_choices(&devices, Some(SAME_AS_VOICE), true, "x");
         assert_eq!(labels.len(), 3);
-    }
-
-    #[test]
-    fn network_note_names_the_network_in_use() {
-        use std::net::Ipv4Addr;
-        use screenflow_net::local_networks::NetworkKind;
-        let up = [
-            LocalNetworkAddress { adapter: "Radmin VPN".into(), address: Ipv4Addr::new(26, 1, 2, 3), kind: NetworkKind::Radmin, is_up: true },
-            LocalNetworkAddress { adapter: "Tailscale".into(), address: Ipv4Addr::new(100, 64, 1, 2), kind: NetworkKind::Tailscale, is_up: true },
-        ];
-        assert!(network_note(Some("auto"), &up).starts_with("Em uso: Tailscale (100.64.1.2)."));
-        assert!(network_note(Some("local"), &up).starts_with("Rede local não está ligada agora, então vale a automática: Tailscale"));
-        assert!(network_note(None, &[]).starts_with("Nenhuma rede ligada"));
     }
 
     #[test]

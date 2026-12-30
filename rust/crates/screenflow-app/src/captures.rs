@@ -189,7 +189,6 @@ fn photograph(scene: &Scene, props: &Props) -> egui::ColorImage {
         current.theme = i32::from(scene.mode == Mode::Light);
         current.color_theme = scene.color.map(String::from);
         model.settings.open_with(&current, nav, "PC-SALA");
-        model.settings.set_networks(&demo::networks());
         model.settings.updates = demo::updates(scene.center == Center::Toasts);
     }
     let mut toasts: Toasts<()> = Toasts::default();

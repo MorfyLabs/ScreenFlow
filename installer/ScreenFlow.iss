@@ -2,7 +2,7 @@
 ; configurações (que ficam em {localappdata}\ScreenFlow e não são tocadas).
 #define MyAppName "ScreenFlow"
 #ifndef MyAppVersion
-  #define MyAppVersion "2.2.2"
+  #define MyAppVersion "2.2.3"
 #endif
 #define MyAppPublisher "KaykyFerro"
 #define MyAppExeName "ScreenFlow.exe"
@@ -127,9 +127,6 @@ english.SpeechPrepare=Preparing speech recognition (may take a minute)...
 
 [Tasks]
 Name: "firewall"; Description: "{cm:TaskFirewall}"; GroupDescription: "{cm:GroupNet}"
-; (1.4.1) O ScreenFlow baixa do site oficial, confere a assinatura digital e instala quando abrir (o Windows pede permissão).
-Name: "tailscale"; Description: "{cm:TaskTailscale}"; GroupDescription: "{cm:GroupVpn}"; Flags: unchecked
-Name: "radmin"; Description: "{cm:TaskRadmin}"; GroupDescription: "{cm:GroupVpn}"; Flags: unchecked
 ; (1.7.5) Vem marcado: abrir o ScreenFlow junto com o Windows (só na bandeja). Dá para desligar aqui ou no Perfil, dentro do app.
 ; (2.1.1) O reconhecimento de fala (botão "Transcrever" dos áudios) já vem baixado na instalação.
 Name: "transcricao"; Description: "{cm:TaskSpeech}"; GroupDescription: "{cm:GroupFeatures}"
@@ -175,8 +172,6 @@ Filename: "{app}\{#MyAppExeName}"; Flags: nowait; Check: WizardSilent
 
 [Code]
 var
-  ServerPage: TInputOptionWizardPage;
-  AddressPage: TInputQueryWizardPage;
   SpeechPage: TDownloadWizardPage;
   SpeechReady: Boolean;
 
@@ -212,10 +207,10 @@ begin
   Result := Netsh('advfirewall firewall show rule name="' + Name + '"');
 end;
 
-{ Este PC vai ser o servidor ScreenFlow (escolha da página do servidor). }
+{ O instalador não transforma mais este PC em servidor. As regras de quem já era ficam como estão. }
 function HostsServer: Boolean;
 begin
-  Result := (ServerPage <> nil) and (ServerPage.SelectedValueIndex = 2);
+  Result := False;
 end;
 
 { As regras de porta bastam: cada uma libera uma porta e só para o ScreenFlow.exe. A 1.5.0 traz a porta dos arquivos do
@@ -331,18 +326,6 @@ end;
 procedure InitializeWizard;
 begin
   LightTerms;
-  ServerPage := CreateInputOptionPage(wpSelectTasks,
-    CustomMessage('ServerTitle'), CustomMessage('ServerAsk'), CustomMessage('ServerHelp'),
-    True, False);
-  ServerPage.Add(CustomMessage('ServerDefault'));
-  ServerPage.Add(CustomMessage('ServerJoin'));
-  ServerPage.Add(CustomMessage('ServerHost'));
-  ServerPage.SelectedValueIndex := 0;
-
-  AddressPage := CreateInputQueryPage(ServerPage.ID,
-    CustomMessage('JoinTitle'), CustomMessage('JoinAsk'), CustomMessage('JoinHelp'));
-  AddressPage.Add(CustomMessage('JoinField'), False);
-
   SpeechPage := CreateDownloadPage(CustomMessage('SpeechTitle'), CustomMessage('SpeechHelp'), nil);
 end;
 
@@ -400,61 +383,17 @@ begin
     Log('O reconhecimento de fala não abriu; o ScreenFlow baixa depois.');
 end;
 
-function ShouldSkipPage(PageID: Integer): Boolean;
-begin
-  Result := (AddressPage <> nil) and (PageID = AddressPage.ID) and (ServerPage.SelectedValueIndex <> 1);
-end;
-
-{ Só letras, números, ponto, hífen, sublinhado e dois pontos (IP, nome do PC e porta), como o app aceita. }
-function IsValidAddress(const Text: String): Boolean;
-var
-  I: Integer;
-  C: Char;
-begin
-  Result := (Length(Text) > 0) and (Length(Text) <= 255);
-  for I := 1 to Length(Text) do
-  begin
-    C := Text[I];
-    if not (((C >= 'a') and (C <= 'z')) or ((C >= 'A') and (C <= 'Z')) or ((C >= '0') and (C <= '9'))
-            or (C = '.') or (C = '-') or (C = '_') or (C = ':')) then
-    begin
-      Result := False;
-      exit;
-    end;
-  end;
-end;
-
 function NextButtonClick(CurPageID: Integer): Boolean;
 begin
   Result := True;
   if (CurPageID = wpReady) and not WizardSilent and WizardIsTaskSelected('transcricao') and not SpeechInstalled then
     DownloadSpeech;
-  if (AddressPage <> nil) and (CurPageID = AddressPage.ID) then
-  begin
-    AddressPage.Values[0] := Trim(AddressPage.Values[0]);
-    if not IsValidAddress(AddressPage.Values[0]) then
-    begin
-      MsgBox(CustomMessage('AddressMissing'), mbError, MB_OK);
-      Result := False;
-    end;
-  end;
 end;
 
-{ O que o ScreenFlow faz quando abrir: os mesmos argumentos que a linha de comando aceita. }
+{ (2.2.3) O instalador não pergunta mais nada de servidor nem de VPN: tudo passa pelo servidor do ScreenFlow. }
 function InstallerRequests: String;
 begin
   Result := '';
-  case ServerPage.SelectedValueIndex of
-    1: Result := '--entrar-servidor ' + AddressPage.Values[0];
-    2: Result := '--modo-servidor';
-  end;
-  { Na atualização silenciosa (pelo app), as tarefas lembradas da instalação anterior não pedem para instalar de novo. }
-  if not WizardSilent then
-  begin
-    if WizardIsTaskSelected('tailscale') then Result := Result + ' --instalar-tailscale';
-    if WizardIsTaskSelected('radmin') then Result := Result + ' --instalar-radmin';
-  end;
-  Result := Trim(Result);
 end;
 
 { Fica num arquivo (e não nos argumentos do "Abrir o ScreenFlow"): vale mesmo se a pessoa desmarcar abrir agora. }

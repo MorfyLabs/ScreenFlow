@@ -3,16 +3,15 @@
 use screenflow_room::governance::permission;
 use super::super::App;
 use super::{EFFECTS, Live, camera_qualities};
-use crate::pages::transmit::{Asking, Badge, Choice, RemoteTone, VpnMissing, ViewerRow};
+use crate::pages::transmit::{Asking, Badge, Choice, RemoteTone, ViewerRow};
 use egui::{ColorImage, Context, TextureHandle, TextureOptions};
 use screenflow_media::app_audio::{CaptureKind, SmallImage, StreamSound};
 use screenflow_media::audio::MUSIC_BITRATES;
 use screenflow_media::fmt;
 use screenflow_media::quality::{self, FRAME_RATES, Resolution, VideoCodec};
 use screenflow_media::stream_mode::StreamMode;
-use screenflow_net::local_networks::NetworkKind;
 use screenflow_session::host::{ServerLinkState, ViewerInfo, ViewerState};
-use screenflow_settings::settings::{AppSettings, ServerRole};
+use screenflow_settings::settings::AppSettings;
 
 pub(super) fn texture(ctx: &Context, name: &str, image: &SmallImage) -> TextureHandle {
     let size = [image.width as usize, image.height as usize];
@@ -113,62 +112,17 @@ impl App {
         v.sound = settings.audio_enabled;
         v.hint = profile_hint(settings, v.mode);
 
-        let adapter = t.networks.iter().find(|n| Some(n.address) == t.network);
-        v.ip_caption = match adapter.map(|n| n.kind) {
-            Some(NetworkKind::Tailscale) => "Seu IP do Tailscale",
-            Some(NetworkKind::Radmin) => "Seu IP do Radmin",
-            _ => "Seu IP",
-        };
-        v.ip = adapter.map_or("—".into(), |n| n.address.to_string());
-        v.ip_hint = match adapter.map(|n| n.kind) {
-            None => "Nenhuma rede ativa encontrada.",
-            Some(NetworkKind::Tailscale | NetworkKind::Radmin) => "Passe este IP para quem vai assistir.",
-            Some(_) => "Este IP não é do Radmin VPN nem do Tailscale: só funciona para quem está na mesma rede local.",
-        };
-        v.networks = Choice {
-            options: t.networks.iter().map(|n| format!("{} · {} · {}", n.label(), n.address, n.adapter)).collect(),
-            selected: t.networks.iter().position(|n| Some(n.address) == t.network).unwrap_or(0),
-        };
-        let has_vpn = t.networks.iter().any(|n| matches!(n.kind, NetworkKind::Radmin | NetworkKind::Tailscale));
-        v.vpn = (!has_vpn && settings.server_role != ServerRole::Join).then(|| {
-            if let Some(status) = &t.vpn_status {
-                VpnMissing { text: status.text.clone(), button: "Instalar o Radmin VPN" }
-            } else if t.vpn_installed {
-                VpnMissing {
-                    text: "Nenhuma VPN conectada. O Radmin VPN está instalado, mas sem rede ativa: abra o Radmin, entre na mesma rede que os outros e clique em Tentar de novo. Quem usa o Tailscale: ligue o Tailscale.".into(),
-                    button: "Abrir o Radmin VPN",
-                }
-            } else {
-                VpnMissing {
-                    text: "Nenhuma VPN conectada (nem o Radmin VPN nem o Tailscale). O ScreenFlow baixa o Radmin VPN do site oficial e instala para você (o Windows vai pedir permissão). Quem usa o Tailscale: ligue o Tailscale e clique em Tentar de novo.".into(),
-                    button: "Instalar o Radmin VPN",
-                }
-            }
-        });
-        let label = match settings.server_role {
-            ServerRole::Host => "deste PC".to_owned(),
-            _ => settings.server_endpoint().map_or_else(|| "do ScreenFlow".into(), |(host, _)| host),
-        };
-        v.server = (settings.server_role != ServerRole::None).then(|| {
-            let text = if settings.transmit_via_server {
-                format!("Uma cópia só vai para o servidor {label}, e quem está nele assiste por lá (economiza o seu upload). Fora de um servidor seu, o PIN cifra a cópia; com aprovação, ela não é mandada.")
-            } else {
-                format!("Desligado: só quem entra direto no seu IP assiste. Quem está no servidor {label} não vê esta transmissão.")
-            };
-            (settings.transmit_via_server, text)
-        });
         // Sem escolha: na voz de um servidor assistem os membros dele; fora, todo mundo (como em `start_broadcast`).
         let server = self.rooms.voice_server().filter(|server| server.space().is_some());
         v.in_server = server.is_some();
         v.audience_hint = match server {
-            None => "Para todo mundo: aparece em Assistir para quem está na mesma rede (Radmin VPN, Tailscale) ou nos seus servidores.".into(),
+            None => "Para todo mundo: aparece em Assistir para quem está no ScreenFlow.".into(),
             Some(server) if server.can(permission::STREAM) => format!(
                 "Só quem está em {} vê e consegue assistir (o ScreenFlow confere a chave do servidor e quem é a pessoa). Cifrada quando passa pelo servidor ScreenFlow.",
                 server.title()
             ),
             Some(server) => format!("Os cargos de {} não deixam você transmitir nele.", server.title()),
         };
-        v.approve = settings.approve_each_viewer;
         v.viewer_controls = settings.viewer_controls;
 
         v.asking = t.approvals.iter().map(|(who, _)| Asking { ..who.clone() }).collect();

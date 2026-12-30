@@ -134,7 +134,7 @@ pub enum ChatAction {
     OpenProfile(String),
     PersonMenu(String),
     MessageMember(String),
-    WatchActivity,
+    WatchActivity(String),
     /// "Apagar a conversa deste PC" no cartão da pessoa.
     RemoveConversation,
     /// Os botões do cartão de um servidor que não está funcionando.
@@ -773,9 +773,14 @@ fn people(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect, cha
                     actions.push(ChatAction::StopLive);
                 }
             }
-            if let Some(activity) = &chat.activity {
+            if !chat.activity.is_empty() {
                 group_title(ui, theme, left, "ATIVIDADE", 6.0);
-                activity_card(ui, theme, gradients, (left, width), activity, actions);
+                for (index, activity) in chat.activity.iter().enumerate() {
+                    if index > 0 {
+                        ui.add_space(8.0);
+                    }
+                    ui.push_id(&activity.id, |ui| activity_card(ui, theme, gradients, (left, width), activity, actions));
+                }
             }
             for (index, group) in chat.groups.iter().enumerate() {
                 if index > 0 {
@@ -825,7 +830,7 @@ fn activity_card(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, (left, w
     widgets::raw_trimmed(ui, pos2(x, row.center().y - 17.0), &activity.name, font(14.0, Weight::SemiBold), solid(theme, "Text"), right - x);
     widgets::text_trimmed(ui, pos2(x, row.center().y + 1.0), &activity.text, font(11.5, Weight::Regular), solid(theme, "TextSubtle"), right - x);
     if watch || response.clicked() {
-        actions.push(ChatAction::WatchActivity);
+        actions.push(ChatAction::WatchActivity(activity.id.clone()));
     }
 }
 

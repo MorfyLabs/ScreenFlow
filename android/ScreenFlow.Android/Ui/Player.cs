@@ -432,7 +432,8 @@ public sealed class PlayerPage : Page, IPlayerPrompts
 
     public Task<string?> AskPinAsync(string computer, bool wrong, bool serverPassword) => OnUi(async () =>
         await _k.Prompt(serverPassword ? "Senha do servidor" : "PIN de " + computer, serverPassword ? "Senha" : "PIN", "",
-            serverPassword ? InputTypes.ClassText | InputTypes.TextVariationPassword : InputTypes.ClassNumber | InputTypes.NumberVariationPassword,
+            // O PIN do PC pode ter letras: teclado de texto nos dois.
+            InputTypes.ClassText | InputTypes.TextVariationPassword,
             wrong ? "Não conferiu. Tente de novo." : "Aparece na tela de transmitir do computador.", "Conectar"));
 
     public Task<bool> ConfirmIdentityAsync(HostIdentityCheck check) => OnUi(async () =>

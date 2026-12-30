@@ -520,11 +520,9 @@ fn is_request_only(contact: &DirectContact) -> bool {
     contact.from_request && contact.last_preview.is_none() && contact.friend != FriendState::Friends
 }
 
-/// "RADMIN", "TAILSCALE", "REDE LOCAL" ou vazio.
+/// "REDE LOCAL" ou vazio.
 pub fn network_of(address: IpAddr) -> &'static str {
     match classify(None, None, address) {
-        NetworkKind::Radmin => "RADMIN",
-        NetworkKind::Tailscale => "TAILSCALE",
         NetworkKind::Local => "REDE LOCAL",
         _ => "",
     }

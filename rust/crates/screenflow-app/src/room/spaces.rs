@@ -4,7 +4,6 @@
 use super::server::{Server, save};
 use super::service::RoomService;
 use super::space::random_key;
-use screenflow_net::local_networks::{self, NetworkKind};
 use screenflow_room::governance::{SpaceProfile, permission};
 use screenflow_room::rules::SpaceGovernanceData;
 use screenflow_room::net_time::NetTime;
@@ -25,7 +24,7 @@ pub type Secret = Zeroizing<Vec<u8>>;
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Link {
     pub name: Option<String>,
-    /// A placa de rede (nada: Tailscale e Radmin; "*": todas).
+    /// Por onde o servidor fala: hoje sempre só pelo servidor do ScreenFlow.
     pub adapter: Option<String>,
     pub peers: Vec<String>,
 }
@@ -42,32 +41,18 @@ pub struct Edit {
 /// A chave que sai do nome e da senha de uma rede. Leva um tempinho: fora da thread da tela.
 pub fn network_secret(network: &str, password: &str) -> Result<Secret, String> {
     if keys::clean_network_name(Some(network)).is_empty() {
-        return Err("Digite o nome da rede do Radmin.".into());
+        return Err("Digite o nome do grupo.".into());
     }
     keys::from_network(Some(network), Some(password)).map(|key| Zeroizing::new(key.to_vec()))
 }
 
-/// "RADMIN", "TAILSCALE" ou "REDE LOCAL": por onde um servidor passa.
-pub fn network_label(adapter: Option<&str>) -> &'static str {
-    if adapter == Some(local_networks::RELAY_ONLY) {
-        return "SCREENFLOW";
-    }
-    let Some(name) = adapter.filter(|name| *name != "*") else {
-        let first = local_networks::space_adapters(None).first().map(local_networks::kind_of);
-        return if first == Some(NetworkKind::Tailscale) { "TAILSCALE" } else { "RADMIN" };
-    };
-    let name = name.to_lowercase();
-    if name.contains("tailscale") {
-        "TAILSCALE"
-    } else if name.contains("radmin") {
-        "RADMIN"
-    } else {
-        "REDE LOCAL"
-    }
+/// O selo de um servidor: tudo passa pelo servidor do ScreenFlow.
+pub fn network_label(_adapter: Option<&str>) -> &'static str {
+    "SCREENFLOW"
 }
 
 impl RoomService {
-    /// Entra no servidor de uma rede do Radmin (a chave já calculada por [`network_secret`]). Devolve o id dele.
+    /// Entra no servidor de um nome e uma senha (a chave já calculada por [`network_secret`]). Devolve o id dele.
     pub fn add_network_server(&mut self, store: &mut SettingsStore, network: &str, secret: Secret, link: Link) -> Result<Uuid, String> {
         let network = keys::clean_network_name(Some(network));
         let mut space = RoomSpace::new(NetTime::now());

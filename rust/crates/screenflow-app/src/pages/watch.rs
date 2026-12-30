@@ -1,17 +1,13 @@
 //! A tela "Assistir" (`WatchPage.xaml`): conectar pelo endereço, o que está sendo assistido agora e quem está ao vivo na
 //! rede.
 
-use crate::i18n::ResponseTr as _;
 use crate::i18n::PainterTr as _;
 use crate::theme::{Theme, tokens};
 use crate::ui::fonts::{Weight, font, icon};
 use crate::ui::form::{self, Tile};
 use crate::ui::paint::Gradients;
-use crate::ui::widgets::{self, BoxStyle, Lines, Wrap, solid};
-use egui::{Align2, Key, Rect, Sense, Stroke, StrokeKind, Ui, UiBuilder, pos2, vec2};
-
-/// Quantos endereços recentes aparecem.
-const RECENT: usize = 6;
+use crate::ui::widgets::{self, Lines, Wrap, solid};
+use egui::{Align2, Rect, Sense, Ui, UiBuilder, pos2, vec2};
 
 /// A linha embaixo do endereço.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -53,20 +49,15 @@ pub struct SessionCard {
 
 #[derive(Clone, Debug, Default)]
 pub struct WatchView {
-    pub address: String,
     pub state: Option<StateLine>,
-    pub recent: Vec<String>,
     pub now: Option<Now>,
     pub sessions: Vec<SessionCard>,
-    /// Abrindo uma conexão: o botão fica desligado.
-    pub connecting: bool,
     /// As salas estão funcionando (é por elas que se descobre quem está ao vivo).
     pub searching: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum WatchAction {
-    Connect(String),
     /// Assistir o cartão daquela chave.
     Join(String),
     Cancel,
@@ -91,33 +82,21 @@ pub fn show(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, view: &mut Wa
                 ui,
                 theme,
                 "Assistir",
-                "Entre na transmissão de alguém da sua rede (Radmin VPN ou Tailscale) ou do servidor ScreenFlow. Tela, câmera ou festa de música: o player se ajusta sozinho.",
+                "Entre na transmissão de alguém. Tela, câmera ou festa de música: o player se ajusta sozinho.",
             );
-            let row = ui.cursor().min;
-            // Numa janela estreita os dois cartões ficam um embaixo do outro.
-            let split = width >= 760.0;
-            let first = if split { ((width - 22.0) * 1.15 / 2.15).floor() } else { width };
-            let left = column(ui, row, first, |ui| connect(ui, theme, gradients, view, &mut actions));
-            let (at, second) = if split { (pos2(row.x + first + 22.0, row.y), width - first - 22.0) } else { (pos2(row.x, left.max.y + 22.0), width) };
-            let right = column(ui, at, second, |ui| match &view.now {
+            if let Some(state) = &view.state {
+                status(ui, theme, state, &mut actions);
+            }
+            match &view.now {
                 Some(now) => self::now(ui, theme, gradients, now, &mut actions),
                 None => tips(ui, theme),
-            });
-            ui.allocate_rect(left.union(right), Sense::hover());
+            }
             ui.add_space(34.0);
             sessions(ui, theme, gradients, view, &mut actions);
         });
         ui.allocate_rect(used.response.rect.expand2(vec2(0.0, 32.0)), Sense::hover());
     });
     actions
-}
-
-fn column(ui: &mut Ui, at: egui::Pos2, width: f32, body: impl FnOnce(&mut Ui)) -> Rect {
-    let mut child = ui.new_child(UiBuilder::new().id_salt(at.x as i32).max_rect(Rect::from_min_size(at, vec2(width, f32::INFINITY))));
-    child.spacing_mut().item_spacing = egui::Vec2::ZERO;
-    child.set_width(width);
-    body(&mut child);
-    child.min_rect()
 }
 
 fn title(ui: &mut Ui, theme: &Theme, text: &str, bottom: f32) {
@@ -129,67 +108,24 @@ fn muted(ui: &mut Ui, theme: &Theme, text: &str) {
     form::paragraph(ui, text, font(tokens::FONT_SIZE_BODY, Weight::Regular), solid(theme, "TextMuted"), 21.0);
 }
 
-fn connect(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, view: &mut WatchView, actions: &mut Vec<WatchAction>) {
-    form::card(ui, theme, 0.0, |ui| {
-        let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 44.0), Sense::hover());
-        form::tile(ui, theme, Rect::from_min_size(row.min, vec2(44.0, 44.0)), Tile::Violet, "\u{E71B}", 19.0, 12.0);
-        ui.add_space(20.0);
-        title(ui, theme, "Conectar pelo endereço", 8.0);
-        muted(ui, theme, "Peça o IP para quem está transmitindo (começa com 26 no Radmin VPN e com 100 no Tailscale) ou use o nome do PC no Tailscale.");
-        ui.add_space(22.0);
-        form::label(ui, theme, "IP ou nome de quem transmite");
-        let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 48.0), Sense::hover());
-        let button = Rect::from_min_max(pos2(row.max.x - 146.0, row.min.y), row.max);
-        let field = Rect::from_min_max(row.min, pos2(button.min.x - 12.0, row.max.y));
-        let style = BoxStyle { placeholder: "26.x.x.x ou 100.x.x.x", font: egui::FontId::monospace(16.0), padding: vec2(14.0, 0.0), password: false };
-        let response = widgets::text_box_styled(ui, theme, field, &mut view.address, &style);
-        let enter = response.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
-        let clicked = ui.add_enabled_ui(!view.connecting, |ui| widgets::primary_button(ui, theme, gradients, button, "Conectar  →", 15.0).clicked()).inner;
-        if (enter || clicked) && !view.connecting {
-            actions.push(WatchAction::Connect(view.address.clone()));
+/// Como está a conexão pedida (conectando, falhou…).
+fn status(ui: &mut Ui, theme: &Theme, state: &StateLine, actions: &mut Vec<WatchAction>) {
+    let cancel = if state.can_cancel { 100.0 } else { 0.0 };
+    let width = ui.available_width();
+    let text = Lines::new(ui, &state.text, Wrap::left(width - 54.0 - cancel, font(13.5, Weight::Regular), solid(theme, "Text"), 20.0));
+    let height = (text.height() + 26.0).max(if state.can_cancel { 60.0 } else { 46.0 });
+    let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
+    widgets::card(ui, theme, rect, 16.0, "CardGlassRaised");
+    ui.painter().circle_filled(pos2(rect.min.x + 21.5, rect.center().y), 4.5, solid(theme, state.color));
+    let text_h = text.height();
+    text.paint(ui.painter(), pos2(rect.min.x + 38.0, rect.center().y - text_h / 2.0));
+    if state.can_cancel {
+        let button = Rect::from_min_size(pos2(rect.max.x - 15.0 - 88.0, rect.center().y - 17.0), vec2(88.0, 34.0));
+        if widgets::button(ui, theme, button, "Cancelar", 14.0).clicked() {
+            actions.push(WatchAction::Cancel);
         }
-        if let Some(state) = &view.state {
-            ui.add_space(14.0);
-            let cancel = if state.can_cancel { 100.0 } else { 0.0 };
-            let width = ui.available_width();
-            let text = Lines::new(ui, &state.text, Wrap::left(width - 54.0 - cancel, font(13.5, Weight::Regular), solid(theme, "Text"), 20.0));
-            let height = (text.height() + 26.0).max(if state.can_cancel { 60.0 } else { 46.0 });
-            let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
-            widgets::card(ui, theme, rect, 16.0, "CardGlassRaised");
-            ui.painter().circle_filled(pos2(rect.min.x + 21.5, rect.center().y), 4.5, solid(theme, state.color));
-            let text_h = text.height();
-            text.paint(ui.painter(), pos2(rect.min.x + 38.0, rect.center().y - text_h / 2.0));
-            if state.can_cancel {
-                let button = Rect::from_min_size(pos2(rect.max.x - 15.0 - 88.0, rect.center().y - 17.0), vec2(88.0, 34.0));
-                if widgets::button(ui, theme, button, "Cancelar", 14.0).clicked() {
-                    actions.push(WatchAction::Cancel);
-                }
-            }
-        }
-        if !view.recent.is_empty() {
-            ui.add_space(18.0);
-            form::caption(ui, theme, "Recentes", 8.0);
-            let width = ui.available_width();
-            let (mut x, mut y) = (0.0, 0.0);
-            let origin = ui.cursor().min;
-            for host in view.recent.iter().take(RECENT) {
-                let w = widgets::text_width(ui, host, font(12.5, Weight::Medium)) + 26.0;
-                if x > 0.0 && x + w > width {
-                    (x, y) = (0.0, y + 38.0);
-                }
-                let r = Rect::from_min_size(origin + vec2(x, y), vec2(w, 30.0));
-                let response = widgets::hit(ui, r).hint(format!("Conectar em {host}"));
-                let fill = if response.hovered() { "SurfaceHover" } else { "SurfaceRaised" };
-                ui.painter().rect(r, 15.0, solid(theme, fill), Stroke::new(1.0, solid(theme, "Border")), StrokeKind::Inside);
-                ui.painter().label(r.center(), Align2::CENTER_CENTER, host, font(12.5, Weight::Medium), solid(theme, "TextMuted"));
-                if response.clicked() {
-                    actions.push(WatchAction::Connect(host.clone()));
-                }
-                x += w + 8.0;
-            }
-            ui.allocate_exact_size(vec2(width, y + 38.0), Sense::hover());
-        }
-    });
+    }
+    ui.add_space(22.0);
 }
 
 fn tips(ui: &mut Ui, theme: &Theme) {
@@ -197,8 +133,8 @@ fn tips(ui: &mut Ui, theme: &Theme) {
         form::paragraph(ui, "Como entrar", font(tokens::FONT_SIZE_HEADING, Weight::SemiBold), solid(theme, "Text"), 22.0);
         ui.add_space(18.0);
         let steps = [
-            (Tile::Accent, "Mesma rede do Radmin VPN", "Você e quem transmite precisam estar na mesma rede dentro do Radmin."),
-            (Tile::Cyan, "Clique na transmissão ou digite o IP", "Quem está ao vivo aparece logo abaixo, em Na sua rede."),
+            (Tile::Accent, "Entre no mesmo servidor", "Ou na call dele: quem transmite num servidor é visto por quem está nele."),
+            (Tile::Cyan, "Clique na transmissão", "Quem está ao vivo aparece logo abaixo."),
             (Tile::Violet, "Aproveite", "F ou duplo clique para tela cheia, M para mudo e Esc para sair da tela cheia."),
         ];
         for (i, (tile, title, text)) in steps.into_iter().enumerate() {

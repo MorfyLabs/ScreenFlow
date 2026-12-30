@@ -20,7 +20,7 @@ public enum ConnectionState { Idle, Connecting, WaitingApproval, Connected, Reco
 public sealed record ViewerOptions(string Host, int ControlPort, string DeviceName, string? Pin, float Volume, VideoCodec[] Decoders, int MaxWidth, int MaxHeight, int MaxFps,
     bool AudioOutput = true, string? StreamId = null, bool ViaServer = false,
     IReadOnlyList<string>? AlternateHosts = null, string? ServerAccess = null, Func<byte[], Core.Room.StreamMemberProof?>? MemberProof = null,
-    string? SelfViewToken = null);
+    string? SelfViewToken = null, IReadOnlyList<string>? ServerKeys = null);
 
 // (1.7.2) SelfViewToken: quem transmite vendo a própria tela (HostSession.SelfViewToken do mesmo processo).
 
@@ -124,6 +124,12 @@ public sealed partial class ViewerSession : IAsyncDisposable
 
     /// <summary>Chamado quando o host exige PIN e nenhum foi informado (ou o informado estava errado).</summary>
     public Func<bool, Task<string?>>? PinProvider { get; set; }
+
+    /// <summary>Chamado quando a imagem chega cifrada com a senha de quem transmite (true: a anterior não abriu).</summary>
+    public Func<bool, Task<string?>>? PasswordProvider { get; set; }
+
+    /// <summary>A chave da senha que já deu certo: vale nas reconexões.</summary>
+    private volatile FrameSeal? _unlocked;
 
     // ───────────────────────── Identidade do host (segurança, "host-auth-v1") ─────────────────────────
 
@@ -691,6 +697,12 @@ public sealed partial class ViewerSession : IAsyncDisposable
         private double _latencyMs;
         private volatile bool _codecChanged;
 
+        // Quadros cifrados (FrameSeal): a chave que abre e onde cada faixa é aberta.
+        private volatile FrameSeal? _seal;
+        private byte[] _videoPlain = [];
+        private byte[] _cameraPlain = [];
+        private int _askingPassword;
+
         // Teste de banda
         private long _probeBytes;
         private long _probeCount;
@@ -704,6 +716,9 @@ public sealed partial class ViewerSession : IAsyncDisposable
             _probe = probe;
             _cipher = cipher;
             _config = config;
+            // O acesso do servidor ou, direto no PC que transmite, a chave do PIN já digitado.
+            _seal = owner._unlocked ?? (owner._options.ServerAccess is { } access ? FrameSeal.FromAccess(access)
+                : !owner._options.ViaServer && owner._pin is { Length: > 0 } pin ? FrameSeal.FromPassword(pin) : null);
             // Hosts 1.1.1 reenviam um frame que sumiu inteiro: ele é pedido de novo em vez de pulado.
             _reassembler.WholeFrameNack = _cameraReassembler.WholeFrameNack = wholeFrameNack;
         }
@@ -842,6 +857,7 @@ public sealed partial class ViewerSession : IAsyncDisposable
             var plain = new byte[16 * 1024];
             var from = MediaEndpoints.ReceiveBuffer(_udp); // reaproveitado: nenhuma alocação por pacote
             var readyFrames = new List<AssembledFrame>(4);  // idem: o remontador acrescenta aqui os frames prontos
+            var soundPlain = new byte[plain.Length];
             _udp.ReceiveTimeout = 250;
             while (!token.IsCancellationRequested)
             {
@@ -878,15 +894,15 @@ public sealed partial class ViewerSession : IAsyncDisposable
                         break;
                     case MediaPacketType.Audio:
                         var audio = _owner._receiveAudio ? _owner._audio : null;
-                        if (audio is not null)
+                        if (audio is not null && TryOpenSound(payload, soundPlain, out var sound))
                         {
                             var audioViewerUs = _clock.HostToViewerUs(header.TimestampUs);
                             var lagMs = _lastVideoTimestampViewerUs == 0 ? 0 : (_lastVideoTimestampViewerUs - audioViewerUs) / 1000.0;
-                            audio.Play(payload, lagMs);
+                            audio.Play(sound, lagMs);
                         }
                         break;
                     case MediaPacketType.AudioPair:
-                        if (_owner._receiveAudio) _owner._audio?.PlayPair(header.FrameId, payload);
+                        if (_owner._receiveAudio && TryOpenSound(payload, soundPlain, out var pair)) _owner._audio?.PlayPair(header.FrameId, pair);
                         break;
                     case MediaPacketType.Probe:
                         Interlocked.Add(ref _probeBytes, length);
@@ -894,6 +910,67 @@ public sealed partial class ViewerSession : IAsyncDisposable
                         break;
                 }
             }
+        }
+
+        /// <summary>Abre um quadro selado. Sem a chave certa, pergunta a senha (uma vez por conexão) e devolve falso.</summary>
+        private bool TryUnseal(ReadOnlySpan<byte> data, Span<byte> plain, out int length)
+        {
+            if (_seal is { } current && current.TryOpen(data, plain, out length)) return true;
+            // Quem transmite pode estar num servidor meu mesmo sem a presença ter dito.
+            foreach (var key in _owner._options.ServerKeys ?? [])
+            {
+                var seal = FrameSeal.FromAccess(key);
+                if (!seal.TryOpen(data, plain, out length)) continue;
+                _seal = seal;
+                return true;
+            }
+            length = 0;
+            AskPassword(data);
+            return false;
+        }
+
+        /// <summary>Troca o quadro selado pelo aberto; o que veio sem selo fica como está.</summary>
+        private bool Unseal(ref byte[] data, ref int length, ref byte[] buffer)
+        {
+            if (!FrameSeal.IsSealed(data.AsSpan(0, length))) return true;
+            if (buffer.Length < length) buffer = new byte[length + length / 2];
+            if (!TryUnseal(data.AsSpan(0, length), buffer, out var opened)) return false;
+            (data, length) = (buffer, opened);
+            return true;
+        }
+
+        private bool TryOpenSound(ReadOnlySpan<byte> payload, byte[] buffer, out ReadOnlySpan<byte> sound)
+        {
+            sound = payload;
+            if (!FrameSeal.IsSealed(payload)) return true;
+            if (!TryUnseal(payload, buffer, out var length)) return false;
+            sound = buffer.AsSpan(0, length);
+            return true;
+        }
+
+        private void AskPassword(ReadOnlySpan<byte> frame)
+        {
+            if (_owner.PasswordProvider is not { } ask || Interlocked.Exchange(ref _askingPassword, 1) != 0) return;
+            var sample = frame.ToArray();
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    var plain = new byte[sample.Length];
+                    for (var wrong = false; !_stop.IsCancellationRequested; wrong = true)
+                    {
+                        // Desistiu: não pergunta de novo nesta conexão.
+                        if (await ask(wrong) is not { Length: > 0 } password) return;
+                        var seal = FrameSeal.FromPassword(password);
+                        if (!seal.TryOpen(sample, plain, out _)) continue;
+                        _owner._unlocked = seal;
+                        _seal = seal;
+                        RequestKeyframe("senha certa");
+                        return;
+                    }
+                }
+                catch (Exception exception) { Log.Warn($"Senha da transmissão: {exception.Message}"); }
+            });
         }
 
         /// <summary>
@@ -1012,7 +1089,8 @@ public sealed partial class ViewerSession : IAsyncDisposable
                                 _decoderLabel = decoder?.Description ?? "—";
                                 if (!frame.Keyframe) RequestKeyframe("decoder novo");
                             }
-                            shown = decoder?.Decode(frame.Data, frame.Length, frame.TimestampUs) == true;
+                            var (data, size) = (frame.Data, frame.Length);
+                            shown = Unseal(ref data, ref size, ref _videoPlain) && decoder?.Decode(data, size, frame.TimestampUs) == true;
                         }
                         finally { frame.Return(); }
                         if (!shown) continue;
@@ -1076,7 +1154,8 @@ public sealed partial class ViewerSession : IAsyncDisposable
                                 decoder = _owner.OpenDecoder?.Invoke(new DecoderRequest(VideoTrack.Camera, _config.Codec, 1280, 720, 30));
                                 if (!frame.Keyframe) RequestKeyframe("decoder da câmera novo", VideoTrack.Camera);
                             }
-                            shown = decoder?.Decode(frame.Data, frame.Length, frame.TimestampUs) == true;
+                            var (data, size) = (frame.Data, frame.Length);
+                            shown = Unseal(ref data, ref size, ref _cameraPlain) && decoder?.Decode(data, size, frame.TimestampUs) == true;
                         }
                         finally { frame.Return(); }
                         if (!shown) continue;

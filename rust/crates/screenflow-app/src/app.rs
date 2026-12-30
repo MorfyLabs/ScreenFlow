@@ -18,7 +18,6 @@ mod mic_test;
 mod monitor;
 mod preferences;
 mod relay;
-mod vpn;
 mod embeds;
 mod direct;
 mod jobs;
@@ -47,7 +46,7 @@ pub(crate) use files::card as file_card;
 use crate::model::{Center, Columns, Model};
 use crate::pages::notices::NoticeAction;
 use crate::pages::quick_mixer::QuickMixerAction;
-use crate::pages::settings::{self, Nav, SettingsAction, VpnButton};
+use crate::pages::settings::{self, Nav, SettingsAction};
 use crate::pages::stickers as sticker_panel;
 use crate::pages::updates::{UpdatesAction, UpdatesView, friendly};
 use crate::platform::Platform;
@@ -125,7 +124,6 @@ enum Command {
     ShowFile(String),
     /// Liberar as portas no firewall.
     OpenFirewall,
-    OpenTailscale,
 }
 
 pub struct App {
@@ -202,7 +200,6 @@ pub struct App {
     /// O app fala com a rede de verdade (falso nos testes e na demonstração).
     online: bool,
     relay: relay::Relay,
-    vpn: vpn::Vpn,
     mic: mic_test::MicTest,
     setup: diagnostics::Diagnostics,
     telemetry: monitor::Telemetry,
@@ -230,8 +227,7 @@ impl App {
     pub fn new(ctx: &egui::Context, setup: Setup) -> Self {
         let mut store = SettingsStore::open(&setup.data.join("settings.json"));
         let startup = setup.startup;
-        // Antes do pedido do instalador: o que a pessoa escolher nele vale mais.
-        default_server::connect_new_install(&mut store);
+        default_server::use_official_server(&mut store);
         default_server::reset_hidden_options(&mut store);
         // O idioma escolhido no instalador (o arquivo é apagado depois de lido).
         let language = setup.data.join("idioma.txt");
@@ -255,6 +251,7 @@ impl App {
             crate::i18n::set_english(true);
         }
         if startup.options.apply(&mut store.current) {
+            default_server::use_official_server(&mut store);
             let role = store.current.server_role;
             match store.save() {
                 Ok(()) => log::info(&format!("Instalador: servidor {role:?}.")),
@@ -293,7 +290,7 @@ impl App {
             microphone: setup.platform.microphone(),
             wake: wake.clone(),
         };
-        default_server::prefer_official_server(&setup.data, &store);
+        default_server::spaces_only_through_server(&setup.data, &store);
         let rooms = RoomService::new(room, &mut store);
         let jobs = jobs::Jobs::new(wake.clone());
         let (files, voices) = if setup.network == Network::Off {
@@ -329,7 +326,6 @@ impl App {
             platform: setup.platform,
             online: setup.network == Network::Real,
             relay: Default::default(),
-            vpn: Default::default(),
             mic: Default::default(),
             setup: Default::default(),
             telemetry: Default::default(),
@@ -549,7 +545,6 @@ impl App {
             Command::Open(site) => self.open_link(site),
             Command::ShowFile(share) => self.show_file(&share),
             Command::OpenFirewall => self.open_firewall(),
-            Command::OpenTailscale => self.open_tailscale(),
             Command::Roles(id) => self.open_roles(id, roles::Section::Server),
         }
     }
@@ -732,7 +727,6 @@ impl App {
         view.start_with_windows = self.platform.starts_with_windows();
         view.microphones = self.platform.microphones();
         view.speakers = self.platform.speakers();
-        view.set_networks(&self.platform.networks());
         self.shown_nav = None;
     }
 
@@ -826,8 +820,6 @@ impl App {
             SettingsAction::RefreshMicrophones => self.model.settings.microphones = self.platform.microphones(),
             SettingsAction::RefreshSpeakers => self.model.settings.speakers = self.platform.speakers(),
             SettingsAction::RefreshServer => {
-                self.read_networks(true);
-                self.read_tailscale(true);
                 self.retry_relay();
             }
             SettingsAction::OpenLogs => {
@@ -856,20 +848,6 @@ impl App {
             SettingsAction::RefreshDiagnostics => self.write_diagnostics(true),
             SettingsAction::CopyDiagnostics => self.copy_diagnostics(ctx),
             SettingsAction::OpenFirewall => self.open_firewall(),
-            SettingsAction::CopyAddress(address) => {
-                ctx.copy_text(address.clone());
-                self.toasts.push(ToastKind::Success, format!("Endereço {address} copiado. É só mandar para quem vai entrar no servidor."));
-            }
-            SettingsAction::Tailscale(button) => match button {
-                VpnButton::Main => self.tailscale_main(),
-                VpnButton::Cancel => self.cancel_vpn(true),
-                VpnButton::Open => self.open_tailscale(),
-                VpnButton::Guide => self.open_server_guide(),
-            },
-            SettingsAction::Radmin(button) => match button {
-                VpnButton::Cancel => self.cancel_vpn(false),
-                _ => self.open_radmin(),
-            },
         }
     }
 
@@ -1407,7 +1385,6 @@ mod tests {
         // A engrenagem: o último botão do cartão embaixo da coluna da esquerda.
         bench.click(pos2(72.0 + 236.0 - 8.0 - 15.0, 860.0 - 8.0 - 18.0));
         assert!(bench.app.model.settings.open);
-        assert_eq!(bench.app.model.settings.addresses.len(), 2, "as redes vêm do PC");
         let escape = Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() };
         bench.frame(vec![escape]);
         assert!(!bench.app.model.settings.open);

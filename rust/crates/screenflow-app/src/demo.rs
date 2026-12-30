@@ -102,7 +102,7 @@ pub fn chat() -> ChatView {
             picture,
             message("m8", "Carla-PC", 5, "20:07", "Já estou assistindo, ficou ótimo", true),
         ],
-        activity: Some(Activity { id: "ana".into(), name: "Ana Lu".into(), text: "Transmitindo agora".into(), button: "Assistir".into(), ..Default::default() }),
+        activity: vec![Activity { id: "ana".into(), name: "Ana Lu".into(), text: "Transmitindo agora".into(), button: "Assistir".into(), ..Default::default() }],
         groups: vec![MemberGroup {
             title: "ONLINE — 5".into(),
             members: vec![

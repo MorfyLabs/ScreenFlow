@@ -357,13 +357,17 @@ fn group(title: &str, mut members: Vec<MemberRow>) -> MemberGroup {
     MemberGroup { title: format!("{title} — {}", members.len()), members }
 }
 
-/// O cartão de atividade: quem está na festa de música ou, sem festa, quem está transmitindo.
-pub fn activity(people: &[Person]) -> Option<Activity> {
-    let person = people.iter().find(|p| p.live && p.party).or_else(|| people.iter().find(|p| p.live))?;
+/// Os cartões de atividade, um para cada pessoa ao vivo: primeiro as festas de música, depois quem está transmitindo.
+pub fn activity(people: &[Person]) -> Vec<Activity> {
+    let parties = people.iter().filter(|p| p.live && p.party);
+    parties.chain(people.iter().filter(|p| p.live && !p.party)).map(activity_of).collect()
+}
+
+fn activity_of(person: &Person) -> Activity {
     let what = if person.party { "Festa de música".to_owned() } else { format!("Transmitindo {}", person.live_description) };
     let doing = if person.party { "ouvindo" } else { "assistindo" };
     let audience = if person.viewers > 0 { format!(" · {} {doing}", person.viewers) } else { String::new() };
-    Some(Activity {
+    Activity {
         id: person.id.to_string(),
         name: person.name.clone(),
         palette: palette(person.id),
@@ -371,7 +375,7 @@ pub fn activity(people: &[Person]) -> Option<Activity> {
         text: what + &audience,
         button: person.action_text().into(),
         party: person.party,
-    })
+    }
 }
 
 // ───────────────────────── Voz ─────────────────────────
@@ -754,7 +758,7 @@ pub fn connection_text(connection: Connection, online: usize, chosen_adapter: bo
         Connection::Online => format!("{online} online"),
         Connection::Searching => "Só você por enquanto (procurando quem está na rede)".into(),
         Connection::NoNetwork if chosen_adapter => "O adaptador escolhido está desligado".into(),
-        Connection::NoNetwork => "O Radmin VPN está desligado neste PC".into(),
+        Connection::NoNetwork => "Sem internet neste PC".into(),
         Connection::Disconnected => "Desconectado".into(),
         Connection::NeedsKey => "Precisa da senha da rede de novo".into(),
         Connection::Failed => "Não abriu".into(),
@@ -880,13 +884,14 @@ mod tests {
         assert_eq!(party.status_text, "Ao vivo · festa de música");
         assert_eq!(party.action_text(), "Ouvir");
 
-        let card = activity(std::slice::from_ref(&screen)).unwrap();
+        let card = activity(std::slice::from_ref(&screen)).remove(0);
         assert_eq!(card.text, "Transmitindo tela e áudio · com PIN · 2 assistindo");
         assert_eq!((card.button.as_str(), card.party), ("Assistir", false));
         // A festa de música aparece antes de quem transmite a tela.
-        let card = activity(&[screen, Person { viewers: 1, ..party }]).unwrap();
-        assert_eq!((card.name.as_str(), card.text.as_str(), card.party), ("Bia", "Festa de música · 1 ouvindo", true));
-        assert!(activity(&[person("Ana", PresenceFlags::CHANNELS, |_| {})]).is_none());
+        let cards = activity(&[screen, Person { viewers: 1, ..party }]);
+        assert_eq!(cards.iter().map(|card| card.name.as_str()).collect::<Vec<_>>(), ["Bia", "Ana"]);
+        assert_eq!((cards[0].text.as_str(), cards[0].party), ("Festa de música · 1 ouvindo", true));
+        assert!(activity(&[person("Ana", PresenceFlags::CHANNELS, |_| {})]).is_empty());
     }
 
     #[test]
@@ -1045,7 +1050,7 @@ mod tests {
     fn the_rail_says_how_the_connection_is() {
         assert_eq!(connection_text(Connection::Online, 1, false), "1 online");
         assert_eq!(connection_text(Connection::Online, 4, false), "4 online");
-        assert_eq!(connection_text(Connection::NoNetwork, 0, false), "O Radmin VPN está desligado neste PC");
+        assert_eq!(connection_text(Connection::NoNetwork, 0, false), "Sem internet neste PC");
         assert_eq!(connection_text(Connection::NoNetwork, 0, true), "O adaptador escolhido está desligado");
         assert_eq!(rail_hint("Clube", "4 online", true, 1), "Clube · 4 online · você está na voz · 1 mensagem nova");
         assert_eq!(rail_hint("Clube", "Desconectado", false, 12), "Clube · Desconectado · 12 mensagens novas");

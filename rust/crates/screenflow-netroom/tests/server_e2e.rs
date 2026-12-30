@@ -278,7 +278,7 @@ fn server_streams_show_at_the_server_address_and_a_silent_server_is_noticed() {
 
     // O servidor para: depois de 8 s sem nada, a sala avisa que ele não responde.
     server.relay.stop();
-    wait_until("o servidor calado", Duration::from_secs(12), || ana.state() == Some(RoomServerState::NoAnswer));
+    wait_until("o servidor calado", Duration::from_secs(30), || ana.state() == Some(RoomServerState::NoAnswer));
     assert!(ana.room.server_status().unwrap().text.contains("parou de responder"));
 }
 

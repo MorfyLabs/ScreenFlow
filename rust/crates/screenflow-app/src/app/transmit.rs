@@ -24,9 +24,7 @@ use screenflow_media::display::{self, CaptureTarget, DisplayMonitor};
 use screenflow_media::layout::MAX_MASKS;
 use screenflow_media::quality::{FRAME_RATES, Resolution, VideoCodec};
 use screenflow_media::stream_mode::StreamMode;
-use screenflow_net::local_networks::{self, LocalNetworkAddress, NetworkKind};
-use screenflow_net::preference;
-use screenflow_net::radmin::HOME_PAGE;
+use screenflow_net::local_networks::{self, LocalNetworkAddress};
 use screenflow_protocol::control::{Bye, StreamMode as WireMode};
 use screenflow_room::governance::permission;
 use screenflow_room::log;
@@ -38,9 +36,6 @@ use screenflow_session::host::{
 use screenflow_session::media::CameraOverlay;
 use screenflow_session::system_audio::SystemAudioOptions;
 use screenflow_settings::settings::ServerRole;
-use screenflow_update::radmin;
-use screenflow_update::vendor::{Step, VendorError};
-use std::sync::atomic::AtomicBool;
 use std::collections::{HashMap, HashSet};
 use std::net::{IpAddr, Ipv4Addr};
 use std::sync::mpsc::{Sender, channel};
@@ -129,10 +124,6 @@ pub(super) struct Transmit {
     party: Vec<(StreamSound, Option<bool>)>,
     networks: Vec<LocalNetworkAddress>,
     network: Option<Ipv4Addr>,
-    pub(super) vpn_installed: bool,
-    /// Instalando o Radmin VPN: em que passo está.
-    pub(super) vpn_status: Option<Step>,
-    pub(super) vpn_cancel: Arc<AtomicBool>,
     badge: Badge,
     state: String,
     starting: bool,
@@ -173,9 +164,6 @@ impl Transmit {
             party: Vec::new(),
             networks: Vec::new(),
             network: None,
-            vpn_installed: false,
-            vpn_status: None,
-            vpn_cancel: Default::default(),
             badge: Badge::Stopped,
             state: IDLE.into(),
             starting: false,
@@ -355,20 +343,17 @@ impl App {
     pub(super) fn refresh_networks(&mut self) {
         let settings = &self.store.current;
         let networks: Vec<LocalNetworkAddress> = self.platform.networks().into_iter().filter(|n| n.is_up).collect();
-        let of = |kind: NetworkKind| networks.iter().find(|n| n.kind == kind);
         let previous = networks.iter().find(|n| Some(n.address) == self.transmit.network);
-        let preferred = preference::kind_of(settings.preferred_network.as_deref()).and_then(of);
-        // A rede que chega no servidor em uso vem antes da ordem de sempre.
+        // A placa que chega no servidor vem primeiro; sem ela, qualquer uma ligada.
         let to_server = (settings.server_role == ServerRole::Join)
             .then(|| settings.server_endpoint())
             .flatten()
             .and_then(|(host, _)| host.parse::<IpAddr>().ok())
             .and_then(local_networks::route_to)
             .and_then(|route| networks.iter().find(|n| IpAddr::V4(n.address) == route));
-        let chosen = previous.or(preferred).or(to_server).or_else(|| of(NetworkKind::Tailscale)).or_else(|| of(NetworkKind::Radmin)).or(networks.first());
+        let chosen = previous.or(to_server).or(networks.first());
         self.transmit.network = chosen.map(|n| n.address);
         self.transmit.networks = networks;
-        self.transmit.vpn_installed = radmin::installed().is_some();
     }
 
     pub(super) fn load_cameras(&mut self) {
@@ -446,9 +431,6 @@ impl App {
     /// A cópia pelo servidor ScreenFlow, se ligada: para onde vai e o nome do servidor. `Err`: falta o endereço.
     fn publish_target(&self) -> Result<Option<(ServerPublish, String)>, &'static str> {
         let settings = &self.store.current;
-        if !settings.transmit_via_server {
-            return Ok(None);
-        }
         let stream_id = self.rooms.self_id();
         let text = |value: &Option<String>| value.clone().filter(|v| !v.is_empty());
         match settings.server_role {
@@ -460,7 +442,7 @@ impl App {
             ServerRole::Join => {
                 let (host, port) = settings
                     .server_endpoint()
-                    .ok_or("Coloque o endereço do servidor em Configurações › Servidor, ou desligue “Transmitir também pelo servidor”.")?;
+                    .ok_or("Coloque o endereço do servidor em Configurações › Servidor.")?;
                 let publish = ServerPublish { host, port: port.clamp(1, 65535) as u16, password: text(&settings.server_password), stream_id };
                 Ok(Some((publish, self.server_label())))
             }
@@ -486,7 +468,7 @@ impl App {
             self.refresh_networks();
         }
         let Some(adapter) = self.transmit.adapter().cloned() else {
-            return self.transmit_error("Nenhuma rede ativa. Conecte o Radmin VPN ou o Tailscale e tente de novo.");
+            return self.transmit_error("Sem internet neste PC. Conecte e tente de novo.");
         };
         // Só para quem está num servidor: precisa estar conectado nele, e os cargos precisam deixar transmitir.
         // Na voz de um servidor, a transmissão é dele, sem precisar escolher nada.
@@ -508,10 +490,8 @@ impl App {
                 },
             },
         };
-        // Dentro de um servidor não há senha nem aprovação, e a cópia vai cifrada com a chave dele. Fora, o servidor
-        // ScreenFlow não confere a senha nem a aprovação de quem transmite: com uma delas, vai só direto.
-        let guarded = scope.is_none() && self.store.current.approve_each_viewer;
-        let publish = match if guarded { Ok(None) } else { self.publish_target() } {
+        // Dentro de um servidor não há senha, e a cópia vai cifrada com a chave dele.
+        let publish = match self.publish_target() {
             Ok(publish) => publish,
             Err(problem) => return self.transmit_error(problem),
         };
@@ -596,22 +576,7 @@ impl App {
         options.overlay_camera = overlay;
         options.area = (mode == StreamMode::Screen).then(|| settings.capture_area_now());
         options.server = publish;
-        // Atende também nas outras redes deste PC: quem assiste conecta pela que tiver.
-        // Servidor marcado como "só pelo servidor ScreenFlow": nenhuma outra rede deste PC atende.
-        let relay_only = scope.as_ref().is_some_and(|scope| {
-            self.rooms.server(Some(scope.id)).and_then(|server| server.space()).is_some_and(|space| space.info.adapter.as_deref() == Some(local_networks::RELAY_ONLY))
-        });
-        options.extra_bind_addresses = self
-            .transmit
-            .networks
-            .iter()
-            .filter(|_| !relay_only)
-            // A rede local só quando a transmissão é só para membros: aí ninguém de fora entra.
-            .filter(|n| n.address != adapter.address && (matches!(n.kind, NetworkKind::Radmin | NetworkKind::Tailscale) || (scope.is_some() && n.kind == NetworkKind::Local)))
-            .map(|n| IpAddr::V4(n.address))
-            .take(screenflow_room::packet::MAX_LIVE_ADDRESSES - 1)
-            .collect();
-        // O Tailscale não repassa broadcast: o anúncio da transmissão vai direto para quem está na sala.
+        // O anúncio da transmissão vai para quem está em cada sala.
         let rooms: Vec<_> = self.rooms.servers().filter_map(|server| server.room()).map(Arc::downgrade).collect();
         options.announce_to = Some(Arc::new(move || {
             let mut all = Vec::new();
@@ -873,7 +838,7 @@ impl App {
         }
         self.transmit.approvals.clear();
         self.transmit.view.apps = None;
-        let device = &self.store.current.device_name;
+        let device = self.store.current.device_name.clone();
         let (farewell, resume) = match end {
             End::Switching(next) => {
                 let seconds = Bye::SWITCH_RESUME_SECONDS;
@@ -882,8 +847,9 @@ impl App {
             }
             End::Ended => {
                 self.close_self_view(ctx);
-                let seconds = Bye::ENDED_RESUME_SECONDS;
-                (Bye { reason: "O host encerrou a transmissão.".into(), code: Some(Bye::ENDED.into()), resume_seconds: seconds, next_mode: None }, seconds)
+                // Parou de verdade: quem está assistindo sai na hora, em vez de ficar esperando a próxima (que pode ser para
+                // outro público). O prazo só vale para quem entrar de novo não precisar ser aprovado outra vez.
+                (Bye { reason: format!("{device} encerrou a transmissão."), code: Some(Bye::ENDED.into()), resume_seconds: 0, next_mode: None }, Bye::ENDED_RESUME_SECONDS)
             }
         };
         let until = Instant::now() + Duration::from_secs(resume.max(0) as u64);
@@ -1030,21 +996,6 @@ impl App {
             Do::RefreshParty => return self.load_party_apps(),
             Do::Music(i) => settings.music_bitrate_kbps = screenflow_media::audio::MUSIC_BITRATES[i.min(3)],
             Do::Sound(on) => settings.audio_enabled = on,
-            Do::CopyIp => {
-                if let Some(address) = self.transmit.network {
-                    ctx.copy_text(address.to_string());
-                    self.toasts.push(ToastKind::Success, format!("IP {address} copiado. É só mandar para quem vai assistir."));
-                }
-                return;
-            }
-            Do::Vpn => return self.open_radmin(),
-            Do::RefreshNetworks => return self.refresh_networks(),
-            Do::Network(i) => {
-                self.transmit.network = self.transmit.networks.get(i).map(|n| n.address);
-                return;
-            }
-            Do::ViaServer(on) => settings.transmit_via_server = on,
-            Do::Approve(on) => settings.approve_each_viewer = on,
             Do::Pin => {
                 let pin = self.transmit.view.pin.trim().to_owned();
                 settings.pin = (!pin.is_empty()).then_some(pin);
@@ -1204,54 +1155,7 @@ impl App {
         });
     }
 
-    // ───────────────────────── Radmin VPN ─────────────────────────
 
-    /// Abre o Radmin VPN (para entrar numa rede) ou, sem ele neste PC, baixa do site oficial e instala.
-    pub(super) fn open_radmin(&mut self) {
-        if self.transmit.vpn_status.is_some() {
-            return;
-        }
-        if let Some(program) = radmin::installed() {
-            if self.platform.open(&program.to_string_lossy()).is_err() {
-                self.toasts.push(ToastKind::Info, "Abra o Radmin VPN pelo menu Iniciar e entre na mesma rede que os outros.");
-            }
-            return;
-        }
-        self.transmit.vpn_status = Some(Step::text("Procurando a versão mais nova do Radmin VPN…"));
-        let cancel = Arc::new(AtomicBool::new(false));
-        self.transmit.vpn_cancel = cancel.clone();
-        let post = self.jobs.post();
-        let version = super::current_version();
-        self.jobs.run(
-            "instalar o Radmin VPN",
-            move || {
-                radmin::install(version, &cancel, &mut |step| {
-                    post.send(move |app, _| {
-                        if app.transmit.vpn_status.is_some() {
-                            app.transmit.vpn_status = Some(step);
-                        }
-                    });
-                })
-            },
-            |app, _, result| {
-                app.transmit.vpn_status = None;
-                match result {
-                    Ok(()) => {
-                        let opened = radmin::installed().is_some_and(|program| app.platform.open(&program.to_string_lossy()).is_ok());
-                        let text = if opened {
-                            "Radmin VPN instalado. Na janela dele, entre na mesma rede dos seus amigos (nome e senha da rede)."
-                        } else {
-                            "Radmin VPN instalado. Abra o Radmin VPN pelo menu Iniciar e entre na mesma rede dos seus amigos."
-                        };
-                        app.toasts.push(ToastKind::Success, text);
-                    }
-                    Err(VendorError::Cancelled) => app.toasts.push(ToastKind::Info, "Instalação do Radmin VPN cancelada."),
-                    Err(VendorError::Failed(problem)) => app.toasts.push_with(ToastKind::Warning, problem, "Abrir o site", Command::Open(HOME_PAGE)),
-                }
-                app.refresh_networks();
-            },
-        );
-    }
 }
 
 fn settings_ports(options: &HostOptions) -> String {
