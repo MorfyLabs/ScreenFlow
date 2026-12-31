@@ -81,6 +81,10 @@ pub fn show(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect, s
                 server.text_collapsed = !server.text_collapsed;
             }
             ui.add_space(2.0);
+            // O destaque do canal aberto é um só e desliza até ele: o lugar na pintura fica reservado embaixo das linhas.
+            let glide = ui.painter().add(egui::Shape::Noop);
+            let top = ui.cursor().min.y;
+            let mut open_at = None;
             for channel in server.text.iter().filter(|c| !server.text_collapsed || c.selected || c.unread > 0) {
                 let (slot, _) = ui.allocate_exact_size(vec2(list.width(), 36.0), Sense::hover());
                 let row = Rect::from_min_size(pos2(left, slot.min.y + 1.0), vec2(width, 34.0));
@@ -88,7 +92,7 @@ pub fn show(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect, s
                 let response = if channel.topic.is_empty() { response } else { response.hint(&channel.topic) };
                 let hovered = response.hovered();
                 if channel.selected {
-                    ui.painter().rect_filled(row, 8.0, solid(theme, "AccentSoft"));
+                    open_at = Some(row.min.y - top);
                 } else if hovered {
                     ui.painter().rect_filled(row, 8.0, solid(theme, "SurfaceHover"));
                 }
@@ -104,7 +108,9 @@ pub fn show(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect, s
                     let r = widgets::text(ui, pos2(right, row.center().y), Align2::RIGHT_CENTER, &channel.notify_badge, font(12.0, Weight::Regular), solid(theme, "TextSubtle"));
                     right = r.min.x - 6.0;
                 }
-                let x = row.min.x + 10.0;
+                // Com o mouse em cima, o nome anda um pouco para a direita.
+                let nudge = ui.ctx().animate_bool_with_time(response.id.with("anda"), hovered, crate::theme::tokens::FAST_SECONDS);
+                let x = row.min.x + 10.0 + 5.0 * nudge;
                 let (hash_key, name_key, weight) = if channel.selected {
                     ("AccentText", "AccentText", Weight::SemiBold)
                 } else if channel.unread > 0 {
@@ -127,6 +133,15 @@ pub fn show(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect, s
                 if response.secondary_clicked() {
                     actions.push(ChannelAction::TextMenu(channel.id.clone()));
                 }
+            }
+
+            if let Some(target) = open_at {
+                // Guardado a partir do topo da lista, para a rolagem não fazer o destaque correr atrás.
+                let id = ui.scope_id().with(("canal-aberto", &server.name));
+                let y = top + ui.ctx().animate_value_with_time(id, target, crate::theme::tokens::MEDIUM_SECONDS);
+                let mark = Rect::from_min_size(pos2(left, y), vec2(width, 34.0));
+                let bar = Rect::from_min_size(pos2(left, y + 7.0), vec2(3.0, 20.0));
+                ui.painter().set(glide, egui::Shape::Vec(vec![egui::Shape::rect_filled(mark, 8.0, solid(theme, "AccentSoft")), egui::Shape::rect_filled(bar, 1.5, solid(theme, "Accent"))]));
             }
 
             // ▾ CANAIS DE VOZ

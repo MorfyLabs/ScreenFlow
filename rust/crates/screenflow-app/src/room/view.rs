@@ -37,6 +37,7 @@ pub fn fill(rooms: &RoomService, settings: &AppSettings, clock: &Clock, model: &
     model.call.channel = call_channel(rooms);
     model.call.stage = stage(rooms);
     conversation(rooms, settings, clock, &mut model.chat);
+    model.chat.vps = rooms.server_link();
 }
 
 /// O seu cartão: embaixo do nome, o que você escreveu no status ou, sem nada escrito, o status.

@@ -437,6 +437,11 @@ impl RoomService {
     }
 
     /// Todas as salas, a aberta no chat primeiro.
+    /// Se a sala da rede vai pelo servidor do ScreenFlow, se ele está respondendo agora.
+    pub fn server_link(&self) -> Option<bool> {
+        self.network.server_link()
+    }
+
     pub fn servers(&self) -> impl Iterator<Item = &Server> {
         let active = self.active;
         let all = || std::iter::once(&self.network).chain(&self.spaces);

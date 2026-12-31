@@ -240,6 +240,8 @@ impl Model {
 /// A conversa aberta (`ConversationCard`) e a coluna dos membros (`PeopleCard`).
 #[derive(Clone, Debug, Default)]
 pub struct ChatView {
+    /// A ligação com o servidor do ScreenFlow (nada: este PC não usa um, e o selo não aparece).
+    pub vps: Option<bool>,
     /// Você está transmitindo: o aviso no topo da lista de membros.
     pub live: bool,
     /// Qual conversa é esta (o servidor e o canal, ou a pessoa): trocar de conversa vai para a última mensagem.

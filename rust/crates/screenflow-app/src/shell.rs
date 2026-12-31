@@ -252,7 +252,7 @@ impl Shell {
         let hovered = response.hovered();
         let tile = Rect::from_center_size(pos2(center_x, item.center().y), vec2(46.0, 46.0));
         marker(ui, theme, item, selected, hovered, false);
-        let radius = if selected || hovered { 15.0 } else { 23.0 };
+        let (tile, radius) = lively(ui, theme, ui.scope_id().with("inicio-anima"), tile, selected, hovered);
         // Marcado: fundo suave do destaque (`AccentSoft`) sobre o fundo normal; a logo continua com as cores dela.
         ui.painter().rect_filled(tile, radius, solid(theme, "SurfaceRaised"));
         if selected {
@@ -282,7 +282,7 @@ impl Shell {
             let selected = server.selected && !model.showing_direct;
             marker(ui, theme, item, selected, hovered, server.unread > 0);
             let tile = Rect::from_center_size(pos2(center_x, item.center().y), vec2(46.0, 46.0));
-            let radius = if selected || hovered { 15.0 } else { 23.0 };
+            let (tile, radius) = lively(ui, theme, ui.scope_id().with(("servidor-anima", &server.id)), tile, selected, hovered);
             let opacity = if server.connection.is_offline() { 0.45 } else { 1.0 };
             if server.network_room {
                 self.gradients.fill(ui.painter(), theme, "AccentGradient", tile, radius);
@@ -561,14 +561,14 @@ impl Shell {
             self.actions.push(Action::SoundMenu);
         }
         let (deafen_tip, deafen_ink) = if model.me.deafened { ("Ligar o som", Some(danger)) } else { ("Desligar o som de todo mundo", None) };
-        if widgets::icon_button_ink(ui, theme, deafen, glyph::HEADPHONES, 16.0, deafen_tip, deafen_ink).clicked() {
+        if widgets::toggle_button(ui, theme, deafen, glyph::HEADPHONES, 16.0, deafen_tip, deafen_ink, model.me.deafened).clicked() {
             self.actions.push(Action::ToggleDeafen);
         }
         if widgets::icon_button(ui, theme, mic_menu, glyph::CHEVRON_DOWN, 9.0, "Escolher o microfone").clicked() {
             self.actions.push(Action::MicMenu);
         }
         let (mic_glyph, mic_tip, mic_ink) = if model.me.muted { (glyph::MIC_OFF, "Ligar o microfone", Some(danger)) } else { (glyph::MIC, "Desligar o microfone", None) };
-        if widgets::icon_button_ink(ui, theme, mic, mic_glyph, 16.0, mic_tip, mic_ink).clicked() {
+        if widgets::toggle_button(ui, theme, mic, mic_glyph, 16.0, mic_tip, mic_ink, model.me.muted).clicked() {
             self.actions.push(Action::ToggleMute);
         }
         let response = ui.interact(profile, ui.scope_id().with("perfil"), Sense::click()).hint("Escolher o status, trocar o nome e a foto");
@@ -639,6 +639,21 @@ fn grip(ui: &Ui, theme: &Theme, name: &str, x: f32, y: Rangef) -> Grip {
     pointer.map_or(Grip::Still, |at| Grip::Dragged(at.x - offset))
 }
 
+/// O ícone da coluna em movimento: o canto vai de redondo a quadrado e, com o mouse em cima, ele sobe um pouco com sombra.
+/// Devolve onde desenhar e o raio do canto.
+fn lively(ui: &Ui, theme: &Theme, id: egui::Id, tile: Rect, selected: bool, hovered: bool) -> (Rect, f32) {
+    let square = ui.ctx().animate_bool_with_time(id.with("canto"), selected || hovered, tokens::MEDIUM_SECONDS);
+    let lift = ui.ctx().animate_bool_with_time(id.with("sobe"), hovered, tokens::MEDIUM_SECONDS);
+    let radius = egui::lerp(23.0..=15.0, egui::emath::easing::cubic_out(square));
+    let moved = tile.translate(vec2(0.0, -2.0 * egui::emath::easing::back_out(lift)));
+    if lift > 0.0 {
+        let shadow = Color32::from_black_alpha((110.0 * lift) as u8);
+        let below = moved.translate(vec2(0.0, 6.0));
+        ui.painter().add(egui::epaint::RectShape::filled(below, radius, shadow.gamma_multiply(if theme.dark() { 1.0 } else { 0.5 })).with_blur_width(14.0));
+    }
+    (moved, radius)
+}
+
 /// A marca à esquerda de um item da coluna dos servidores: pequena com novidades, média com o mouse, grande se aberto.
 fn marker(ui: &Ui, theme: &Theme, item: Rect, selected: bool, hovered: bool, unread: bool) {
     let height = if selected {
@@ -648,8 +663,13 @@ fn marker(ui: &Ui, theme: &Theme, item: Rect, selected: bool, hovered: bool, unr
     } else if unread {
         8.0
     } else {
-        return;
+        0.0
     };
+    let id = ui.scope_id().with(("marca", item.min.y as i32));
+    let height = ui.ctx().animate_value_with_time(id, height, tokens::MEDIUM_SECONDS);
+    if height < 0.5 {
+        return;
+    }
     let rect = Rect::from_min_size(pos2(item.min.x, item.center().y - height / 2.0), vec2(4.0, height));
     ui.painter().rect_filled(rect, CornerRadius { nw: 0, sw: 0, ne: 4, se: 4 }, solid(theme, "Text"));
 }

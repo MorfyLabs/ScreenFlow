@@ -372,6 +372,31 @@ fn header(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect, cha
         actions.push(ChatAction::Pins);
     }
     let mut limit = pins.min.x - 8.0;
+    if let Some(connected) = chat.vps {
+        let text = if connected { "Na VPS" } else { "Reconectando…" };
+        let f = font(12.0, Weight::SemiBold);
+        let width = widgets::text_width(ui, text, f.clone()) + 36.0;
+        let pill = Rect::from_min_size(pos2(limit - width, cy - 13.0), vec2(width, 26.0));
+        if pill.min.x > inner.min.x + 200.0 {
+            widgets::pill(ui, pill, solid(theme, "SurfaceRaised"), solid(theme, "Border"));
+            // As três barrinhas; reconectando, elas piscam.
+            let ink = solid(theme, if connected { "Accent" } else { "Amber" });
+            let ink = if connected {
+                ink
+            } else {
+                ui.ctx().request_repaint_after_secs(0.05);
+                ink.gamma_multiply(0.6 + 0.4 * (ui.input(|i| i.time) * 8.0).sin() as f32)
+            };
+            for (i, h) in [4.0, 7.0, 11.0].into_iter().enumerate() {
+                let x = pill.min.x + 11.0 + 5.0 * i as f32;
+                ui.painter().rect_filled(Rect::from_min_max(pos2(x, cy + 5.5 - h), pos2(x + 3.0, cy + 5.5)), 1.0, ink);
+            }
+            widgets::text(ui, pos2(pill.min.x + 29.0, cy), Align2::LEFT_CENTER, text, f, solid(theme, "TextMuted"));
+            let tip = if connected { "Conectado ao servidor do ScreenFlow (a VPS)." } else { "Sem resposta do servidor do ScreenFlow (a VPS). Tentando de novo." };
+            widgets::hit(ui, pill).hint(tip);
+            limit = pill.min.x - 8.0;
+        }
+    }
     if let Some(archive) = &chat.archive {
         let f = font(12.0, Weight::SemiBold);
         let width = widgets::text_width(ui, archive.text, f.clone()) + 24.0 + 19.0 + 2.0;
@@ -723,14 +748,23 @@ fn composer(ui: &mut Ui, theme: &Theme, gradients: &mut Gradients, rect: Rect, b
     }
 
     let ready = open && (!text::is_null_or_white_space(Some(&chat.composer)) || chat.attachment.is_some() || chat.sticker.is_some() || !chat.files.is_empty());
+    let sent = ui.scope_id().with("enviado");
+    let now = ui.input(|i| i.time);
+    let flight = ui.data(|d| d.get_temp::<f64>(sent)).map_or(1.0, |at| ((now - at) / 0.45).clamp(0.0, 1.0) as f32);
+    // O aviãozinho sai pelo canto de cima e volta pelo de baixo.
+    let away = if flight < 0.45 { flight / 0.45 } else if flight < 1.0 { -(1.0 - (flight - 0.45) / 0.55) } else { 0.0 };
+    if flight < 1.0 {
+        ui.ctx().request_repaint();
+    }
     let clicked = ui
         .add_enabled_ui(ready, |ui| {
             let clicked = widgets::primary_button(ui, theme, gradients, send, "", 14.0).hint("Enviar (Enter)").clicked();
-            ui.painter().label(send.center(), Align2::CENTER_CENTER, g::SEND, icon(14.0), solid(theme, "OnAccent"));
+            ui.painter().with_clip_rect(send).label(send.center() + vec2(26.0, -26.0) * away, Align2::CENTER_CENTER, g::SEND, icon(14.0), solid(theme, "OnAccent"));
             clicked
         })
         .inner;
     if ready && (enter || clicked) {
+        ui.data_mut(|d| d.insert_temp(sent, now));
         actions.push(ChatAction::Send(chat.composer.clone()));
         ui.memory_mut(|m| m.request_focus(id));
     }

@@ -32,7 +32,7 @@ impl ToastKind {
 const WIDTH: f32 = 400.0;
 const MAX_VISIBLE: usize = 4;
 const FADE_IN: f64 = 0.22;
-const SLIDE_IN: f64 = 0.26;
+const SLIDE_IN: f64 = 0.4;
 const FADE_OUT: f64 = 0.18;
 /// A largura do texto: sem as bordas, as margens, a barra, o ícone e o botão de fechar.
 const TEXT_WIDTH: f32 = WIDTH - 2.0 - 28.0 - (4.0 + 14.0) - (16.0 + 12.0) - (10.0 + 28.0 - 6.0);
@@ -116,7 +116,9 @@ impl<A: Clone> Toasts<A> {
             let text_h = message_h + link_h;
             let height = text_h.max(24.0) + 24.0 + 2.0;
             let age = now - born;
-            let (mut opacity, mut slide) = (ease_out(age / FADE_IN), 24.0 * (1.0 - ease_out(age / SLIDE_IN)));
+            // Entra pelo canto, passa um pouco do lugar e volta.
+            let arrived = egui::emath::easing::back_out((age / SLIDE_IN).clamp(0.0, 1.0) as f32);
+            let (mut opacity, mut slide) = (ease_out(age / FADE_IN), f64::from((WIDTH + 28.0) * (1.0 - arrived)));
             if still {
                 (opacity, slide) = (1.0, 0.0);
             }
@@ -139,6 +141,12 @@ impl<A: Clone> Toasts<A> {
                     painter.rect(rect, 14.0, solid(theme, "SurfaceRaised"), Stroke::new(1.0, solid(theme, "BorderStrong")), egui::StrokeKind::Inside);
                     let (glyph, key) = toast.kind.look();
                     let ink = solid(theme, key);
+                    if !still {
+                        // Embaixo, o tempo que falta.
+                        let left = ((toast.until - now) / seconds(toast.action.is_some())).clamp(0.0, 1.0) as f32;
+                        let track = Rect::from_min_size(pos2(rect.min.x + 14.0, rect.max.y - 4.0), vec2((rect.width() - 28.0) * left, 3.0));
+                        painter.rect_filled(track, 1.5, ink);
+                    }
                     let inner = rect.shrink2(vec2(15.0, 13.0));
                     painter.rect_filled(Rect::from_min_max(inner.min + vec2(0.0, 1.0), pos2(inner.min.x + 4.0, inner.max.y - 1.0)), 2.0, ink);
                     painter.label(pos2(inner.min.x + 18.0 + 8.0, inner.min.y + 2.0 + 8.0), Align2::CENTER_CENTER, glyph, icon(16.0), ink);
@@ -162,6 +170,7 @@ impl<A: Clone> Toasts<A> {
                 // Com o mouse em cima, espera de novo o tempo inteiro.
                 toast.until = now + seconds(toast.action.is_some());
             }
+            animating |= toast.leaving.is_none();
             if toast.leaving.is_none() && (leave || now >= toast.until) {
                 toast.leaving = Some(now);
                 animating = true;

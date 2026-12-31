@@ -222,6 +222,12 @@ impl Server {
         })
     }
 
+    /// Indo pelo servidor ScreenFlow: conectada a ele agora ou ainda tentando. Nada: não passa por um.
+    pub fn server_link(&self) -> Option<bool> {
+        let room = self.room.as_ref().filter(|room| room.via_server())?;
+        Some(room.server_status().is_some_and(|status| status.state == RoomServerState::Connected))
+    }
+
     /// A sala abriu e está funcionando.
     pub fn is_available(&self) -> bool {
         self.room.as_ref().is_some_and(|room| room.is_running())
