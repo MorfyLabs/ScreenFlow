@@ -133,6 +133,37 @@ pub fn icon_button_ink(ui: &mut Ui, theme: &Theme, rect: Rect, glyph: &str, size
     response
 }
 
+/// Um botão de ligar e desligar: quando o estado muda, o ícone dá uma balançada.
+#[allow(clippy::too_many_arguments)]
+pub fn toggle_button(ui: &mut Ui, theme: &Theme, rect: Rect, glyph: &str, size: f32, tooltip: &str, ink: Option<Color32>, off: bool) -> Response {
+    let response = hit(ui, rect).hint(tooltip);
+    let hovered = response.hovered();
+    if hovered {
+        ui.painter().rect_filled(rect, 10.0, solid(theme, "SurfaceHover"));
+    }
+    let fill = ink.unwrap_or_else(|| solid(theme, if hovered { "Text" } else { "TextMuted" }));
+    let t = since_change(ui, response.id.with("balanca"), off, 0.35);
+    // Vai e volta duas vezes e para.
+    let swing = (t * std::f32::consts::TAU * 2.0).sin() * (1.0 - t);
+    let galley = ui.fonts_mut(|f| f.layout_no_wrap(glyph.to_owned(), icon(size * (1.0 + 0.15 * swing.abs())), fill));
+    let at = rect.center() - galley.size() / 2.0;
+    ui.painter().add(egui::epaint::TextShape::new(at, galley, fill).with_angle_and_anchor(0.3 * swing, Align2::CENTER_CENTER));
+    response
+}
+
+/// De 0 a 1 nos `seconds` depois que `value` mudou; 1 parado (também na primeira vez).
+pub fn since_change(ui: &Ui, id: egui::Id, value: bool, seconds: f32) -> f32 {
+    let now = ui.input(|i| i.time);
+    let (last, at) = ui.data(|d| d.get_temp::<(bool, f64)>(id)).unwrap_or((value, f64::NEG_INFINITY));
+    let at = if last == value { at } else { now };
+    ui.data_mut(|d| d.insert_temp(id, (value, at)));
+    let t = (((now - at) / f64::from(seconds)).clamp(0.0, 1.0)) as f32;
+    if t < 1.0 {
+        ui.ctx().request_repaint();
+    }
+    t
+}
+
 /// Um botão da janela (minimizar, maximizar, fechar: `WindowButton`/`CloseButton`).
 pub fn window_button(ui: &mut Ui, theme: &Theme, rect: Rect, glyph: &str, close: bool, tooltip: &str) -> Response {
     let response = hit(ui, rect).hint(tooltip);

@@ -30,6 +30,8 @@ struct Frames {
     disposed: bool,
     crop: CaptureCrop,
     texture: Shared<ID3D11Texture2D>,
+    /// O tamanho do primeiro quadro que chegou.
+    first_size: Option<(i32, i32)>,
 }
 
 struct State {
@@ -78,7 +80,7 @@ impl WgcCapture {
             if area.show_cursor { "" } else { ", sem cursor" }
         );
         let state = Arc::new(State {
-            frames: Mutex::new(Frames { disposed: false, crop, texture: Shared(texture.clone()) }),
+            frames: Mutex::new(Frames { disposed: false, crop, texture: Shared(texture.clone()), first_size: None }),
             ready: Signal::default(),
             last_timestamp_us: AtomicI64::new(0),
             size_changed: AtomicBool::new(false),
@@ -125,13 +127,23 @@ impl WgcCapture {
 }
 
 fn on_frame(state: &State, pool: &Direct3D11CaptureFramePool) {
-    let frames = state.frames.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut frames = state.frames.lock().unwrap_or_else(PoisonError::into_inner);
     if frames.disposed {
         return;
     }
     let Ok(frame) = pool.TryGetNextFrame() else { return };
     let size: SizeInt32 = frame.ContentSize().unwrap_or_default();
-    if (size.Width & !1) != frames.crop.source_width || (size.Height & !1) != frames.crop.source_height {
+    // Compara com o primeiro quadro, não com o tamanho que o Windows informou: em algumas janelas os dois nunca batem, e a
+    // captura era refeita sem parar (quem assistia ouvia o som e ficava sem imagem).
+    let now = (size.Width & !1, size.Height & !1);
+    let informed = (frames.crop.source_width, frames.crop.source_height);
+    let first = *frames.first_size.get_or_insert_with(|| {
+        if now != informed {
+            log::warn(&format!("A janela informou {}x{} e entrega quadros de {}x{}.", informed.0, informed.1, now.0, now.1));
+        }
+        now
+    });
+    if now != first {
         state.size_changed.store(true, Ordering::SeqCst);
         state.ready.set();
         let _ = frame.Close();
